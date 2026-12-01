@@ -198,7 +198,7 @@
   .gap .dv span { position: absolute; top: 0; height: 100%; border-radius: 4px; }
   .gap .dv span.up { background: var(--buy); } .gap .dv span.down { background: var(--sell); }
   .gap .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.72rem; margin: 2px 0 0; }
-  .gap .hl { background: var(--soft); border-radius: 14px; padding: 14px 14px 4px; margin: 0 0 6px; }
+  .gap .hl { background: var(--soft); border-radius: 14px; padding: 14px 14px 4px; margin: 14px 0 6px; }
   .gap .hl .t { margin: 0; font-size: 0.92rem; color: var(--muted); }
   .gap .hl .hb { margin: 2px 0 6px; font-size: 1.7rem; font-weight: 700; line-height: 1.25; }
   .gap .hl .eq { margin: 0 0 12px; font-size: 0.9rem; line-height: 1.6; }
@@ -1502,12 +1502,12 @@
       <div class="big">
         ${[['SOXL', '반도체', S, sSum], ['TECL', '기술주', T, tSum]].map(([e, k, v, t]) => `<div><span class="label">${e} · ${k}</span><b class="mono ${sign(v.etf)}">${pc(v.etf)}</b><span class="sub mono"><span>80% 종목</span><span class="${sign(t.c)}">${pp(t.c * 3)}%p</span></span><span class="sub mono"><span>나머지</span><span class="${sign(v.rest)}">${pp(v.rest * 3)}%p</span></span></div>`).join('')}
       </div>
+      <h3>종목별 기여 %p · 비중 80%까지, 크게 움직인 순</h3>
+      ${cmp}
       ${split || `<p class="sum">${esc(summary)}</p>
       <h3>차이 원인 · 두 ETF 차이 ${gapAbs.toFixed(1)}%p</h3>
       <div class="why">${why}</div>
       <div class="axis"><span>SOXL 쪽에 유리</span><span>TECL 쪽에 유리</span></div>`}
-      <h3>종목별 기여 %p · 비중 80%까지, 크게 움직인 순</h3>
-      ${cmp}
       <div class="days" role="group" aria-label="날짜">${list.slice(0, 5).map((d, i) => `<button type="button" data-gapday="${i}" aria-pressed="${i === gapDay}">
         <span class="mono">${md2(d.date)}</span><br><span class="mono ${sign(d.SOXL.etf)}">S ${pc(d.SOXL.etf)}</span> <span class="mono ${sign(d.TECL.etf)}">T ${pc(d.TECL.etf)}</span></button>`).join('')}</div>
       <p class="src">기여 = 비중 × 등락 × 3 (ETF 기준 %p) · 몫 = 그 종목 때문에 움직인 양 ÷ 전체 · 막음 = 반대로 움직여 줄여 줌 · 비중: ${esc(a.source || '')}</p>`;
