@@ -223,6 +223,22 @@
   .gap .rk .pair { display: grid; grid-template-columns: 2.6em minmax(0, 1fr) 3.2em; gap: 4px 6px; align-items: center; font-size: 0.76rem; }
   .gap .rk .k { color: var(--muted); }
   .gap .rk .v { text-align: right; font-weight: 600; }
+  .gap .rk[data-t] { cursor: pointer; margin: 0 -8px; padding: 9px 8px; border-radius: 10px; }
+  .gap .rk[data-t]:hover { background: var(--soft); }
+  .gap .rk[data-t]:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  /* 종목 설명 시트: 폰은 아래에서 올라오는 시트, 넓은 화면은 가운데 */
+  #stk { border: 0; padding: 22px 20px 20px; width: min(440px, 100%); max-width: 100%; border-radius: 20px; background: var(--surface); color: var(--ink); }
+  #stk::backdrop { background: rgb(0 0 0 / .45); }
+  @media (max-width: 560px) { #stk { margin: auto 0 0; border-radius: 20px 20px 0 0; padding-bottom: calc(20px + env(safe-area-inset-bottom)); } }
+  #stk .hd { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 12px; align-items: center; }
+  #stk .hd .logo { width: 44px; height: 44px; border-radius: 50%; object-fit: contain; background: #fff; }
+  #stk .hd .logo.txt { display: grid; place-items: center; background: var(--soft); color: var(--ink); font-size: 0.72rem; font-weight: 700; }
+  #stk h3 { margin: 0; font-size: 1.15rem; } #stk h3 small { margin-left: 6px; color: var(--muted); font-size: 0.85rem; font-weight: 500; }
+  #stk .full { margin: 2px 0 0; color: var(--muted); font-size: 0.82rem; }
+  #stk .desc { margin: 14px 0 12px; font-size: 0.95rem; line-height: 1.55; }
+  #stk .tb { display: grid; grid-template-columns: auto 1fr 1fr; gap: 8px 12px; background: var(--soft); border-radius: 14px; padding: 12px 14px; font-size: 0.88rem; }
+  #stk .tb .h { color: var(--muted); font-size: 0.78rem; } #stk .tb .r { text-align: right; }
+  #stk .x { display: block; width: 100%; margin-top: 14px; border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); font: inherit; font-weight: 600; padding: 12px; cursor: pointer; }
   /* 순위 막대 목록: 번호 칩 · 이름 · 그라데이션 막대 · 오른쪽 숫자 (종목별 기여·선물 시세·사이클·계좌 비중) */
   .hb10 { display: block; height: 10px; border-radius: 0 5px 5px 0; min-width: 2px; }
   .hb10.up { background: linear-gradient(90deg, color-mix(in srgb, var(--buy) 45%, transparent), var(--buy)); }
@@ -392,6 +408,7 @@
 
 
   <section class="card gap" id="gap" hidden></section>
+  <dialog id="stk" aria-labelledby="stk-t"></dialog>
 
   <section class="card lock" id="lock">
     <h2>금액 정보</h2>
@@ -1495,7 +1512,7 @@
       : `<span class="k">${k}</span><span class="muted">없음</span><span class="v muted">–</span>`;
     const pair = (s, u, max = cmax) => `<div class="pair">${line('SOXL', s, max)}${line('TECL', u, max)}</div>`;
     const SHOW = 10, shown = gapAll ? both : both.slice(0, SHOW);
-    const cmp = `<div class="rank">${shown.map((r, i) => `<div class="rk"><span class="no mono">${i + 1}</span>${logo({ symbol: r.t })}
+    const cmp = `<div class="rank">${shown.map((r, i) => `<div class="rk" data-t="${esc(r.t)}" role="button" tabindex="0" aria-label="${esc(r.name)} 설명 보기"><span class="no mono">${i + 1}</span>${logo({ symbol: r.t })}
       <div class="n">${esc(r.name)}<small class="mono ${sign(r.m)}">${pc(r.m)}</small></div>${pair(r.s, r.u)}</div>`).join('')}</div>
       ${both.length > SHOW ? `<button type="button" class="more" data-gapall>${gapAll ? '접기' : `전체 ${both.length}종목`}</button>` : ''}`;
     box.innerHTML = `<div class="qhead"><h2>SOXL vs TECL</h2><span class="muted mono" style="font-size:0.82rem">${md2(a.date)} 종가</span></div>
@@ -1512,8 +1529,92 @@
         <span class="mono">${md2(d.date)}</span><br><span class="mono ${sign(d.SOXL.etf)}">S ${pc(d.SOXL.etf)}</span> <span class="mono ${sign(d.TECL.etf)}">T ${pc(d.TECL.etf)}</span></button>`).join('')}</div>
       <p class="src">기여 = 비중 × 등락 × 3 (ETF 기준 %p) · 몫 = 그 종목 때문에 움직인 양 ÷ 전체 · 막음 = 반대로 움직여 줄여 줌 · 비중: ${esc(a.source || '')}</p>`;
   }
+  // 종목 설명 사전: [정식 이름, 한 줄]. 없는 종목은 이름·숫자만
+  const STOCK_INFO = {
+    NVDA: ['NVIDIA', 'AI·게임용 GPU 1위. 데이터센터 AI 칩 매출이 대부분.'],
+    AVGO: ['Broadcom', '네트워크·통신 칩과 맞춤형 AI 칩(구글 TPU 등), VMware 소프트웨어.'],
+    AMD: ['Advanced Micro Devices', 'PC·서버 CPU와 AI용 GPU. 엔비디아·인텔의 경쟁사.'],
+    MU: ['Micron Technology', '메모리 반도체(D램·낸드). AI용 HBM도 생산.'],
+    TSM: ['Taiwan Semiconductor', '세계 1위 파운드리(위탁 생산). 엔비디아·애플 칩을 만듦.'],
+    INTC: ['Intel', 'PC·서버 CPU 강자. 파운드리 사업도 키우는 중.'],
+    QCOM: ['Qualcomm', '스마트폰 AP(스냅드래곤)와 통신 모뎀 칩.'],
+    TXN: ['Texas Instruments', '아날로그 칩 1위. 전원·센서용, 산업·자동차에 많이 씀.'],
+    AMAT: ['Applied Materials', '반도체 장비 1위. 증착·식각 장비.'],
+    LRCX: ['Lam Research', '반도체 장비. 식각·증착, 메모리 업체 비중이 큼.'],
+    KLAC: ['KLA', '반도체 장비. 공정 검사·계측 1위.'],
+    ADI: ['Analog Devices', '아날로그·신호처리 칩. 산업·자동차·통신용.'],
+    MRVL: ['Marvell Technology', '데이터센터 네트워크 칩과 맞춤형 AI 칩.'],
+    NXPI: ['NXP Semiconductors', '자동차용 칩 강자. 차량 MCU·레이더, 결제(NFC) 칩.'],
+    MPWR: ['Monolithic Power Systems', '전원 관리 칩. AI 서버 GPU 전원부에 많이 들어감.'],
+    SKHY: ['SK hynix', '한국 메모리 반도체(D램·낸드). AI용 HBM 1위.'],
+    ASML: ['ASML Holding', '네덜란드 노광 장비 독점(EUV). 첨단 칩 생산 필수 장비.'],
+    ON: ['ON Semiconductor', '전력 반도체(SiC)·이미지 센서. 전기차·산업용.'],
+    MCHP: ['Microchip Technology', 'MCU(소형 제어 칩)·아날로그 칩. 산업·자동차용.'],
+    ARM: ['Arm Holdings', '칩 설계 기술(설계도) 라이선스. 거의 모든 스마트폰 칩의 기반.'],
+    TER: ['Teradyne', '반도체 테스트 장비와 산업용 로봇.'],
+    ENTG: ['Entegris', '반도체 공정 소재·필터·용기.'],
+    COHR: ['Coherent', '광통신 부품·레이저. AI 데이터센터 광모듈.'],
+    MKSI: ['MKS Instruments', '반도체 장비 부품(전원·가스 제어).'],
+    GFS: ['GlobalFoundries', '미국 파운드리. 성숙 공정 위주.'],
+    SWKS: ['Skyworks Solutions', '스마트폰 무선 통신(RF) 칩. 애플 비중 큼.'],
+    QRVO: ['Qorvo', '무선 통신(RF) 칩. 스마트폰·통신 장비용.'],
+    LSCC: ['Lattice Semiconductor', '저전력 FPGA(용도 바꿀 수 있는 칩).'],
+    CRDO: ['Credo Technology', '데이터센터 고속 연결 칩·케이블.'],
+    ALAB: ['Astera Labs', 'AI 서버 내부 연결 칩.'],
+    AAPL: ['Apple', '아이폰·맥·아이패드와 앱스토어·구독 서비스.'],
+    MSFT: ['Microsoft', '윈도우·오피스와 클라우드(애저). 오픈AI 투자.'],
+    ORCL: ['Oracle', '데이터베이스 소프트웨어와 AI 클라우드 인프라.'],
+    PLTR: ['Palantir Technologies', '데이터 분석·AI 플랫폼. 정부·국방 고객이 큼.'],
+    CSCO: ['Cisco Systems', '네트워크 장비(스위치·라우터)와 보안.'],
+    IBM: ['IBM', '기업용 소프트웨어·컨설팅, 하이브리드 클라우드, 메인프레임.'],
+    CRM: ['Salesforce', '고객 관리(CRM) 클라우드 소프트웨어 1위.'],
+    ADBE: ['Adobe', '포토샵·PDF 등 디자인·문서 소프트웨어.'],
+    NOW: ['ServiceNow', '기업 업무 자동화 클라우드 소프트웨어.'],
+    INTU: ['Intuit', '세금·회계 소프트웨어(터보택스·퀵북스).'],
+    ANET: ['Arista Networks', '데이터센터 고속 네트워크 스위치. AI 클러스터용.'],
+    APH: ['Amphenol', '커넥터·케이블. AI 서버·자동차·통신용.'],
+    CRWD: ['CrowdStrike', '클라우드 기반 보안(PC·서버 해킹 방어).'],
+    PANW: ['Palo Alto Networks', '사이버 보안 1위. 방화벽·클라우드 보안.'],
+    ACN: ['Accenture', 'IT 컨설팅·아웃소싱 세계 최대.'],
+    APP: ['AppLovin', '모바일 앱 광고 플랫폼.'],
+    SNPS: ['Synopsys', '칩 설계 소프트웨어(EDA). 케이던스와 양강.'],
+    CDNS: ['Cadence Design Systems', '칩 설계 소프트웨어(EDA).'],
+    ADSK: ['Autodesk', '설계 소프트웨어(오토캐드).'],
+    FTNT: ['Fortinet', '방화벽 등 네트워크 보안 장비.'],
+    ROP: ['Roper Technologies', '업종별 소프트웨어 회사 묶음.'],
+    TEL: ['TE Connectivity', '커넥터·센서. 자동차·산업용.'],
+    GLW: ['Corning', '특수 유리(고릴라 글라스)·광섬유.'],
+    DELL: ['Dell Technologies', 'PC와 AI 서버.'],
+    HPE: ['Hewlett Packard Enterprise', '서버·네트워크 장비.'],
+    WDAY: ['Workday', '인사·재무 클라우드 소프트웨어.'],
+    STX: ['Seagate Technology', '하드디스크(HDD). 데이터센터 저장장치.'],
+    WDC: ['Western Digital', '하드디스크(HDD).'],
+    MSI: ['Motorola Solutions', '경찰·소방 무전기와 보안 장비.'],
+    IT: ['Gartner', 'IT 리서치·자문.'],
+    SMCI: ['Super Micro Computer', 'AI 서버 조립·판매.'],
+  };
+  function openStock(t) {
+    const a = (data && data.attrib && data.attrib.length ? data.attrib : DEMO ? demoAttrib() : [])[gapDay];
+    if (!a) return;
+    const s = a.SOXL.rows.find(r => r.t === t), u = a.TECL.rows.find(r => r.t === t), r = s || u;
+    if (!r) return;
+    const [full, desc] = STOCK_INFO[t] || [];
+    const row = (e, x) => `<span>${e}</span><span class="r mono">${x ? (x.w == null ? '–' : `${x.w.toFixed(1)}%`) : '없음'}</span><span class="r mono ${x ? sign(x.c) : 'muted'}">${x ? `${pp(x.c * 3)}%p` : '–'}</span>`;
+    const d = el('stk');
+    d.innerHTML = `<div class="hd">${logo({ symbol: t })}<div style="min-width:0"><h3 id="stk-t">${esc(r.name)}${r.name === t ? '' : `<small class="mono">${esc(t)}</small>`}</h3>
+      ${full ? `<p class="full">${esc(full)}</p>` : ''}</div></div>
+      <p class="desc">${desc ? esc(desc) : '설명 준비 중'}</p>
+      <div class="tb"><span class="h">${md2(a.date)} 등락</span><span class="r mono ${sign(r.m)}" style="grid-column:2/-1;font-weight:700">${pc(r.m)}</span>
+        <span class="h">ETF</span><span class="h r">비중</span><span class="h r">기여</span>${row('SOXL', s)}${row('TECL', u)}</div>
+      <button type="button" class="x" data-close>닫기</button>`;
+    d.showModal();
+  }
+  el('stk').addEventListener('click', ev => { const b = ev.currentTarget.getBoundingClientRect();   // 시트 밖(뒤 배경)을 누르면 닫힘
+    if (ev.target.closest('[data-close]') || ev.clientY < b.top || ev.clientY > b.bottom || ev.clientX < b.left || ev.clientX > b.right) ev.currentTarget.close(); });
+  el('gap').addEventListener('keydown', ev => { const r = ev.target.closest('.rk[data-t]'); if (r && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); openStock(r.dataset.t); } });
   el('gap').addEventListener('click', ev => {
-    const m = ev.target.closest('button[data-gapall]'), d = ev.target.closest('button[data-gapday]');
+    const m = ev.target.closest('button[data-gapall]'), d = ev.target.closest('button[data-gapday]'), k = ev.target.closest('.rk[data-t]');
+    if (k) return openStock(k.dataset.t);
     if (m) gapAll = !gapAll;
     else if (d) gapDay = +d.dataset.gapday;
     else return;
