@@ -1,0 +1,1 @@
+{"aliveAt": "2026-12-12T14:26:18.023247+00:00", "symbol": "TECL", "tunnel": {"alg": "pbkdf2-sha256/hmac-ctr", "iter": 200000, "salt": "XrhzKlf00FtSZEd6wA6qWA==", "nonce": "dJGhJz2iZAcet8lULlW7sg==", "ct": "f47MfbjZr/KkXaMRAG2Xa9W+eTbXRuqlBnInuI3P3omMzNs1gxL229e6wXzUSNbE96/UIyMv8A==", "mac": "dsOE/SWOrO+8dkE24okQDXnDMd0LO5zu8BU+0+N3/5E="}}
