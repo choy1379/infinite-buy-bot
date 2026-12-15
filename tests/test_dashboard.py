@@ -367,6 +367,29 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertNotIn("4452.34", json.dumps({k: v for k, v in payload.items() if k != "secret"}))
         self.assertEqual(json.loads(decrypt("pw-12345678", payload["secret"]))["daytrade"]["equity"], "4452.34")
 
+    def test_public_log_has_no_amounts(self):
+        bot = self.make_bot()
+        bot.cfg = replace(bot.cfg, daytrade=DT)
+        sd = bot.cfg.run.state_dir
+        write_daytrade(sd, trades=[{"date": "2026-12-16", "symbol": "NVDA", "qty": 17, "entry": "181.20", "exit": "184.60",
+                                    "stop": "179.50", "pnl": "57.12", "reason": "target",
+                                    "opened": "2026-12-16T15:05:10+00:00", "closed": "2026-12-16T16:40:00+00:00",
+                                    "basis": {"bar": "10:05", "close": "181.02", "orHigh": "180.10", "pctOver": "0.51",
+                                              "tossClose": "181.00", "tossOrHigh": "180.00", "stopRule": "or-mid",
+                                              "target": "2R", "minVolX": "0", "volX": None}}])
+        eng = json.loads((sd / "daytrade_engine.json").read_text(encoding="utf-8"))
+        eng["paper"]["day"]["skipped"] = [{"symbol": "AMD", "at": "2026-12-16T15:10:00+00:00",
+                                           "reason": "risk BLOCK: loss $63.20 > max $50.00; 12 shares"}]
+        (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
+        log = build_payload(bot, password="pw-12345678")["daytradeLog"]
+        t = log["trades"][0]
+        self.assertEqual((t["symbol"], t["opened"], t["closed"], t["reason"], t["r"]), ("NVDA", "10:05", "11:40", "target", "2.00"))
+        self.assertEqual((t["basis"]["pctOver"], t["basis"]["tossPctOver"]), ("0.51", "0.56"))
+        self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK: loss $… > max $…; …주"}])
+        text = json.dumps(log)
+        for secret in ("181.2", "184.6", "179.5", "57.12", "17", "4497", "63.2", "180.1"):
+            self.assertNotIn(secret, text)
+
         pub = FakePublisher()
         dash = bot.dashboard = Dashboard(pub, "pw-12345678", account_minutes=5)
         self.broker.holdings_all = lambda: {"items": []}

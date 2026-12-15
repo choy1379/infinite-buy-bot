@@ -18,6 +18,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -139,6 +140,59 @@ def account_items(result: dict | None) -> list[dict] | None:
     return out
 
 
+_MONEY = re.compile(r"-?\$-?[\d,]+(?:\.\d+)?")
+_SHARES = re.compile(r"\b\d+\s*(?:주|shares?)\b")
+
+
+def _ny_hm(iso) -> str | None:
+    from .daytrade.skill import to_ny  # 순환 import 방지
+    try:
+        return to_ny(datetime.fromisoformat(iso)).strftime("%H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def daytrade_public(state_dir, dt) -> dict | None:
+    """비밀번호 없이 읽는 단타 기록 (복기용). 금액·수량·장부는 빼고 종목·시각(뉴욕)·사유·R 배수·근거(%)만. 저장소가 공개라 누구나 본다."""
+    v = daytrade_view(state_dir, dt)
+    if v is None:
+        return None
+    key = "paper" if dt.dry_run else "live"
+    try:
+        led = json.loads((Path(state_dir) / "daytrade.json").read_text(encoding="utf-8")).get(key) or {}
+        day = (json.loads((Path(state_dir) / "daytrade_engine.json").read_text(encoding="utf-8")).get(key) or {}).get("day") or {}
+    except (OSError, ValueError):
+        led, day = {}, {}
+
+    def r_mult(t):  # 수수료 전, 진입가-손절가 = 1R
+        try:
+            risk = Decimal(t["entry"]) - Decimal(t["stop"])
+            return str(((Decimal(t["exit"]) - Decimal(t["entry"])) / risk).quantize(Decimal("0.01"))) if risk > 0 else None
+        except (KeyError, TypeError, ArithmeticError):
+            return None
+
+    def basis(b):
+        if not b:
+            return None
+        out = {k: b.get(k) for k in ("bar", "pctOver", "volX", "minVolX", "stopRule", "target")}
+        try:
+            out["tossPctOver"] = str(((Decimal(b["tossClose"]) / Decimal(b["tossOrHigh"]) - 1) * 100).quantize(Decimal("0.01")))
+        except (KeyError, TypeError, ArithmeticError):
+            out["tossPctOver"] = None
+        return out
+
+    return {
+        "paper": v["paper"], "status": v["status"], "date": v["date"],
+        "entries": v["entries"], "maxTrades": v["maxTrades"],
+        "trades": [{"date": t.get("date"), "symbol": t.get("symbol"), "opened": _ny_hm(t.get("opened")),
+                    "closed": _ny_hm(t.get("closed")), "reason": t.get("reason"), "r": r_mult(t), "basis": basis(t.get("basis"))}
+                   for t in (led.get("trades") or [])[-30:][::-1]],
+        "skipped": [{"symbol": s.get("symbol"), "at": _ny_hm(s.get("at")),
+                     "reason": _SHARES.sub("…주", _MONEY.sub("$…", str(s.get("reason") or "")))[:160]}
+                    for s in (day.get("skipped") or [])[-40:]],
+    }
+
+
 def daytrade_view(state_dir, dt) -> dict | None:
     """단타 탭: 장부(daytrade.json)·엔진 상태(daytrade_engine.json)에서 지금 모드(모의/실거래) 것만. 금액이라 secret 쪽."""
     if not (dt and dt.enabled):
@@ -257,6 +311,7 @@ def build_payload(
         "attrib": attrib_load(cfg.run.state_dir / "attrib.json"),  # SOXL vs TECL 차이 (시세·비중만)
         "symbol": cfg.symbol,
         "daytrade": bool(getattr(cfg, "daytrade", None) and cfg.daytrade.enabled),  # 단타 탭을 보일지만 (금액은 secret)
+        "daytradeLog": daytrade_public(cfg.run.state_dir, getattr(cfg, "daytrade", None)),  # 금액 없는 단타 기록 (복기용)
         "updatedAt": now.isoformat(),
         "mode": bot.mode_label(),
         "splits": cfg.params.splits,
