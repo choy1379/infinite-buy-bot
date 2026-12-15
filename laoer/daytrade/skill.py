@@ -55,6 +55,10 @@ SCRIPTS = {
 OPEN = _dt.time(9, 30)
 OR_MINUTES = 15
 REPLAY_UNTIL = "15:55"
+RUN_TIMEOUT = 180          # 스크립트 한 번 (초). 넘으면 SkillError
+WATCHLIST_TIMEOUT = 900    # scan daily (실측 364종목 228초) — 장 전 준비 때라 넉넉히
+UNIVERSE_TIMEOUT = 600
+REPLAY_TIMEOUT = 1800      # 주간 재현 (장 밖)
 
 
 class SkillError(Exception):
@@ -176,12 +180,15 @@ class Skill:
     def _offline_args(self, key: str) -> list[str]:
         return ["--offline", self.offline[key]] if key in self.offline else []
 
-    def _run(self, key: str, args: list[str]) -> subprocess.CompletedProcess:
+    def _run(self, key: str, args: list[str], timeout: float = RUN_TIMEOUT) -> subprocess.CompletedProcess:
         self.workdir.mkdir(parents=True, exist_ok=True)
         cmd = [self.python, str(VENDOR / SCRIPTS[key]), *args]
         env = dict(os.environ, PYTHONIOENCODING="utf-8")
-        return self.runner(cmd, cwd=str(self.workdir), capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", env=env)
+        try:
+            return self.runner(cmd, cwd=str(self.workdir), capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", env=env, timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            raise SkillError("%s: 시간 초과 (%ss)" % (key, timeout)) from e
 
     @staticmethod
     def _json(cp: subprocess.CompletedProcess):
@@ -198,9 +205,9 @@ class Skill:
         msg = (cp.stderr or "").strip() or (cp.stdout or "").strip() or "exit code %s" % cp.returncode
         return SkillError("%s: %s" % (key, msg))
 
-    def _answer(self, key: str, args: list[str]) -> dict:
+    def _answer(self, key: str, args: list[str], timeout: float = RUN_TIMEOUT) -> dict:
         """Scripts that answer in JSON even when they say no (exit 1): JSON or SkillError."""
-        cp = self._run(key, args)
+        cp = self._run(key, args, timeout)
         doc = self._json(cp)
         if doc is None:
             raise self._fail(key, cp)
@@ -241,13 +248,13 @@ class Skill:
     # -------------------------------------------------- scanner
 
     def refresh_universe(self) -> None:
-        cp = self._run("scan", ["universe", "--json", *self._offline_args("universe")])
+        cp = self._run("scan", ["universe", "--json", *self._offline_args("universe")], UNIVERSE_TIMEOUT)
         if cp.returncode != 0:
             raise self._fail("scan universe", cp)
 
     def daily_watchlist(self) -> list[str]:
         doc = self._answer("scan", ["daily", "--json", "--no-write", "--quiet", *self._now_args(),
-                                    *self._offline_args("daily")])
+                                    *self._offline_args("daily")], WATCHLIST_TIMEOUT)
         return [str(h["symbol"]) for h in doc.get("hits", [])]
 
     def orb_hits(self, symbols: list[str]) -> list[Hit]:
@@ -295,11 +302,11 @@ class Skill:
     # -------------------------------------------------- time machine
 
     def _tm(self, symbol: str, date: str, entry, stop, target, entry_time: str, stop_rule: str,
-            extra: list[str]) -> subprocess.CompletedProcess:
+            extra: list[str], timeout: float = RUN_TIMEOUT) -> subprocess.CompletedProcess:
         args = ["run", "--symbol", symbol, "--date", date, "--entry", str(entry), "--stop", str(stop),
                 "--target", str(target), "--entry-time", entry_time, "--stop-rule", stop_rule, "--json",
                 *extra, *self._now_args(), *self._offline_args("timemachine")]
-        return self._run("timemachine", args)
+        return self._run("timemachine", args, timeout)
 
     def timemachine(self, plan: ExitPlan) -> str:
         if not plan.entry_time:
@@ -334,7 +341,7 @@ class Skill:
                 tries += 1
                 # a stand-in plan on a session that has its 9:45 bar; only the rule matters to the history
                 cp = self._tm(sym, d.isoformat(), 100, 99, round(100 + r, 4), "9:50 AM", stop,
-                              ["--until", REPLAY_UNTIL, "--replays", "1"])
+                              ["--until", REPLAY_UNTIL, "--replays", "1"], REPLAY_TIMEOUT)
                 doc = self._json(cp) if cp.returncode == 0 else None
                 if doc is not None:
                     ok += 1

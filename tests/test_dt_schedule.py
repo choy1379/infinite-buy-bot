@@ -2,7 +2,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from laoer.bot import Session
-from laoer.daytrade.schedule import next_bar_close, window
+from laoer.daytrade.schedule import window
 
 UTC = timezone.utc
 KST = timezone(timedelta(hours=9))
@@ -40,15 +40,6 @@ class ScheduleTest(unittest.TestCase):
                          datetime(2026, 11, 2, 23, 50, tzinfo=KST))
         self.assertEqual(w2.flat_by.astimezone(KST),
                          datetime(2026, 11, 3, 5, 55, tzinfo=KST))
-
-    def test_next_bar_close_grid(self):
-        w = window(S("2026-12-15", 14, 30, 21, 0))
-        u = lambda h, m, s=0: datetime(2026, 12, 15, h, m, s, tzinfo=UTC)
-        self.assertEqual(next_bar_close(u(14, 0), w), u(14, 35, 5))
-        self.assertEqual(next_bar_close(u(14, 30), w), u(14, 35, 5))
-        self.assertEqual(next_bar_close(u(14, 34, 59), w), u(14, 35, 5))
-        self.assertEqual(next_bar_close(u(14, 35), w), u(14, 40, 5))
-        self.assertEqual(next_bar_close(u(14, 37, 12), w), u(14, 40, 5))
 
 
 if __name__ == "__main__":

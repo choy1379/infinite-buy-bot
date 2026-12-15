@@ -7,7 +7,6 @@ from datetime import datetime, time, timedelta, timezone
 from laoer.bot import Session
 
 _REGULAR = timedelta(hours=6, minutes=30)
-_BAR = timedelta(minutes=5)
 
 
 @dataclass(frozen=True)
@@ -41,10 +40,3 @@ def window(s: Session) -> Window:
         entry_end, flat_by = at(15, 30), at(15, 55)
     return Window(s.date, open_, close, at(9, 50), entry_end, flat_by)
 
-
-def next_bar_close(now: datetime, w: Window) -> datetime:
-    """09:30 ET 기준 5분 격자에서 now 이후 첫 봉 종료 + 5초."""
-    if now < w.open:
-        return w.open + _BAR + timedelta(seconds=5)
-    n = (now - w.open) // _BAR + 1
-    return w.open + n * _BAR + timedelta(seconds=5)

@@ -210,5 +210,38 @@ class TestRealScriptsOffline(Base):
         self.assertNotIn("SEC EDGAR", text)
 
 
+class TestTimeout(Base):
+    class Rec:
+        def __init__(self, raise_timeout=False):
+            self.timeouts, self.raise_timeout = [], raise_timeout
+
+        def __call__(self, args, cwd=None, timeout=None, **kw):
+            self.timeouts.append(timeout)
+            if self.raise_timeout:
+                raise subprocess.TimeoutExpired(args, timeout)
+            return subprocess.CompletedProcess(args, 0, json.dumps({"mode": "orb", "as_of": "2026-10-19", "hits": []}), "")
+
+    def test_default_timeout_180(self):
+        run = self.Rec()
+        Skill(self.wd, python="py", runner=run).orb_hits(["AAA"])
+        self.assertEqual(run.timeouts, [180])
+
+    def test_replay_and_daily_get_longer_timeouts(self):
+        from laoer.daytrade import skill as sk
+        run = self.Rec()
+        s = Skill(self.wd, python="py", runner=run, clock=at_et(2026, 10, 19, 17, 0))
+        s.daily_watchlist()
+        s.replay_rule({"stop": "or-mid", "target": "2R"}, ["AAA"])
+        self.assertEqual(run.timeouts[0], sk.WATCHLIST_TIMEOUT)
+        self.assertGreaterEqual(sk.WATCHLIST_TIMEOUT, 600)
+        self.assertTrue(all(t == sk.REPLAY_TIMEOUT for t in run.timeouts[1:]))
+        self.assertEqual(sk.REPLAY_TIMEOUT, 1800)
+
+    def test_timeout_is_skill_error(self):
+        with self.assertRaises(SkillError) as cm:
+            Skill(self.wd, python="py", runner=self.Rec(raise_timeout=True)).orb_hits(["AAA"])
+        self.assertIn("시간 초과", str(cm.exception))
+
+
 if __name__ == "__main__":
     unittest.main()
