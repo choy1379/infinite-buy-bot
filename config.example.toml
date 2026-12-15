@@ -70,3 +70,32 @@ host = "0.0.0.0"
 # true = Cloudflare 무료 임시 터널로 밖(폰 LTE·회사)에서도 GitHub 페이지에 호가·시세가 뜸 (계정·카드 불필요).
 # cloudflared 설치 필요: winget install Cloudflare.cloudflared. 주소는 켤 때마다 바뀌고, 비밀번호 칸으로만 페이지에 전달됨
 tunnel = false
+
+[daytrade]
+# 미장 단타 봇 (python -m laoer daytrade). TECL 봇과 별도 프로세스·별도 장부.
+enabled = false              # true 로 해야 start.cmd 가 단타도 켬
+dry_run = true               # true = 주문 없이 모의 (실거래 전 며칠 돌려볼 것)
+budget_usd = 4440            # 단타 예산 (TECL 배당금)
+# 위험 한도 — 스킬 기본값. 자기조정 대상 아님
+max_loss_per_trade = 50
+max_daily_loss = 150
+max_trades_per_day = 3
+max_order_usd = 4000
+max_position_pct = 75
+cash_buffer_pct = 10
+# 전략 설정 — 주간 자기조정이 허용 범위 안에서 바꿀 수 있음
+stop = "or-mid"              # or-mid | or-low | atr:1
+target = "2R"                # 1.5R | 2R | 2.5R | 3R
+min_volume_x = 0             # 0 | 1.5 | 2
+# 자동 정지/재개
+stop_equity_pct = 80         # 장부 < 예산의 80% → 정지
+pause_days = 5               # 정지 후 N 거래일 쉬고 자동 재개
+# 주문 동작
+entry_slip_pct = 0.2         # 지정가 = 돌파 봉 종가 +0.2%
+entry_timeout_sec = 120      # 이 시간 안에 안 채워지면 취소
+watch_sec = 5                # 손절 감시 간격(초)
+
+[daytrade.ai]
+enabled = true
+model = "claude-opus-5-5"
+api_key = ""                 # 비우면 환경변수 ANTHROPIC_API_KEY, 그것도 없으면 SDK 기본 자격증명 (ant auth login)

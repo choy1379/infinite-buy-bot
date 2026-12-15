@@ -70,6 +70,52 @@ class LiveConfig:
 
 
 @dataclass(frozen=True)
+class AIConfig:
+    enabled: bool
+    model: str
+    api_key: str  # 비면 ANTHROPIC_API_KEY, 그것도 없으면 "" (SDK 기본 자격증명)
+
+
+STOP_MENU = ("or-mid", "or-low", "atr:1")
+TARGET_MENU = ("1.5R", "2R", "2.5R", "3R")
+MIN_VOLUME_MENU = (0, 1.5, 2)
+
+
+@dataclass(frozen=True)
+class DaytradeConfig:
+    enabled: bool
+    dry_run: bool
+    budget_usd: Decimal
+    max_loss_per_trade: Decimal
+    max_daily_loss: Decimal
+    max_trades_per_day: int
+    max_order_usd: Decimal
+    max_position_pct: int
+    cash_buffer_pct: int
+    stop: str
+    target: str
+    min_volume_x: float
+    stop_equity_pct: int
+    pause_days: int
+    ai: AIConfig
+    entry_slip_pct: Decimal = Decimal("0.2")
+    entry_timeout_sec: int = 120
+    watch_sec: int = 5
+
+    def limits(self):
+        from .daytrade.skill import Limits  # 지연 import: 순환 방지
+
+        return Limits(
+            max_loss_per_trade=self.max_loss_per_trade,
+            max_daily_loss=self.max_daily_loss,
+            max_trades_per_day=self.max_trades_per_day,
+            max_order_usd=self.max_order_usd,
+            max_position_pct=self.max_position_pct,
+            cash_buffer_pct=self.cash_buffer_pct,
+        )
+
+
+@dataclass(frozen=True)
 class Config:
     toss: TossConfig
     symbol: str
@@ -81,6 +127,7 @@ class Config:
     kakao: KakaoConfig | None
     dashboard: DashboardConfig | None = None
     live: LiveConfig = LiveConfig("0.0.0.0", 8765)
+    daytrade: DaytradeConfig | None = None
 
 
 def _val(section: dict, key: str, env: str | None = None, default=None):
@@ -104,6 +151,53 @@ def _hhmm(v) -> tuple[int, int] | None:
     if not m or int(m[1]) > 23 or int(m[2]) > 59:
         raise ConfigError(f"report_not_before_kst 는 HH:MM 형식이어야 합니다: {v!r}")
     return int(m[1]), int(m[2])
+
+
+def _int(v, name: str) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError) as e:
+        raise ConfigError(f"[daytrade] {name} 값이 정수가 아닙니다: {v!r}") from e
+
+
+def _load_daytrade(dt: dict) -> DaytradeConfig:
+    stop = str(dt.get("stop", "or-mid"))
+    if stop not in STOP_MENU:
+        raise ConfigError(f"[daytrade] stop 은 {', '.join(STOP_MENU)} 중 하나여야 합니다: {stop!r}")
+    target = str(dt.get("target", "2R"))
+    if target not in TARGET_MENU:
+        raise ConfigError(f"[daytrade] target 은 {', '.join(TARGET_MENU)} 중 하나여야 합니다: {target!r}")
+    mv = dt.get("min_volume_x", 0)
+    if isinstance(mv, bool) or mv not in MIN_VOLUME_MENU:
+        raise ConfigError(f"[daytrade] min_volume_x 는 0, 1.5, 2 중 하나여야 합니다: {mv!r}")
+    ai = dt.get("ai", {})
+    cfg = DaytradeConfig(
+        enabled=bool(dt.get("enabled", False)),
+        dry_run=bool(dt.get("dry_run", True)),
+        budget_usd=_dec(dt.get("budget_usd", 4440), "budget_usd"),
+        max_loss_per_trade=_dec(dt.get("max_loss_per_trade", 50), "max_loss_per_trade"),
+        max_daily_loss=_dec(dt.get("max_daily_loss", 150), "max_daily_loss"),
+        max_trades_per_day=_int(dt.get("max_trades_per_day", 3), "max_trades_per_day"),
+        max_order_usd=_dec(dt.get("max_order_usd", 4000), "max_order_usd"),
+        max_position_pct=_int(dt.get("max_position_pct", 75), "max_position_pct"),
+        cash_buffer_pct=_int(dt.get("cash_buffer_pct", 10), "cash_buffer_pct"),
+        stop=stop,
+        target=target,
+        min_volume_x=mv,
+        stop_equity_pct=_int(dt.get("stop_equity_pct", 80), "stop_equity_pct"),
+        pause_days=_int(dt.get("pause_days", 5), "pause_days"),
+        ai=AIConfig(
+            enabled=bool(ai.get("enabled", True)),
+            model=str(ai.get("model") or "claude-opus-5-5"),
+            api_key=str(_val(ai, "api_key", "ANTHROPIC_API_KEY", "")),
+        ),
+        entry_slip_pct=_dec(dt.get("entry_slip_pct", "0.2"), "entry_slip_pct"),
+        entry_timeout_sec=_int(dt.get("entry_timeout_sec", 120), "entry_timeout_sec"),
+        watch_sec=_int(dt.get("watch_sec", 5), "watch_sec"),
+    )
+    if cfg.budget_usd <= 0:
+        raise ConfigError("[daytrade] budget_usd 는 0보다 커야 합니다.")
+    return cfg
 
 
 def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
@@ -216,4 +310,5 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
         kakao=kakao,
         dashboard=dashboard,
         live=live,
+        daytrade=_load_daytrade(raw["daytrade"]) if "daytrade" in raw else None,
     )
