@@ -1,0 +1,231 @@
+import unittest
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal as D
+
+from laoer.daytrade.broker import DtBroker, PaperBroker, Position, client_id
+from laoer.toss import TossError
+
+T0 = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc)  # 10:00 ET
+FLAT_BY = datetime(2026, 12, 15, 20, 55, tzinfo=timezone.utc)
+
+
+class Clock:
+    def __init__(self, t=T0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+    def sleep(self, sec):
+        self.t += timedelta(seconds=sec)
+
+
+class FakeToss:
+    """주문은 PENDING 으로 받아 두고, 테스트가 fill() 로 체결시킨다. 시장가 매도는 market_fill 가격에 바로 체결."""
+
+    def __init__(self):
+        self.orders: dict[str, dict] = {}
+        self.calls: list[tuple] = []
+        self.last_price = D("100")
+        self.price_fail = False
+        self.market_fill = D("99")
+
+    def place_order(self, *, symbol, side, tif, qty, price, client_order_id, order_type="LIMIT"):
+        self.calls.append(("place", side, order_type, qty, price, client_order_id))
+        oid = f"oid-{len(self.orders) + 1}"
+        self.orders[oid] = {"symbol": symbol, "side": side, "qty": qty, "price": price, "type": order_type,
+                            "status": "PENDING", "filled": 0, "avg": None, "cid": client_order_id}
+        if order_type == "MARKET":
+            self.fill(oid, qty, self.market_fill)
+        return oid
+
+    def get_order(self, order_id):
+        o = self.orders[order_id]
+        q, p = o["filled"], o["avg"]
+        return {"status": o["status"], "execution": {
+            "filledQuantity": str(q), "averageFilledPrice": None if p is None else str(p),
+            "filledAmount": str(q * (p or 0)), "commission": "0", "tax": None}}
+
+    def cancel_order(self, order_id):
+        self.calls.append(("cancel", order_id))
+        o = self.orders[order_id]
+        if o["status"] in ("PENDING", "PARTIAL_FILLED"):
+            o["status"] = "CANCELED"
+        return order_id + "-c"
+
+    def price(self, symbol):
+        self.calls.append(("price", symbol))
+        if self.price_fail:
+            raise TossError(503, "unavailable", "시세 오류")
+        return self.last_price
+
+    def orderbook(self, symbol):
+        return {"bids": [{"price": str(self.last_price), "volume": "100"}], "asks": []}
+
+    # --- 시뮬레이션
+    def fill(self, oid, qty, price):
+        o = self.orders[oid]
+        o["filled"], o["avg"] = qty, D(price)
+        o["status"] = "FILLED" if qty == o["qty"] else "PARTIAL_FILLED"
+
+    def placed(self, side=None):
+        return [c for c in self.calls if c[0] == "place" and (side is None or c[1] == side)]
+
+
+def make(cls=DtBroker):
+    clock, toss = Clock(), FakeToss()
+    return cls(toss, clock, clock.sleep), toss, clock
+
+
+def pos(**kw):
+    base = dict(symbol="NVDA", qty=10, entry=D("100"), stop=D("98"), target=D("104"),
+                target_order_id=None, opened=T0.isoformat(), entry_order_id="oid-0")
+    base.update(kw)
+    return Position(**base)
+
+
+class EntryTests(unittest.TestCase):
+    def test_entry_timeout_cancels(self):
+        b, toss, clock = make()
+        self.assertIsNone(b.enter("NVDA", 10, D("100.2"), 120, "2026-12-15", 1))
+        self.assertIn(("cancel", "oid-1"), toss.calls)
+        self.assertGreaterEqual(clock() - T0, timedelta(seconds=120))
+        self.assertEqual(toss.placed()[0][1:5], ("BUY", "LIMIT", 10, D("100.2")))
+
+    def test_entry_fills(self):
+        b, toss, clock = make()
+        orig_get = toss.get_order
+        toss.get_order = lambda oid: (toss.fill(oid, 10, D("100.1")), orig_get(oid))[1]
+        p = b.enter("NVDA", 10, D("100.2"), 120, "2026-12-15", 1)
+        self.assertEqual((p.qty, p.entry, p.entry_order_id), (10, D("100.1"), "oid-1"))
+        self.assertNotIn("cancel", [c[0] for c in toss.calls])
+
+    def test_partial_fill_keeps_filled_qty(self):
+        b, toss, clock = make()
+        orig_cancel = toss.cancel_order
+
+        def cancel(oid):  # 취소 직전 4주가 체결됨 (취소와 체결 경합)
+            toss.fill(oid, 4, D("100.15"))
+            return orig_cancel(oid)
+        toss.cancel_order = cancel
+        p = b.enter("NVDA", 10, D("100.2"), 120, "2026-12-15", 1)
+        self.assertEqual((p.qty, p.entry), (4, D("100.15")))
+        p = b.arm_target(replace(p, stop=D("99"), target=D("102")))
+        sells = toss.placed("SELL")
+        self.assertEqual(sells[0][2:5], ("LIMIT", 4, D("102")))
+        self.assertEqual(p.target_order_id, "oid-2")
+
+
+class WatchTests(unittest.TestCase):
+    def test_stop_hit_cancels_target_then_sells(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        tp = p.target_order_id
+        toss.last_price = D("97.9")
+        self.assertEqual(b.check(p, FLAT_BY), ("stop", D("99")))
+        kinds = [c[0] for c in toss.calls]
+        self.assertLess(kinds.index("cancel"), max(i for i, c in enumerate(toss.calls) if c[0] == "place"))
+        self.assertEqual(toss.placed("SELL")[-1][2:4], ("MARKET", 10))
+        self.assertEqual(toss.orders[tp]["status"], "CANCELED")
+        self.assertIsNone(p.target_order_id)
+
+    def test_stop_after_partial_target_sells_rest_and_blends(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        toss.fill(p.target_order_id, 4, D("104"))
+        toss.last_price = D("97")
+        reason, price = b.check(p, FLAT_BY)
+        self.assertEqual(reason, "stop")
+        self.assertEqual(toss.placed("SELL")[-1][2:4], ("MARKET", 6))
+        self.assertEqual(price, (4 * D("104") + 6 * D("99")) / 10)
+
+    def test_target_fill_detected(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        self.assertIsNone(b.check(p, FLAT_BY))
+        toss.fill(p.target_order_id, 10, D("104"))
+        self.assertEqual(b.check(p, FLAT_BY), ("target", D("104")))
+        self.assertEqual(len(toss.placed("SELL")), 1)
+
+    def test_flat_by_sells(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        tp = p.target_order_id
+        clock.t = FLAT_BY
+        self.assertEqual(b.check(p, FLAT_BY), ("flat", D("99")))
+        self.assertIn(("cancel", tp), toss.calls)
+        self.assertEqual(toss.placed("SELL")[-1][2:4], ("MARKET", 10))
+
+    def test_flatten_retry_does_not_resell(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        toss.market_fill = None  # 시장가가 안 채워짐 (장 닫힘 등)
+        orig_place = toss.place_order
+
+        def place(**kw):
+            oid = orig_place(**kw) if kw.get("order_type") != "MARKET" else None
+            if oid is None:
+                oid = f"oid-{len(toss.orders) + 1}"
+                toss.orders[oid] = {"qty": kw["qty"], "status": "PENDING", "filled": 0, "avg": None}
+                toss.calls.append(("place", "SELL", "MARKET", kw["qty"], None, kw["client_order_id"]))
+                toss.fill(oid, 3, D("99"))  # 3주만 체결
+            return oid
+        toss.place_order = place
+        with self.assertRaises(Exception):
+            b.flatten(p, "stop")
+        toss.place_order = orig_place
+        toss.market_fill = D("98")
+        price = b.flatten(p, "stop")
+        self.assertEqual(toss.placed("SELL")[-1][3], 7)
+        self.assertEqual(price, (3 * D("99") + 7 * D("98")) / 10)
+
+    def test_price_gap_60s_warns(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        toss.price_fail = True
+        self.assertIsNone(b.check(p, FLAT_BY))
+        self.assertFalse(b.stale)
+        clock.sleep(55)
+        self.assertIsNone(b.check(p, FLAT_BY))
+        self.assertFalse(b.stale)
+        clock.sleep(5)
+        self.assertIsNone(b.check(p, FLAT_BY))
+        self.assertTrue(b.stale)
+        toss.price_fail = False
+        self.assertIsNone(b.check(p, FLAT_BY))
+        self.assertFalse(b.stale)
+
+
+class ClientIdTests(unittest.TestCase):
+    def test_client_id_format(self):
+        self.assertEqual(client_id("2026-12-15", "NVDA", 1, "buy"), "dt-20261215-NVDA-1-buy")
+        for sym in ("BRK.B", "A" * 40, "X/Y Z"):
+            cid = client_id("2026-12-15", sym, 12, "tp")
+            self.assertTrue(cid.startswith("dt-"))
+            self.assertTrue(cid.endswith("-12-tp"))
+            self.assertLessEqual(len(cid), 36)
+            self.assertRegex(cid, r"^[A-Za-z0-9_-]+$")
+
+
+class PaperTests(unittest.TestCase):
+    def test_paper_never_calls_place_order(self):
+        b, toss, clock = make(PaperBroker)
+        p = b.enter("NVDA", 10, D("100.2"), 120, "2026-12-15", 1)
+        self.assertEqual((p.qty, p.entry), (10, D("100.2")))
+        p = b.arm_target(replace(p, stop=D("98"), target=D("104")))
+        toss.last_price = D("101")
+        self.assertIsNone(b.check(p, FLAT_BY))
+        toss.last_price = D("104.5")
+        self.assertEqual(b.check(p, FLAT_BY), ("target", D("104")))
+        toss.last_price = D("97.5")
+        self.assertEqual(b.check(p, FLAT_BY), ("stop", D("97.5")))
+        clock.t = FLAT_BY
+        toss.last_price = D("101")
+        self.assertEqual(b.check(p, FLAT_BY), ("flat", D("101")))
+        self.assertEqual(b.flatten(p, "flat"), D("101"))
+        self.assertEqual([c for c in toss.calls if c[0] in ("place", "cancel")], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

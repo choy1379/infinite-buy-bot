@@ -1,0 +1,228 @@
+"""단타 주문·감시. 실거래(`DtBroker`)와 모의(`PaperBroker`)가 같은 인터페이스를 쓴다.
+
+- 진입: 지정가 매수 DAY, `timeout_sec` 안에 다 안 차면 취소하고 체결분만 Position 으로.
+- 목표: 지정가 매도 DAY (`arm_target`).
+- 감시: `check` 한 번 = 한 번 조회. 청산 시각/목표 체결/손절가 이하를 본다.
+- 청산: 목표 주문을 취소(그 사이 체결분은 반영)하고 남은 수량을 시장가 매도.
+
+Position 은 청산 중 체결분(`exit_qty`, `exit_amount`)을 제자리에서 쌓는다. 그래서 청산이
+중간에 실패해 예외가 나도 같은 Position 으로 `flatten` 을 다시 부르면 남은 수량만 판다.
+반환 가격은 늘 Position 전체 수량의 수량가중 평균 청산가다 (수수료 제외).
+"""
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, replace
+from datetime import datetime
+from decimal import Decimal
+from typing import Callable
+
+from laoer.toss import MARKET_SELL_SUPPORTED, OPEN_STATUSES, TossError
+
+log = logging.getLogger(__name__)
+
+# 시장가 매도가 안 되면 호가 기반 지정가 재주문 경로가 필요하다. 지금 토스는 된다.
+if not MARKET_SELL_SUPPORTED:
+    raise ImportError("단타 청산은 시장가 매도가 필요하다 (toss.MARKET_SELL_SUPPORTED=False)")
+
+STALE_SEC = 60
+ENTRY_POLL_SEC = 2
+SELL_POLL_SEC = 1
+SELL_WAIT_SEC = 30
+CANCEL_WAIT_SEC = 10
+ZERO = Decimal(0)
+
+
+class BrokerError(Exception):
+    """청산을 끝내지 못함. 같은 Position 으로 flatten 을 다시 부르면 남은 수량만 판다."""
+
+
+@dataclass
+class Position:
+    symbol: str
+    qty: int
+    entry: Decimal
+    stop: Decimal
+    target: Decimal
+    target_order_id: str | None
+    opened: str
+    entry_order_id: str | None
+    n: int = 1                    # 그날 몇 번째 거래인지 (주문 ID 에 씀)
+    exit_qty: int = 0             # 지금까지 팔린 수량 (목표 일부 체결 + 청산 매도)
+    exit_amount: Decimal = ZERO   # 그 체결 금액 합
+
+
+def client_id(date: str, symbol: str, n: int, leg: str) -> str:
+    """`dt-20261215-NVDA-1-buy`. 36자 이하, [A-Za-z0-9_-] 만. 길면 종목명을 자른다."""
+    clean = lambda s: re.sub(r"[^A-Za-z0-9_-]", "_", str(s))
+    head = f"dt-{clean(date.replace('-', ''))}-"
+    tail = f"-{clean(n)}-{clean(leg)}"
+    return head + clean(symbol)[: max(1, 36 - len(head) - len(tail))] + tail
+
+
+def _d(v) -> Decimal:
+    return Decimal(str(v)) if v not in (None, "") else ZERO
+
+
+def _fill(od: dict) -> tuple[int, Decimal]:
+    """주문 조회 결과 → (체결 수량, 체결 금액)."""
+    ex = od.get("execution") or {}
+    q = _d(ex.get("filledQuantity"))
+    amount = _d(ex.get("filledAmount")) or q * _d(ex.get("averageFilledPrice"))
+    return int(q), amount
+
+
+class _Base:
+    def __init__(self, toss, clock: Callable[[], datetime], sleep: Callable[[float], None]):
+        self.toss = toss
+        self.clock = clock
+        self.sleep = sleep
+        self.stale = False          # 가격 조회 실패가 STALE_SEC 이상 이어짐
+        self._fail_since: datetime | None = None
+
+    def _read_price(self, symbol: str) -> Decimal | None:
+        try:
+            p = self.toss.price(symbol)
+        except Exception as err:  # 네트워크·API 오류 모두: 감시는 계속
+            now = self.clock()
+            if self._fail_since is None:
+                self._fail_since = now
+            self.stale = (now - self._fail_since).total_seconds() >= STALE_SEC
+            log.warning("%s 가격 조회 실패: %s", symbol, err)
+            return None
+        self._fail_since, self.stale = None, False
+        return p
+
+    @staticmethod
+    def _exit_price(pos: Position) -> Decimal:
+        return pos.exit_amount / pos.exit_qty
+
+    def _record_exit(self, pos: Position, qty: int, amount: Decimal) -> None:
+        pos.exit_qty += qty
+        pos.exit_amount += amount
+
+
+class DtBroker(_Base):
+    """실거래. place_order/cancel_order 를 실제로 부른다."""
+
+    def enter(self, symbol: str, qty: int, limit: Decimal, timeout_sec: int, date: str, n: int) -> Position | None:
+        """지정가 매수. 다 안 차면 취소 후 체결분으로 Position (0주면 None). stop/target 은 0 — 호출자가 채운다.
+        주문 거절(TossError)은 그대로 올라간다."""
+        oid = self.toss.place_order(symbol=symbol, side="BUY", tif="DAY", qty=qty, price=limit,
+                                    client_order_id=client_id(date, symbol, n, "buy"))
+        start = self.clock()
+        od = self.toss.get_order(oid)
+        while _fill(od)[0] < qty and (self.clock() - start).total_seconds() < timeout_sec:
+            self.sleep(ENTRY_POLL_SEC)
+            od = self.toss.get_order(oid)
+        if _fill(od)[0] < qty:
+            od = self._cancel_and_settle(oid)
+            if od.get("status") in OPEN_STATUSES:
+                log.error("진입 주문 %s 취소가 확인되지 않음 — 남은 수량이 나중에 체결될 수 있다", oid)
+        filled, amount = _fill(od)
+        if filled <= 0:
+            return None
+        return Position(symbol, filled, amount / filled, ZERO, ZERO, None, self.clock().isoformat(), oid, n)
+
+    def arm_target(self, pos: Position) -> Position:
+        oid = self.toss.place_order(symbol=pos.symbol, side="SELL", tif="DAY", qty=pos.qty - pos.exit_qty,
+                                    price=pos.target, client_order_id=client_id(pos.opened[:10], pos.symbol, pos.n, "tp"))
+        return replace(pos, target_order_id=oid)
+
+    def check(self, pos: Position, flat_by: datetime) -> tuple[str, Decimal] | None:
+        """한 번 조회. 청산했으면 (사유, 전체 수량 평균 청산가). 조회 실패는 None (stale 플래그 갱신)."""
+        if self.clock() >= flat_by:
+            return "flat", self.flatten(pos, "flat")
+        if pos.target_order_id:
+            try:
+                od = self.toss.get_order(pos.target_order_id)
+            except Exception as err:
+                log.warning("목표 주문 %s 조회 실패: %s", pos.target_order_id, err)
+            else:
+                filled, amount = _fill(od)
+                if filled >= pos.qty - pos.exit_qty:
+                    self._record_exit(pos, filled, amount)
+                    pos.target_order_id = None
+                    return "target", self._exit_price(pos)
+                if od.get("status") not in OPEN_STATUSES:  # 밖에서 취소·만료됨: 체결분만 반영, 손절 감시는 계속
+                    log.warning("목표 주문 %s 가 %s 로 닫힘 (체결 %s주)", pos.target_order_id, od.get("status"), filled)
+                    self._record_exit(pos, filled, amount)
+                    pos.target_order_id = None
+        p = self._read_price(pos.symbol)
+        if p is None:
+            return None
+        if p <= pos.stop:
+            return "stop", self.flatten(pos, "stop")
+        if not pos.target_order_id and pos.target > 0 and p >= pos.target:
+            return "target", self.flatten(pos, "target")
+        return None
+
+    def flatten(self, pos: Position, reason: str) -> Decimal:
+        """목표 주문 취소(체결분 반영) → 남은 수량 시장가 매도 → 전체 평균 청산가. 실패 시 BrokerError/TossError."""
+        if pos.target_order_id:
+            od = self._cancel_and_settle(pos.target_order_id)
+            if od.get("status") in OPEN_STATUSES:
+                raise BrokerError(f"목표 주문 {pos.target_order_id} 취소 미확인 — 매도 보류 ({reason})")
+            self._record_exit(pos, *_fill(od))
+            pos.target_order_id = None
+        remaining = pos.qty - pos.exit_qty
+        if remaining > 0:
+            leg = "x" + self.clock().strftime("%H%M%S")
+            oid = self.toss.place_order(symbol=pos.symbol, side="SELL", tif="DAY", qty=remaining, price=None,
+                                        client_order_id=client_id(pos.opened[:10], pos.symbol, pos.n, leg),
+                                        order_type="MARKET")
+            log.info("%s 청산(%s) 시장가 매도 %s주 → %s", pos.symbol, reason, remaining, oid)
+            start = self.clock()
+            od = self.toss.get_order(oid)
+            while od.get("status") in OPEN_STATUSES and (self.clock() - start).total_seconds() < SELL_WAIT_SEC:
+                self.sleep(SELL_POLL_SEC)
+                od = self.toss.get_order(oid)
+            if od.get("status") in OPEN_STATUSES:
+                od = self._cancel_and_settle(oid)
+            filled, amount = _fill(od)
+            self._record_exit(pos, filled, amount)
+            if filled < remaining:
+                raise BrokerError(f"{pos.symbol} 시장가 매도 {oid} 가 {remaining}주 중 {filled}주만 체결 ({od.get('status')})")
+        return self._exit_price(pos)
+
+    def _cancel_and_settle(self, oid: str) -> dict:
+        """열린 주문이면 취소하고 닫힐 때까지 (최대 CANCEL_WAIT_SEC) 다시 읽는다. 마지막 조회 결과."""
+        od = self.toss.get_order(oid)
+        if od.get("status") not in OPEN_STATUSES:
+            return od
+        try:
+            self.toss.cancel_order(oid)
+        except TossError as err:  # 이미 체결·취소된 경우 등: 다시 읽어 판단
+            log.warning("주문 %s 취소 실패: %s", oid, err)
+        start = self.clock()
+        od = self.toss.get_order(oid)
+        while od.get("status") in OPEN_STATUSES and (self.clock() - start).total_seconds() < CANCEL_WAIT_SEC:
+            self.sleep(SELL_POLL_SEC)
+            od = self.toss.get_order(oid)
+        return od
+
+
+class PaperBroker(_Base):
+    """모의. 주문을 내지 않는다. 진입은 지정가에 즉시 체결, 청산은 토스 현재가로."""
+
+    def enter(self, symbol: str, qty: int, limit: Decimal, timeout_sec: int, date: str, n: int) -> Position | None:
+        return Position(symbol, qty, Decimal(limit), ZERO, ZERO, None, self.clock().isoformat(), None, n)
+
+    def arm_target(self, pos: Position) -> Position:
+        return pos
+
+    def check(self, pos: Position, flat_by: datetime) -> tuple[str, Decimal] | None:
+        p = self._read_price(pos.symbol)
+        if p is None:
+            return None
+        if self.clock() >= flat_by:
+            return "flat", p
+        if pos.stop > 0 and p <= pos.stop:
+            return "stop", p
+        if pos.target > 0 and p >= pos.target:
+            return "target", pos.target
+        return None
+
+    def flatten(self, pos: Position, reason: str) -> Decimal:
+        return self.toss.price(pos.symbol)
