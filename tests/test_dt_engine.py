@@ -1146,6 +1146,19 @@ class FinalFixTest(unittest.TestCase):
         self.at(et(10, 10, 5))
         self.assertEqual(self.eng.state["day"]["watch"]["items"], [])
 
+    def test_watchlist_capped_and_late_bar_noted(self):
+        self.make()
+        self.skill.watch = [f"S{i}" for i in range(100)]
+        seen = []
+        orig = self.skill.orb_hits
+        self.skill.orb_hits = lambda syms: (seen.append(list(syms)), orig(syms))[1]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(seen[0], [f"S{i}" for i in range(60)])  # 거래대금 상위 60
+        self.skill.on_orb = lambda: self.clock.sleep(70)
+        self.at(et(10, 5, 5))
+        self.assertEqual(self.eng.state["day"]["watch"]["note"], "late")
+
     def test_watch_status_holding(self):
         self.make()
         self.toss.prices["NVDA"] = D("100.5")

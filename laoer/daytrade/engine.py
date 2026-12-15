@@ -56,6 +56,7 @@ SESSIONS_KEEP = 60
 TARGET_LOOKUP_EVERY = timedelta(minutes=1)  # 목표 주문 ID 가 없을 때 미체결 목록에서 다시 찾는 간격
 WATCHLIST_RETRY = 300.0                # 장 전 감시 목록 만들기가 실패하면 이 초 뒤 다시
 MAX_WAIT = 1800.0
+WATCHLIST_MAX = 60                     # 봉마다 스캔할 감시 목록 (거래대금 상위). 364종목은 스캔이 60초를 넘겨 매 봉을 버렸다
 WATCH_MAX = 8                          # 감시 현황 카드 종목 수 (종목마다 토스 1분봉 1회, 진입 판단 뒤에만)
 WATCH_BUDGET = timedelta(seconds=60)   # 봉 종료 뒤 이 시간이 지나면 감시 현황 계산을 멈춘다 (다음 봉 스캔 보호)
 TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
@@ -523,7 +524,7 @@ class DayTrader:
             return self._set_watch(bar_end, "holding" if self.busy() else "paused")
         if len(day["entries"]) >= self.dt.max_trades_per_day:  # 스킬 risk 전에 엔진에서도 막는다
             return self._set_watch(bar_end, "max_trades")
-        wl = self._watchlist(w)
+        wl = self._watchlist(w)[:WATCHLIST_MAX]  # daily_watchlist 는 거래대금 순
         if not wl:  # orb_hits([]) 는 스킬 기본 목록을 쓰므로 부르지 않는다
             log.info("감시 목록이 비어 스캔 건너뜀")
             return self._set_watch(bar_end, "no_watchlist")
@@ -534,7 +535,7 @@ class DayTrader:
         if self.clock() - bar_end > SCAN_LATE:  # 스캔이 늦게 끝났다: 그 봉의 진입은 이미 다른 거래
             log.info("%s 봉 스캔이 늦게 끝나(%d초) 후보 건너뜀", bar_end.strftime("%H:%M"),
                      (self.clock() - bar_end).total_seconds())
-            return
+            return self._set_watch(bar_end, "late")
         cands = [h for h in hits if h.bar_end == bar_end and h.symbol.upper() not in blocked]
         log.info("%s 봉: hit %d, 후보 %s", bar_end.strftime("%H:%M"), len(hits), [h.symbol for h in cands])
         for h in cands:

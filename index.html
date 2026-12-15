@@ -1821,7 +1821,8 @@
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
     // 감시 현황 (봇이 5분 봉마다 남김, % 와 배수만): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
     const W = L && L.watch, wnote = { holding: '보유 중이라 새 후보는 보지 않아요', paused: '신규 진입을 멈춘 상태예요 (손실 한도 등)',
-      max_trades: '오늘 진입 횟수를 다 써서 감시를 끝냈어요', no_watchlist: '오늘 감시 목록이 비었어요' };
+      max_trades: '오늘 진입 횟수를 다 써서 감시를 끝냈어요', no_watchlist: '오늘 감시 목록이 비었어요',
+      late: '스캔이 늦게 끝나 이 봉은 건너뛰었어요 (늦은 진입 방지)' };
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
       it.breakout ? '' : `레인지 고가 돌파까지 +${esc((-num(it.pctOver)).toFixed(2))}%`,
       it.volumeOk ? '' : `거래량 ${esc(it.needVolX)}배 이상 필요`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';

@@ -149,7 +149,7 @@ def _ny_hm(iso) -> str | None:
         return None
 
 
-WATCH_NOTES = ("holding", "paused", "max_trades", "no_watchlist")
+WATCH_NOTES = ("holding", "paused", "max_trades", "no_watchlist", "late")
 
 
 def daytrade_public(state_dir, dt) -> dict | None:
