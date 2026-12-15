@@ -7,7 +7,10 @@ import unittest
 from decimal import Decimal as D
 from pathlib import Path
 
-from laoer.dashboard import Dashboard, GitHubPublisher, build_payload, decrypt, encrypt
+from dataclasses import replace
+from types import SimpleNamespace
+
+from laoer.dashboard import Dashboard, GitHubPublisher, build_payload, daytrade_view, decrypt, encrypt
 from tests import test_bot as tb
 
 PAGE = Path(__file__).resolve().parents[1] / "index.html"
@@ -303,3 +306,73 @@ class AccountRefreshTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+DT = SimpleNamespace(enabled=True, dry_run=True, budget_usd=D("4440"), max_trades_per_day=3, max_daily_loss=D("150"))
+
+
+def write_daytrade(state_dir, *, trades=(), position=None, entries=1, live_realized="999"):
+    state_dir = Path(state_dir)
+    state_dir.mkdir(parents=True, exist_ok=True)
+    realized = str(sum((D(t["pnl"]) for t in trades), D(0)))
+    (state_dir / "daytrade.json").write_text(json.dumps({
+        "paper": {"realized": realized, "trades": list(trades), "mode": "active", "paused_until": None},
+        "live": {"realized": live_realized, "trades": [], "mode": "paused"}}), encoding="utf-8")
+    (state_dir / "daytrade_engine.json").write_text(json.dumps({"paper": {
+        "position": position, "day": {"date": "2026-12-16", "entries": [{}] * entries, "skipped": [{}, {}]}}}), encoding="utf-8")
+
+
+class DaytradeViewTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_reads_current_mode_only(self):
+        write_daytrade(self.dir, trades=[
+            {"date": "2026-12-15", "symbol": "AMD", "qty": 10, "entry": "150.00", "exit": "149.19", "pnl": "-8.10", "reason": "flat"},
+            {"date": "2026-12-16", "symbol": "NVDA", "qty": 12, "entry": "181.20", "exit": "183.80", "pnl": "12.30", "reason": "target"}],
+            position={"symbol": "TSLA", "qty": 5, "entry": "400.10", "stop": "398.00", "target": "404.30", "opened": "x", "target_order_id": "t"})
+        v = daytrade_view(self.dir, DT)
+        self.assertEqual((v["equity"], v["realized"], v["todayPnl"]), ("4444.20", "4.20", "12.30"))
+        self.assertEqual((v["entries"], v["skipped"], v["maxTrades"], v["status"], v["paper"]), (1, 2, 3, "active", True))
+        self.assertEqual([t["symbol"] for t in v["trades"]], ["NVDA", "AMD"])  # 최근 것 먼저
+        self.assertEqual(v["position"]["symbol"], "TSLA")
+        self.assertNotIn("target_order_id", v["position"])
+
+    def test_no_files_and_disabled(self):
+        v = daytrade_view(self.dir, DT)
+        self.assertEqual((v["equity"], v["entries"], v["trades"], v["position"]), ("4440", 0, [], None))
+        self.assertIsNone(daytrade_view(self.dir, None))
+        self.assertIsNone(daytrade_view(self.dir, SimpleNamespace(**{**vars(DT), "enabled": False})))
+
+
+class DaytradePayloadTest(unittest.TestCase):
+    DATES = tb.BotFlowTest.DATES
+    setUp = tb.BotFlowTest.setUp
+    tearDown = tb.BotFlowTest.tearDown
+    make_bot = tb.BotFlowTest.make_bot
+    at = tb.BotFlowTest.at
+
+    def test_amounts_only_in_secret_and_refresh_on_change(self):
+        bot = self.make_bot()
+        bot.cfg = replace(bot.cfg, daytrade=DT)
+        write_daytrade(bot.cfg.run.state_dir, trades=[{"date": "2026-12-16", "symbol": "NVDA", "pnl": "12.34"}])
+        payload = build_payload(bot, password="pw-12345678")
+        self.assertTrue(payload["daytrade"])
+        self.assertNotIn("4452.34", json.dumps({k: v for k, v in payload.items() if k != "secret"}))
+        self.assertEqual(json.loads(decrypt("pw-12345678", payload["secret"]))["daytrade"]["equity"], "4452.34")
+
+        pub = FakePublisher()
+        dash = bot.dashboard = Dashboard(pub, "pw-12345678", account_minutes=5)
+        self.broker.holdings_all = lambda: {"items": []}
+        self.at(2026, 10, 7, 10, 0)
+        dash.publish(bot, "start")
+        self.at(2026, 10, 7, 10, 5)
+        dash.refresh_account(bot)  # 그대로면 안 올림
+        self.assertEqual(pub.puts, ["dashboard: start"])
+        write_daytrade(bot.cfg.run.state_dir, trades=[{"date": "2026-12-16", "symbol": "NVDA", "pnl": "12.34"}], entries=2)
+        self.at(2026, 10, 7, 10, 10)
+        dash.refresh_account(bot)  # 계좌는 그대로지만 단타가 바뀜
+        self.assertEqual(pub.puts, ["dashboard: start", "dashboard: account"])

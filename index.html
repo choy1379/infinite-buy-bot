@@ -394,6 +394,7 @@
   <div class="tabs" role="tablist" aria-label="화면">
     <button type="button" role="tab" id="tabbtn-bot" aria-controls="tab-bot" aria-selected="true">무한매수</button>
     <button type="button" role="tab" id="tabbtn-market" aria-controls="tab-market" aria-selected="false">시장</button>
+    <button type="button" role="tab" id="tabbtn-daytrade" aria-controls="tab-daytrade" aria-selected="false" hidden>단타</button>
   </div>
   <div class="perp mono" id="perp" aria-live="off" hidden></div>
   </div>
@@ -457,6 +458,11 @@
       <div class="heat" id="heat"></div>
       <p class="src">TradingView 제공 · 색은 등락률, 크기는 시가총액. 위쪽 메뉴로 지수(S&amp;P500·나스닥100 등)를 바꿀 수 있어요.</p>
     </section>
+  </div>
+
+  <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
+    <div id="dt" style="display:grid;gap:12px"></div>
+    <p class="src">미장 단타 봇 장부 · 장부나 보유가 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침</p>
   </div>
 </main>
 
@@ -1157,23 +1163,24 @@
 
   // ---- 시장 탭: 선물 시세(봇 PC의 /api/market) + TradingView 미국 주식 히트맵
   const TAB_KEY = 'tecl-dashboard-tab';
+  const TABS = ['bot', 'market', 'daytrade'];
   const MKT_MS = 10000;
   let mktTimer = null, heatLoaded = false;
   const marketOpen = () => !el('tab-market').hidden;
   function showTab(name, save) {
-    for (const t of ['bot', 'market']) {
+    for (const t of TABS) {
       el(`tab-${t}`).hidden = t !== name;
       el(`tabbtn-${t}`).setAttribute('aria-selected', String(t === name));
     }
     document.querySelector('main').classList.toggle('wide', name === 'market');
     if (save) {
       try { localStorage.setItem(TAB_KEY, name); } catch (e) {}
-      history.replaceState(null, '', name === 'market' ? '#market' : location.pathname + location.search);
+      history.replaceState(null, '', name === 'bot' ? location.pathname + location.search : `#${name}`);
     }
     if (name === 'market') loadHeat();
     pollMarket();
   }
-  for (const t of ['bot', 'market']) el(`tabbtn-${t}`).addEventListener('click', () => showTab(t, true));
+  for (const t of TABS) el(`tabbtn-${t}`).addEventListener('click', () => showTab(t, true));
   el('stats').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-sym]');
     if (b) { heroSym = b.dataset.sym || null; renderStats(); }
@@ -1385,7 +1392,7 @@
         position: { hasPosition: qty > 0, t: tNow === null ? null : tNow.toFixed(4), plRate: qty ? String(close / avg - 1) : null },
         cycle: { id: cycleId, started: cycleStart, tradingDays: cycleDays },
         nextSession: { date: dates[dates.length - 1], orderAt: `${dates[dates.length - 1]}T13:45:00Z`, start: `${dates[dates.length - 1]}T13:30:00Z`, end: `${dates[dates.length - 1]}T20:00:00Z` },
-        nextPlan: nextPub, days: pub.reverse(), history: hist, secret: null,
+        nextPlan: nextPub, days: pub.reverse(), history: hist, secret: null, daytrade: true,
       },
       secret: {
         holding: qty ? { qty: String(qty), avg: avg.toFixed(4), lastPrice: String(close), purchaseAmount: (qty * avg).toFixed(2) } : null,
@@ -1404,6 +1411,10 @@
           { symbol: '005930', side: 'BUY', qty: '10', price: '61200', currency: 'KRW', at: '2026-10-02T01:10:00Z' },
         ], open: qty ? { TECL: { qty: String(qty), costKrw: String(Math.round(qty * avg * 1395)), costUsd: (qty * avg).toFixed(2) } } : {} },
         fx: '1380',
+        daytrade: { paper: true, status: 'active', budget: '4440', equity: '4444.20', realized: '4.20', date: '2026-12-16', entries: 1, skipped: 4, maxTrades: 3, maxDailyLoss: '150', todayPnl: '12.30',
+          position: { symbol: 'TSLA', qty: 5, entry: '400.10', stop: '398.00', target: '404.30' },
+          trades: [{ date: '2026-12-16', symbol: 'NVDA', qty: 12, entry: '181.20', exit: '183.80', pnl: '12.30', reason: 'target' },
+                   { date: '2026-12-15', symbol: 'AMD', qty: 10, entry: '150.00', exit: '149.19', pnl: '-8.10', reason: 'flat' }] },
         account: [
           ...(qty ? [{ symbol: 'TECL', name: 'Direxion Daily Technology Bull 3X', market: 'US', currency: 'USD', qty: String(qty), avg: avg.toFixed(4), last: String(close),
             purchase: (qty * avg).toFixed(2), value: (qty * close).toFixed(2), pl: (qty * (close - avg)).toFixed(2), plRate: String(close / avg - 1), dayRate: '0.0131' }] : []),
@@ -1642,7 +1653,44 @@
   function render() {
     if (!data) return;
     el('subtitle').textContent = `라오어 ${data.splits}분할 · 토스증권`;
-    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap();
+    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade();
+  }
+
+  // ---- 단타 탭: 금액이라 secret.daytrade (잠금 해제해야 보임). 단타를 안 켰으면 탭 버튼도 숨김
+  function renderDaytrade() {
+    const box = el('dt');
+    el('tabbtn-daytrade').hidden = !data.daytrade;
+    if (!data.daytrade) { if (!el('tab-daytrade').hidden) showTab('bot', false); return; }
+    const v = secret && secret.daytrade;
+    if (!v) {
+      box.innerHTML = secret ? '<div class="empty"><strong>단타 정보 없음</strong>봇이 아직 단타 장부를 올리지 않았어요</div>'
+        : '<div class="empty"><strong>잠겨 있어요</strong>무한매수 탭에서 비밀번호를 넣으면 보여요</div>';
+      return;
+    }
+    const st = { active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[v.status] || v.status;
+    const ret = num(v.budget) ? num(v.realized) / num(v.budget) : null, p = v.position;
+    const why = { target: '목표가', stop: '손절', flat: '마감 정리' };
+    box.innerHTML = `
+      <section class="card">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
+          <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st)}</span></div>
+        <dl class="kv">
+          <div><dt>장부</dt><dd class="mono">${usd(v.equity)} <small class="${sign(v.realized)}">${ret === null ? '' : pct(ret)}</small></dd></div>
+          <div><dt>예산</dt><dd class="mono">${usd(v.budget)}</dd></div>
+          <div><dt>${v.date ? md(v.date) : '오늘'} 진입</dt><dd class="mono">${v.entries}/${v.maxTrades}회 · 건너뜀 ${v.skipped}</dd></div>
+          <div><dt>그날 손익</dt><dd class="mono"><span class="${sign(v.todayPnl)}">${usd(v.todayPnl)}</span> <small class="muted">한도 -${usd(v.maxDailyLoss)}</small></dd></div>
+        </dl>
+      </section>
+      <section class="card"><h2>보유</h2>${p ? `<dl class="kv">
+          <div><dt>종목</dt><dd class="mono">${esc(p.symbol)} ${qty(p.qty)}주</dd></div>
+          <div><dt>진입</dt><dd class="mono">${usd(p.entry)}</dd></div>
+          <div><dt>손절</dt><dd class="mono down">${usd(p.stop)}</dd></div>
+          <div><dt>목표</dt><dd class="mono up">${usd(p.target)}</dd></div></dl>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      <section class="card"><h2>최근 거래</h2>${v.trades.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>날짜</th><th>종목</th><th class="num">수량</th><th class="num">진입 → 청산</th><th class="num">손익</th><th>사유</th></tr></thead><tbody>
+          ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
+            <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>`;
   }
 
   async function load() {
@@ -1676,8 +1724,8 @@
 
   load();
   setInterval(load, 60000);
-  let startTab = location.hash === '#market' ? 'market' : 'bot';
-  try { if (!location.hash && localStorage.getItem(TAB_KEY) === 'market') startTab = 'market'; } catch (e) {}
+  let startTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bot';
+  try { const t = localStorage.getItem(TAB_KEY); if (!location.hash && TABS.includes(t)) startTab = t; } catch (e) {}
   showTab(startTab, false);
   pollPerp();
 })();

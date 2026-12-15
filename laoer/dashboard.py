@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 
 from . import __version__
 from .attrib import load as attrib_load
@@ -138,6 +139,42 @@ def account_items(result: dict | None) -> list[dict] | None:
     return out
 
 
+def daytrade_view(state_dir, dt) -> dict | None:
+    """단타 탭: 장부(daytrade.json)·엔진 상태(daytrade_engine.json)에서 지금 모드(모의/실거래) 것만. 금액이라 secret 쪽."""
+    if not (dt and dt.enabled):
+        return None
+    key = "paper" if dt.dry_run else "live"
+
+    def read(name: str) -> dict:
+        try:
+            return json.loads((Path(state_dir) / name).read_text(encoding="utf-8")).get(key) or {}
+        except (OSError, ValueError):
+            return {}
+
+    led, eng = read("daytrade.json"), read("daytrade_engine.json")
+    realized = Decimal(led.get("realized") or "0")
+    day = eng.get("day") or {}
+    trades = led.get("trades") or []
+    today = [t for t in trades if day and t.get("date") == day.get("date")]
+    pos = eng.get("position")
+    return {
+        "paper": bool(dt.dry_run),
+        "status": led.get("mode", "active"),  # active | half | paused
+        "pausedUntil": led.get("paused_until"),
+        "budget": _s(dt.budget_usd),
+        "equity": _s(dt.budget_usd + realized),
+        "realized": _s(realized),
+        "date": day.get("date"),
+        "entries": len(day.get("entries") or []),
+        "skipped": len(day.get("skipped") or []),
+        "maxTrades": dt.max_trades_per_day,
+        "maxDailyLoss": _s(dt.max_daily_loss),
+        "todayPnl": _s(sum((Decimal(t.get("pnl") or "0") for t in today), Decimal(0))),
+        "position": None if not pos else {k: pos.get(k) for k in ("symbol", "qty", "entry", "stop", "target", "opened")},
+        "trades": [{k: t.get(k) for k in ("date", "symbol", "qty", "entry", "exit", "pnl", "reason")} for t in trades[-30:][::-1]],
+    }
+
+
 def build_payload(
     bot, *, holding=None, price=None, cash=None, session=None, plan=None, password: str = "", days: int = 120, account=None, realized=None, tax=None, fx=None
 ) -> dict:
@@ -218,6 +255,7 @@ def build_payload(
         "version": 1,
         "attrib": attrib_load(cfg.run.state_dir / "attrib.json"),  # SOXL vs TECL 차이 (시세·비중만)
         "symbol": cfg.symbol,
+        "daytrade": bool(getattr(cfg, "daytrade", None) and cfg.daytrade.enabled),  # 단타 탭을 보일지만 (금액은 secret)
         "updatedAt": now.isoformat(),
         "mode": bot.mode_label(),
         "splits": cfg.params.splits,
@@ -273,6 +311,7 @@ def build_payload(
             "realized": realized,
             "tax": tax,
             "fx": _s(fx),
+            "daytrade": daytrade_view(cfg.run.state_dir, getattr(cfg, "daytrade", None)),
             "cycle": None if not cycle else {k: cycle.get(k) for k in ("seed", "unit", "bought", "sold", "fees", "adopted")},
             "days": sec_days,
             "history": history_sec,
@@ -424,8 +463,12 @@ class Dashboard:
             raise
 
     @staticmethod
-    def _key(account, cash, tax_at=None) -> str:
-        return json.dumps([account_items(account), _s(cash), tax_at], sort_keys=True, default=str)
+    def _key(account, cash, tax_at=None, daytrade=None) -> str:
+        return json.dumps([account_items(account), _s(cash), tax_at, daytrade], sort_keys=True, default=str)
+
+    @staticmethod
+    def _daytrade(bot) -> dict | None:
+        return daytrade_view(bot.cfg.run.state_dir, getattr(bot.cfg, "daytrade", None))
 
     def refresh_account(self, bot) -> None:
         """계좌 전체·현금만 가볍게 조회해서, 마지막으로 올린 것과 다르면 대시보드를 다시 올린다.
@@ -433,8 +476,9 @@ class Dashboard:
         self.last_checked = bot.clock()
         account = bot.toss.holdings_all()
         cash = bot.toss.buying_power("USD")
-        # 양도세·체결 목록은 뒤에서 다시 계산되니, 끝났으면(at 바뀜) 계좌가 그대로여도 올린다
-        if self._key(account, cash, _tax_at(bot)) != self._account_key:
+        # 양도세·체결 목록은 뒤에서 다시 계산되니, 끝났으면(at 바뀜) 계좌가 그대로여도 올린다.
+        # 단타(모의)는 계좌를 안 건드리니 단타 장부·포지션이 바뀌어도 올린다
+        if self._key(account, cash, _tax_at(bot), self._daytrade(bot)) != self._account_key:
             self.publish(bot, "account", account=account, cash=cash)
 
     def publish(self, bot, reason: str, *, account=None, cash=None) -> None:
@@ -466,5 +510,5 @@ class Dashboard:
         extra = {self.ALIVE_PATH: self.alive_bytes(bot)} if self.alive_minutes > 0 else None
         self.publisher.put(json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8"), f"dashboard: {reason}", extra)
         self.last_published = bot.clock()
-        self._account_key = self._key(account, cash, tax and tax.get("at"))
+        self._account_key = self._key(account, cash, tax and tax.get("at"), self._daytrade(bot))
         log.info("대시보드 갱신 (%s)", reason)
