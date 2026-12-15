@@ -195,10 +195,22 @@ class DtBroker(_Base):
             pos.target_order_id = None
         remaining = pos.qty - pos.exit_qty
         if remaining > 0:
+            # 응답 없이 실패한 이전 매도가 실제로 체결됐을 수 있다 → 계좌 매도가능 수량을 넘겨 팔지 않는다
+            sellable = int(self.toss.sellable_quantity(pos.symbol))
+            if sellable <= 0:
+                raise BrokerError(f"청산 수량 불일치: 남은 {remaining}주인데 매도가능 0주 — 이미 팔렸을 수 있음, 토스 앱 확인")
+            if sellable < remaining:
+                log.warning("%s 청산: 남은 %s주인데 매도가능 %s주 — %s주만 판다", pos.symbol, remaining, sellable, sellable)
+                remaining = sellable
             # 번호는 접수가 확인된 뒤에만 올린다: place_order 가 응답 없이 실패해도 재시도는 같은 ID(멱등)
             cid = client_id(_date(pos), pos.symbol, pos.n, f"x{pos.exit_attempt + 1}")
-            oid = self.toss.place_order(symbol=pos.symbol, side="SELL", tif="DAY", qty=remaining, price=None,
-                                        client_order_id=cid, order_type="MARKET")
+            try:
+                oid = self.toss.place_order(symbol=pos.symbol, side="SELL", tif="DAY", qty=remaining, price=None,
+                                            client_order_id=cid, order_type="MARKET")
+            except TossError as err:
+                if 400 <= err.status < 500 and err.status not in (408, 409, 429):  # 확정 거절: 다음엔 새 ID
+                    pos.exit_attempt += 1
+                raise
             pos.exit_attempt += 1
             pos.exit_order_id = oid
             log.info("%s 청산(%s) 시장가 매도 %s주 → %s", pos.symbol, reason, remaining, oid)
@@ -209,7 +221,7 @@ class DtBroker(_Base):
                 od = self.toss.get_order(oid)
             self._settle_exit(pos, reason)
             if pos.exit_qty < pos.qty:
-                raise BrokerError(f"{pos.symbol} 시장가 매도 {oid} 가 {remaining}주 중 일부만 체결", order_id=oid)
+                raise BrokerError(f"{pos.symbol} 청산 미완료: {pos.qty}주 중 {pos.exit_qty}주만 팔림 (매도 {oid})", order_id=oid)
         return self._exit_price(pos)
 
     def _settle_exit(self, pos: Position, reason: str) -> None:

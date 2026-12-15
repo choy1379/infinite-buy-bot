@@ -30,6 +30,7 @@ class FakeToss:
         self.last_price = D("100")
         self.price_fail = False
         self.market_fill = D("99")
+        self.held = 10  # 계좌 보유 수량 (매도가능 계산용)
 
     def place_order(self, *, symbol, side, tif, qty, price, client_order_id, order_type="LIMIT"):
         self.calls.append(("place", side, order_type, qty, price, client_order_id))
@@ -59,6 +60,11 @@ class FakeToss:
         if self.price_fail:
             raise TossError(503, "unavailable", "시세 오류")
         return self.last_price
+
+    def sellable_quantity(self, symbol):
+        sells = [o for o in self.orders.values() if o.get("side", "SELL") == "SELL"]
+        return D(self.held - sum(o["qty"] if o["status"] in ("PENDING", "PARTIAL_FILLED", "PENDING_CANCEL") else o["filled"]
+                                 for o in sells))
 
     def orderbook(self, symbol):
         return {"bids": [{"price": str(self.last_price), "volume": "100"}], "asks": []}
@@ -282,6 +288,62 @@ class WatchTests(unittest.TestCase):
         toss.cancel_order = cancel
         self.assertEqual(b.flatten(p, "flat"), D("104"))
         self.assertEqual([c for c in toss.placed("SELL") if c[2] == "MARKET"], [])
+
+    def test_exit_capped_by_sellable(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        toss.held = 6
+        with self.assertRaises(BrokerError):  # 10주 중 6주만 팔림 → 엔진이 경고
+            b.flatten(p, "stop")
+        self.assertEqual(toss.placed("SELL")[-1][2:4], ("MARKET", 6))
+        self.assertEqual(p.exit_qty, 6)
+
+    def test_exit_sellable_zero_raises_no_order(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        toss.held = 0
+        with self.assertRaises(BrokerError) as cm:
+            b.flatten(p, "stop")
+        self.assertIn("매도가능 0주", str(cm.exception))
+        self.assertEqual([c for c in toss.placed("SELL") if c[2] == "MARKET"], [])
+
+    def test_exit_lost_response_after_idempotency_window_never_oversells(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        orig_place = toss.place_order
+
+        def place(**kw):  # 토스는 접수·체결했는데 응답이 유실됨
+            orig_place(**kw)
+            if kw.get("order_type") == "MARKET":
+                raise TossError(503, "unavailable", "응답 없음")
+            return f"oid-{len(toss.orders)}"
+        toss.place_order = place
+        with self.assertRaises(TossError):
+            b.flatten(p, "stop")
+        self.assertEqual(p.exit_attempt, 0)  # 응답 유실은 같은 ID 로 재시도
+        clock.sleep(11 * 60)  # 멱등 창(10분)이 지남
+        toss.place_order = orig_place
+        with self.assertRaises(BrokerError):
+            b.flatten(p, "stop")
+        sold = sum(o["filled"] for o in toss.orders.values() if o["side"] == "SELL")
+        self.assertLessEqual(sold, 10)
+        self.assertEqual(len([c for c in toss.placed("SELL") if c[2] == "MARKET"]), 1)
+
+    def test_exit_rejection_uses_fresh_id(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        orig_place = toss.place_order
+
+        def place(**kw):
+            if kw.get("order_type") == "MARKET":
+                raise TossError(422, "rejected", "거절")
+            return orig_place(**kw)
+        toss.place_order = place
+        with self.assertRaises(TossError):
+            b.flatten(p, "stop")
+        toss.place_order = orig_place
+        b.flatten(p, "stop")
+        self.assertTrue(toss.placed("SELL")[-1][5].endswith("-x2"))
 
     def test_price_gap_60s_warns(self):
         b, toss, clock = make()
