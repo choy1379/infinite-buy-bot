@@ -60,6 +60,7 @@ WATCHLIST_MAX = 60                     # 봉마다 스캔할 감시 목록 (거�
 WATCH_MAX = 8                          # 감시 현황 카드 종목 수 (종목마다 토스 1분봉 1회, 진입 판단 뒤에만)
 WATCH_BARS = 24                        # 감시 현황 작은 그래프: 최근 5분봉 2시간치 (레인지 고가 대비 %)
 WATCH_BUDGET = timedelta(seconds=60)   # 봉 종료 뒤 이 시간이 지나면 감시 현황 계산을 멈춘다 (다음 봉 스캔 보호)
+HOLD_WATCH_BUDGET = timedelta(seconds=15)  # 보유 중 감시 현황은 이만큼만 (그동안 손절·목표 확인이 밀림)
 TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
 
@@ -164,6 +165,9 @@ class DayTrader:
         self.journal_dir = Path(cfg.run.state_dir) / "daytrade" / "journal"
         self.journal_path = self.journal_dir.parent / "journal.jsonl"  # 거래·탈락 후보 한 줄씩 (덧붙이기만)
         self._hit = None  # 지금 처리 중인 후보 (탈락 기록에 근거를 붙이려고)
+        self._scan: dict = {}
+        self._hold_bar = None  # 보유 중 감시 현황을 마지막으로 낸 봉 (표시용, 메모리만)
+        self._blocked: set[str] = set()  # 마지막 무보유 스캔 때 뺀 종목 (TECL·직접 보유)
         self._error_sent: dict[str, datetime] = {}
         self._cal: list = []
         self._cal_at: datetime | None = None
@@ -366,6 +370,7 @@ class DayTrader:
         if self.busy():
             self._stage(self._watch)
             if self.busy():
+                self._stage(self._hold_watch)
                 return float(self.dt.watch_sec)
         wait = self._stage(self._flat_step)
         if self.busy():
@@ -538,7 +543,7 @@ class DayTrader:
         if not wl:  # orb_hits([]) 는 스킬 기본 목록을 쓰므로 부르지 않는다
             log.info("감시 목록이 비어 스캔 건너뜀")
             return self._set_watch(bar_end, "no_watchlist")
-        blocked = self.blocked()
+        blocked = self._blocked = self.blocked()
         t0 = time.monotonic()
         hits = self.skill.orb_hits(wl)
         scan_sec = round(time.monotonic() - t0, 1)
@@ -570,13 +575,44 @@ class DayTrader:
         except Exception:  # noqa: BLE001 — 표시용이라 매매 루프로 나가지 않게
             log.exception("감시 현황 저장 실패")
 
-    def _watch_status(self, w: Window, bar_end: datetime, symbols: list[str]) -> None:
-        """진입 판단이 끝난 뒤에만 부른다. 실패해도 매매에는 영향 없음."""
-        items = []
+    def _hold_watch(self) -> None:
+        """보유 중에도 5분 봉마다 감시 현황만 낸다 (표시용). 진입·last_bar·스캐너는 건드리지 않고, 실패는 로그만 (알림 없음)."""
+        if self.position is None or self.state.get("entry_watch") or self.state.get("pending_entry"):
+            return  # 주문 확인 중엔 그 확인이 먼저
+        try:
+            self._hold_watch_bar()
+        except Exception:  # noqa: BLE001 — 표시용
+            log.exception("보유 중 감시 현황 실패")
+
+    def _hold_watch_bar(self) -> None:
+        day, now = self.state.get("day"), self.clock()
+        s = next((s for s in self._sessions() if s.start <= now < s.end), None)
+        if not day or s is None:
+            return
+        w = window(s)
+        if day.get("date") != w.date or not (w.scan_start <= now < w.entry_end):
+            return
+        bar_end = w.open + ((now - w.open) // BAR) * BAR
+        if bar_end < w.scan_start or bar_end == self._hold_bar or now < bar_end + BAR_GRACE \
+                or now - bar_end > WATCH_BUDGET:
+            return
+        self._hold_bar = bar_end
+        self._scan = {"until": _iso(w.entry_end)}
+        blocked = self._blocked or {self.cfg.symbol.upper()}  # 마지막 무보유 스캔 때 것 (재시도 긴 보유 조회는 안 함)
+        wl = (day.get("watchlist") or [])[:WATCHLIST_MAX]  # 목록 새로 만들기(몇 분)는 하지 않는다
+        # 포지션 감시가 밀리지 않게 짧게 (흐름 확인은 watch_sec 마다)
+        # shortcut: 1분봉 조회는 종목당 최대 3페이지·429 땐 Retry-After 대기라 15초를 넘을 수 있음, 실거래 전환 때 재시도 없는 조회로
+        self._watch_status(w, bar_end, [x for x in wl if x.upper() not in blocked], "holding",
+                           now + HOLD_WATCH_BUDGET)
+
+    def _watch_status(self, w: Window, bar_end: datetime, symbols: list[str], note: str | None = None,
+                      deadline: datetime | None = None) -> None:
+        """진입 판단이 끝난 뒤(또는 보유 중 표시용으로)만 부른다. 실패해도 매매에는 영향 없음."""
+        items, deadline = [], deadline or bar_end + WATCH_BUDGET
         try:
             mvx = self.params().get("min_volume_x")
             for sym in symbols[:WATCH_MAX]:
-                if self.clock() - bar_end > WATCH_BUDGET:
+                if self.clock() > deadline:
                     break
                 try:
                     items.append(watch_item(sym, self.toss.candles_1m(sym, since=w.open), w, bar_end, mvx))
@@ -588,7 +624,7 @@ class DayTrader:
                 except (KeyError, TypeError, ValueError, ArithmeticError) as e:
                     log.info("감시 현황 %s 실패: %s", sym, e)
                     items.append({"symbol": sym, "error": "fetch"})
-            self._set_watch(bar_end, None, items)
+            self._set_watch(bar_end, note, items)
         except Exception:  # noqa: BLE001 — 표시용이라 매매를 막지 않게
             log.exception("감시 현황 계산 실패")
 

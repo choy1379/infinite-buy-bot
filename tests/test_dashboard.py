@@ -401,6 +401,11 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual(w["items"][1]["bars"], ["-0.50"] * 24)  # 최근 24개만
         json.dumps(log, allow_nan=False)
         self.assertIsNone(log["position"])
+        led = sd / "daytrade.json"  # 장부는 첫 청산 전엔 없다: 그래도 감시 현황은 보여야 함
+        saved = led.read_bytes()
+        led.unlink()
+        self.assertEqual(build_payload(bot, password="pw-12345678")["daytradeLog"]["watch"]["bar"], "10:30")
+        led.write_bytes(saved)
         eng = json.loads((sd / "daytrade_engine.json").read_text(encoding="utf-8"))
         eng["paper"]["position"] = {"symbol": "TSLA", "qty": 5, "entry": "400.10", "stop": "398.00", "target": "404.30",
                                     "opened": "2026-12-16T15:40:00+00:00",

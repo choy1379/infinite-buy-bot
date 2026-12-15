@@ -1180,6 +1180,19 @@ class FinalFixTest(unittest.TestCase):
         self.at(et(9, 30))
         self.at(et(10, 0, 5))
         self.assertEqual(self.eng.state["day"]["watch"]["note"], "holding")
+        # 보유 중에도 다음 봉부터 감시 현황은 계속 (표시용): 스캐너·last_bar·진입은 그대로
+        orb, last, n = self.skill.orb_calls, self.eng.state["day"]["last_bar"], len(self.broker.entered)
+        self.at(et(10, 2))
+        self.assertEqual(self.eng.state["day"]["watch"]["bar"], "09:55")  # 봉 경계 전엔 안 함
+        self.at(et(10, 5, 5))
+        w = self.eng.state["day"]["watch"]
+        self.assertEqual((w["bar"], w["note"], [i["symbol"] for i in w["items"]]), ("10:00", "holding", ["NVDA", "AMD"]))
+        calls = len(self.toss.calls)
+        self.at(et(10, 5, 20))  # 같은 봉은 한 번만
+        self.assertFalse([c for c in self.toss.calls[calls:] if c[0] == "candles"])
+        self.assertEqual((self.skill.orb_calls, self.eng.state["day"]["last_bar"], len(self.broker.entered)), (orb, last, n))
+        self.at(et(10, 11, 30))  # 봉 종료 60초 넘게 지나 깨면 그 봉은 안 함
+        self.assertEqual(self.eng.state["day"]["watch"]["bar"], "10:00")
 
     def test_slow_orb_scan_skips_bar(self):
         self.make()

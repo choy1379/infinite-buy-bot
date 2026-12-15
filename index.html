@@ -1465,7 +1465,7 @@
                      basis: { bar: '10:05', pctOver: '0.51', tossPctOver: '0.53', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: null } },
                    { date: '2026-12-15', symbol: 'AMD', opened: '10:20', closed: '15:55', reason: 'flat', r: '-0.31', basis: null }],
           skipped: [{ symbol: 'TSLA', at: '10:10', reason: '토스 돌파 아님: 5분 종가 401.2 ≤ 레인지 고가 401.5' }],
-          watch: { at: '10:35', bar: '10:30', note: null, atIso: new Date(Date.now() - 40e3).toISOString(), until: new Date(Date.now() + 3 * 3600e3).toISOString(), scanSec: 20.1, items: [
+          watch: { at: '10:35', bar: '10:30', note: 'holding', atIso: new Date(Date.now() - 40e3).toISOString(), until: new Date(Date.now() + 3 * 3600e3).toISOString(), scanSec: 20.1, items: [
             { symbol: 'AMD', pctOver: '-0.42', volX: '1.10', needVolX: '1.5', breakout: false, volumeOk: false, spent: false, bars: ['-1.8', '-1.2', '-1.5', '-0.9', '-0.6', '-0.42'] },
             { symbol: 'AAPL', pctOver: '0.18', volX: '0.90', needVolX: '1.5', breakout: true, volumeOk: false, spent: false, bars: ['-0.9', '-0.5', '-0.2', '0.18'] },
             { symbol: 'META', pctOver: '-1.05', volX: '2.10', needVolX: '1.5', breakout: false, volumeOk: true, spent: false, bars: ['-0.4', '-0.7', '-1.3', '-1.05'] },
@@ -1841,12 +1841,21 @@
       ? `<div class="table-wrap"><table><tbody>${L.skipped.map(k => `<tr><td class="mono">${esc(kt(L.date, k.at))}</td><td>${esc(k.symbol || '')}</td><td class="muted" style="font-size:0.85rem">${esc(k.reason)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
     // 감시 현황 (봇이 5분 봉마다 남김, % 와 배수만): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
-    const W = L && L.watch, wnote = { holding: '보유 중이라 새 후보는 보지 않아요', paused: '신규 진입을 멈춘 상태예요 (손실 한도 등)',
+    const W = L && L.watch, wnote = { holding: '보유 중이라 진입은 안 하고, 화면용으로만 5분 봉마다 계속 봐요', paused: '신규 진입을 멈춘 상태예요 (손실 한도 등)',
       max_trades: '오늘 진입 횟수를 다 써서 감시를 끝냈어요', no_watchlist: '오늘 감시 목록이 비었어요',
       late: '스캔이 늦게 끝나 이 봉은 건너뛰었어요 (늦은 진입 방지)' };
+    // 엔진 진입 조건 그대로: 5분봉 종가가 타점 위로 처음 마감(돌파·첫 돌파) + 거래량 기준 + 보유 없음 + 진입 시간 안
+    const wout = !!(W && W.until && Date.now() > Date.parse(W.until)), whold = !!(W && W.note === 'holding');
+    const wconds = it => it.error ? [] : [['돌파', it.breakout || it.spent], ['첫 돌파', !it.spent], ['거래량', it.volumeOk], ['보유 없음', !whold], ['진입 시간', !wout]];
+    const wchips = it => wconds(it).map(([k, ok]) => `<span class="pill ${ok ? 'ok' : 'bad'}" style="font-size:0.72rem;padding:1px 6px">${ok ? '✓' : '✗'} ${k}</span>`).join(' ');
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
-      it.breakout ? '' : `돌파까지 +${esc((-num(it.pctOver)).toFixed(2))}%`,
-      it.volumeOk ? '' : `거래량 ${esc(it.needVolX)}배 이상 필요`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
+      wout ? '진입 시간 밖' : '', whold ? '보유 중이라 진입 안 함' : '',
+      it.spent ? '이미 돌파함 (처음 돌파한 봉에만 진입)' : it.breakout ? '' : `타점까지 ${esc(num(it.pctOver).toFixed(2))}%`,
+      it.volumeOk ? '' : `거래량 ${esc(it.volX ?? '?')}배 (기준 ${esc(it.needVolX)}배)`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
+    // 거래량 배수 막대: 기준 배수에 닿으면 가득
+    const wvol = it => { const v = num(it.volX), n = num(it.needVolX); if (!Number.isFinite(v)) return '';
+      return `<span class="mono">${esc(it.volX)}배</span>${Number.isFinite(n) && n > 0 ? ` <small class="muted">/ ${esc(it.needVolX)}배</small>
+        <div style="height:6px;min-width:60px;border-radius:3px;background:var(--soft)"><div style="width:${(Math.min(1, v / n) * 100).toFixed(0)}%;height:100%;border-radius:3px;background:${v >= n ? 'var(--ok)' : 'var(--accent)'}"></div></div>` : ' <small class="muted">(기준 없음)</small>'}`; };
     // 타점(개장 15분 고가)까지 진행 막대: 3% 아래 = 빈 막대, 타점 이상 = 가득
     const wbar = it => { const p = num(it.pctOver); if (!Number.isFinite(p)) return '';
       const f = Math.max(0, Math.min(1, 1 + p / 3)) * 100, hit = p > 0;
@@ -1860,17 +1869,15 @@
         <line x1="0" x2="${w}" y1="${sy(0).toFixed(1)}" y2="${sy(0).toFixed(1)}" stroke="var(--low)" stroke-dasharray="3 3"/>
         <polyline fill="none" stroke="var(--accent)" stroke-width="1.5" points="${b.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/>
         <circle cx="${sx(b.length - 1).toFixed(1)}" cy="${sy(b[b.length - 1]).toFixed(1)}" r="2.5" fill="var(--accent)"/></svg>`; };
-    const wlive = ((W && W.items) || []).filter(it => !it.spent).sort((a, b) => (num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)),
-      wspent = ((W && W.items) || []).filter(it => it.spent);
+    const wlive = ((W && W.items) || []).slice().sort((a, b) => (a.spent - b.spent) || ((num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)));
     const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small></h2>
       <div id="dt-pulse" style="margin:0 0 8px;font-size:0.85rem">${dtPulseHtml()}</div>${!W
       ? `<p class="muted" style="margin:0">아직 확인 전이에요 (한국 ${esc(kt(L.date || new Date().toISOString().slice(0, 10), '09:50'))}부터 5분 봉마다)</p>`
       : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${wlive.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>종목</th><th>타점까지</th><th>최근 5분봉 <small class="muted">점선 = 타점</small></th><th class="num">거래량</th><th>남은 조건</th></tr></thead><tbody>
-          ${wlive.map(it => `<tr><td>${esc(it.symbol)}</td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
-            <td class="num mono">${it.volX == null ? '' : esc(it.volX) + '배'}${it.needVolX ? ` <small class="muted">/ ${esc(it.needVolX)}배</small>` : ''}</td><td style="font-size:0.85rem">${wneed(it)}</td></tr>`).join('')}
-          </tbody></table></div>` : ''}${wspent.length ? `<p class="muted" style="margin:6px 0 0;font-size:0.85rem">이미 돌파해서 오늘은 대상 아님:
-            ${wspent.map(it => `<span class="mono">${esc(it.symbol)} ${num(it.pctOver) > 0 ? '+' : ''}${esc(it.pctOver)}%</span>`).join(' · ')}</p>` : ''}${W.items.length
+          <thead><tr><th>종목</th><th>타점까지</th><th>최근 5분봉 <small class="muted">점선 = 타점</small></th><th>거래량</th><th>왜 아직 진입 안 했나</th></tr></thead><tbody>
+          ${wlive.map(it => `<tr${it.spent ? ' style="opacity:0.6"' : ''}><td>${esc(it.symbol)}</td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
+            <td>${it.error ? '' : wvol(it)}</td><td style="font-size:0.85rem"><div>${wneed(it)}</div><div style="margin-top:3px">${wchips(it)}</div></td></tr>`).join('')}
+          </tbody></table></div>` : ''}${W.items.length
           ? '<p class="muted" style="margin:6px 0 0;font-size:0.78rem">타점 = 개장 15분 고가(레인지 고가). 토스 1분봉으로 낸 근사치이고, 진입은 5분 봉마다 스캐너·토스 재확인·위험 점검으로 정해요.</p>'
           : (W.note ? '' : '<p class="muted" style="margin:0">지켜볼 종목 없음</p>')}`}</section>`;
     // 날짜별 복기 (봇이 journal 로 규칙 기반 계산, 금액 없음)

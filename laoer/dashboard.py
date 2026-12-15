@@ -158,11 +158,13 @@ def daytrade_public(state_dir, dt) -> dict | None:
     if v is None:
         return None
     key = "paper" if dt.dry_run else "live"
-    try:
-        led = json.loads((Path(state_dir) / "daytrade.json").read_text(encoding="utf-8")).get(key) or {}
-        day = (json.loads((Path(state_dir) / "daytrade_engine.json").read_text(encoding="utf-8")).get(key) or {}).get("day") or {}
-    except (OSError, ValueError):
-        led, day = {}, {}
+    def load(name):  # 따로 읽는다: 장부(daytrade.json)는 첫 청산 전엔 없어서, 같이 읽으면 감시 현황까지 비었다
+        try:
+            return json.loads((Path(state_dir) / name).read_text(encoding="utf-8")).get(key) or {}
+        except (OSError, ValueError, AttributeError):
+            return {}
+
+    led, day = load("daytrade.json"), load("daytrade_engine.json").get("day") or {}
 
     def r_mult(t):  # 수수료 전, 진입가-손절가 = 1R
         try:
