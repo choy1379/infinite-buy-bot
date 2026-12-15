@@ -1913,6 +1913,7 @@
       return;
     }
     const ret = num(v.budget) ? num(v.realized) / num(v.budget) : null, p = v.position;
+    const rel = x => p && num(x) !== null && num(p.entry) ? num(x) / num(p.entry) - 1 : null;  // 진입가 대비 (수수료 전)
     // 진입 근거 한 줄 (디스코드 진입 알림과 같은 모양). 근거를 남기기 전 거래·재시작으로 이어받은 거래는 없음
     const basis = (b, dt) => !b ? '' : [`${esc(kt(dt, b.bar))} 봉 종가 ${usd(b.close)} &gt; 레인지 고가 ${usd(b.orHigh)} (+${esc(b.pctOver)}%)`,
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
@@ -1932,8 +1933,9 @@
       <section class="card"><h2>보유</h2>${p ? `<dl class="kv">
           <div><dt>종목</dt><dd class="mono">${esc(p.symbol)} ${qty(p.qty)}주</dd></div>
           <div><dt>진입</dt><dd class="mono">${usd(p.entry)}</dd></div>
-          <div><dt>손절</dt><dd class="mono down">${usd(p.stop)}</dd></div>
-          <div><dt>목표</dt><dd class="mono up">${usd(p.target)}</dd></div></dl>
+          <div><dt>현재가</dt><dd class="mono">${p.last ? `${usd(p.last)} <small class="${sign(rel(p.last))}">${pct(rel(p.last))}</small> <small class="muted">${esc(kst(p.last_at))}</small>` : '<span class="muted">아직 못 받음</span>'}</dd></div>
+          <div><dt>손절</dt><dd class="mono down">${usd(p.stop)} <small>${pct(rel(p.stop))}</small></dd></div>
+          <div><dt>목표</dt><dd class="mono up">${usd(p.target)} <small>${pct(rel(p.target))}</small></dd></div></dl>
         <div class="muted" style="font-size:0.85rem;margin-top:6px">${p.basis ? `근거 ${basis(p.basis, v.date)}` : '근거 기록 없음'}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}
       <section class="card"><h2>최근 거래</h2>${v.trades.length ? `<div class="table-wrap"><table>

@@ -279,7 +279,7 @@ def daytrade_view(state_dir, dt) -> dict | None:
         "maxTrades": dt.max_trades_per_day,
         "maxDailyLoss": _s(dt.max_daily_loss),
         "todayPnl": _s(sum((Decimal(t.get("pnl") or "0") for t in today), Decimal(0))),
-        "position": None if not pos else {k: pos.get(k) for k in ("symbol", "qty", "entry", "stop", "target", "opened", "basis")},
+        "position": None if not pos else {k: pos.get(k) for k in ("symbol", "qty", "entry", "stop", "target", "opened", "basis", "last", "last_at")},
         "trades": [{k: t.get(k) for k in ("date", "symbol", "qty", "entry", "exit", "pnl", "reason", "basis")}
                    for t in trades[-30:][::-1]],
     }

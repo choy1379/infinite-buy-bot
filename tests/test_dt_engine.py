@@ -359,6 +359,9 @@ class EngineTest(unittest.TestCase):
         self.assertIn(True, self.awake)
         # 손절 위·목표 아래 → 감시 계속
         self.assertEqual(self.at(et(10, 0, 10)), eng.dt.watch_sec)
+        # 대시보드 보유 카드용 현재가·시각이 저장 상태에 남음
+        saved = json.loads(eng.path.read_text(encoding="utf-8"))["paper"]["position"]
+        self.assertEqual((saved["last"], saved["last_at"]), ("100.5", et(10, 0, 10).isoformat()))
         self.toss.prices["NVDA"] = D("104")
         self.at(et(10, 30))
         self.assertIsNone(eng.position)

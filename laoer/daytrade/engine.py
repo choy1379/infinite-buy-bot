@@ -964,6 +964,7 @@ class DayTrader:
             if seen is not None:  # 보유 중 본 최저·최고가 (journal MAE·MFE)
                 pos.lo = str(min(seen, Decimal(pos.lo))) if pos.lo else str(seen)
                 pos.hi = str(max(seen, Decimal(pos.hi))) if pos.hi else str(seen)
+                pos.last, pos.last_at = str(seen), getattr(self.broker, "last_at", None)
             self.save()  # check/flatten 은 pos 를 제자리에서 바꾼다 — 어떤 예외든 저장
         if getattr(self.broker, "stale", False):
             self._warn_once(f"stale:{pos.symbol}", Message(
