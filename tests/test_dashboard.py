@@ -387,6 +387,20 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual((t["basis"]["pctOver"], t["basis"]["tossPctOver"]), ("0.51", "0.56"))
         self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK"}])
         self.assertEqual(log["recaps"], [])  # journal 이 아직 없으면 빈 복기
+        self.assertIsNone(log["position"])
+        eng = json.loads((sd / "daytrade_engine.json").read_text(encoding="utf-8"))
+        eng["paper"]["position"] = {"symbol": "TSLA", "qty": 5, "entry": "400.10", "stop": "398.00", "target": "404.30",
+                                    "opened": "2026-12-16T15:40:00+00:00",
+                                    "basis": {"bar": "10:35", "close": "400.05", "orHigh": "399.17", "pctOver": "0.22",
+                                              "tossClose": "400.00", "tossOrHigh": "399.00", "stopRule": "or-mid", "target": "2R"}}
+        (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
+        log = build_payload(bot, password="pw-12345678")["daytradeLog"]
+        self.assertEqual((log["position"]["symbol"], log["position"]["opened"], log["position"]["basis"]["pctOver"],
+                          log["position"]["basis"]["tossPctOver"]), ("TSLA", "10:40", "0.22", "0.25"))
+        for secret in ("400.1", "398", "404.3", "400.05", "399.17"):
+            self.assertNotIn(secret, json.dumps(log["position"]))
+        eng["paper"]["position"] = None
+        (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
         (sd / "daytrade").mkdir(exist_ok=True)
         (sd / "daytrade" / "journal.jsonl").write_text(json.dumps({"kind": "trade", "paper": True, "date": "2026-12-16", "symbol": "NVDA",
             "entry_time": "10:05", "exit_reason": "target", "pnl_r": "2.00", "fill_price": "181.20"}) + "\n", encoding="utf-8")

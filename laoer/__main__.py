@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .bot import Bot
 from .config import Config, ConfigError, load_config
-from .dashboard import Dashboard, GitHubPublisher, live_account_fetcher
+from .dashboard import Dashboard, GitHubPublisher, daytrade_public, live_account_fetcher
 from .live import LiveServer
 from .market import Market
 from .tunnel import QuickTunnel
@@ -214,7 +214,10 @@ def start_live(cfg: Config, bot: Bot, *, port: int | None = None, serve: bool = 
     url = f"https://raw.githubusercontent.com/{dash.repo}/{dash.branch}/dashboard.json" if dash else None
     try:
         account = live_account_fetcher(bot.toss, dash.password) if dash else None
-        srv = LiveServer(bot.toss, cfg.symbol, host=cfg.live.host, port=port, dashboard_url=url, account=account, market=Market(toss=bot.toss))
+        dt = getattr(cfg, "daytrade", None)
+        daytrade = (lambda: daytrade_public(cfg.run.state_dir, dt)) if dt and dt.enabled else None
+        srv = LiveServer(bot.toss, cfg.symbol, host=cfg.live.host, port=port, dashboard_url=url, account=account,
+                         market=Market(toss=bot.toss), daytrade=daytrade)
     except OSError as e:  # 포트가 이미 쓰이는 중 등 — 봇은 그대로 돈다
         log.warning("실시간 호가 페이지를 못 띄웠습니다 (포트 %s): %s", port, e)
         return None

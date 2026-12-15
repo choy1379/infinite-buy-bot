@@ -174,6 +174,24 @@ class ServerTest(unittest.TestCase):
         finally:
             srv.close()
 
+    def test_daytrade_public_log_cached_with_cors(self):
+        calls = []
+        srv = LiveServer(self.toss, "TECL", host="127.0.0.1", port=0, clock=self.clock, market=self.market,
+                         daytrade=lambda: calls.append(1) or {"trades": [], "position": {"symbol": "TSLA"}}).start()
+        try:
+            for _ in range(2):
+                with self.opener.open(f"http://127.0.0.1:{srv.port}/api/daytrade", timeout=5) as r:
+                    body, cors = json.loads(r.read()), r.headers["Access-Control-Allow-Origin"]
+            self.assertEqual((body["position"]["symbol"], cors, len(calls)), ("TSLA", "*", 1))  # 5초 캐시
+            self.clock.t = 5.0
+            self.opener.open(f"http://127.0.0.1:{srv.port}/api/daytrade", timeout=5).read()
+            self.assertEqual(len(calls), 2)
+        finally:
+            srv.close()
+        with self.assertRaises(urllib.error.HTTPError) as cm:  # 단타가 꺼져 있으면 경로 없음
+            self.opener.open(f"http://127.0.0.1:{self.srv.port}/api/daytrade", timeout=5)
+        self.assertEqual(cm.exception.code, 404)
+
     def test_orderbook_error_is_502(self):
         self.toss.fail = RuntimeError("403 IP")
         status, _, body = self.get("/api/orderbook")

@@ -178,9 +178,12 @@ def daytrade_public(state_dir, dt) -> dict | None:
             out["tossPctOver"] = None
         return out
 
+    pos = v.get("position")
     return {
         "paper": v["paper"], "status": v["status"], "date": v["date"],
         "entries": v["entries"], "maxTrades": v["maxTrades"],
+        # 보유 중이면 종목·진입 시각(뉴욕)·근거(%) 만 (가격·수량 없음)
+        "position": None if not pos else {"symbol": pos.get("symbol"), "opened": _ny_hm(pos.get("opened")), "basis": basis(pos.get("basis"))},
         "trades": [{"date": t.get("date"), "symbol": t.get("symbol"), "opened": _ny_hm(t.get("opened")),
                     "closed": _ny_hm(t.get("closed")), "reason": t.get("reason"), "r": r_mult(t), "basis": basis(t.get("basis"))}
                    for t in (led.get("trades") or [])[-30:][::-1]],
@@ -237,7 +240,7 @@ def daytrade_view(state_dir, dt) -> dict | None:
         "maxTrades": dt.max_trades_per_day,
         "maxDailyLoss": _s(dt.max_daily_loss),
         "todayPnl": _s(sum((Decimal(t.get("pnl") or "0") for t in today), Decimal(0))),
-        "position": None if not pos else {k: pos.get(k) for k in ("symbol", "qty", "entry", "stop", "target", "opened")},
+        "position": None if not pos else {k: pos.get(k) for k in ("symbol", "qty", "entry", "stop", "target", "opened", "basis")},
         "trades": [{k: t.get(k) for k in ("date", "symbol", "qty", "entry", "exit", "pnl", "reason", "basis")}
                    for t in trades[-30:][::-1]],
     }

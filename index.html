@@ -1183,7 +1183,24 @@
     }
     if (name === 'market') loadHeat();
     pollMarket();
+    pollDaytrade();
   }
+
+  // ---- 단타 탭 실시간: 봇 PC의 /api/daytrade(공개 기록, 금액 없음)를 탭을 보는 동안 15초마다. 안 되면 올려둔 기록(최대 약 5분 늦음) 그대로
+  const DT_MS = 15000;
+  let dtTimer = null, dtLiveAt = null, dtLive = null;
+  async function pollDaytrade() {
+    clearTimeout(dtTimer);
+    if (DEMO || document.hidden || el('tab-daytrade').hidden || !data || !data.daytrade) return;
+    try {
+      const res = await fetch(`${LIVE}api/daytrade?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.status === 404) return;   // 봇 PC 페이지/터널이 아님 → 올려둔 기록만
+      const j = await res.json();
+      if (res.ok && j && Array.isArray(j.trades)) { data.daytradeLog = dtLive = j; dtLiveAt = new Date(); renderDaytrade(); }
+    } catch (e) {}
+    dtTimer = setTimeout(pollDaytrade, DT_MS);
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pollDaytrade(); });
   for (const t of TABS) el(`tabbtn-${t}`).addEventListener('click', () => showTab(t, true));
 
   // ---- 탭 순서: 끌어서 바꾸고 이 브라우저에 저장. PC 는 끌기, 휴대폰은 길게 누른 뒤 옆으로 밀기
@@ -1443,6 +1460,7 @@
         nextSession: { date: dates[dates.length - 1], orderAt: `${dates[dates.length - 1]}T13:45:00Z`, start: `${dates[dates.length - 1]}T13:30:00Z`, end: `${dates[dates.length - 1]}T20:00:00Z` },
         nextPlan: nextPub, days: pub.reverse(), history: hist, secret: null, daytrade: true,
         daytradeLog: { paper: true, status: 'active', date: '2026-12-16', entries: 1, maxTrades: 3,
+          position: { symbol: 'TSLA', opened: '10:40', basis: { bar: '10:35', pctOver: '0.22', tossPctOver: '0.25', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: '1.8' } },
           trades: [{ date: '2026-12-16', symbol: 'NVDA', opened: '10:05', closed: '11:40', reason: 'target', r: '2.00',
                      basis: { bar: '10:05', pctOver: '0.51', tossPctOver: '0.53', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: null } },
                    { date: '2026-12-15', symbol: 'AMD', opened: '10:20', closed: '15:55', reason: 'flat', r: '-0.31', basis: null }],
@@ -1470,7 +1488,8 @@
         ], open: qty ? { TECL: { qty: String(qty), costKrw: String(Math.round(qty * avg * 1395)), costUsd: (qty * avg).toFixed(2) } } : {} },
         fx: '1380',
         daytrade: { paper: true, status: 'active', budget: '4440', equity: '4444.20', realized: '4.20', date: '2026-12-16', entries: 1, skipped: 4, maxTrades: 3, maxDailyLoss: '150', todayPnl: '12.30',
-          position: { symbol: 'TSLA', qty: 5, entry: '400.10', stop: '398.00', target: '404.30' },
+          position: { symbol: 'TSLA', qty: 5, entry: '400.10', stop: '398.00', target: '404.30',
+                      basis: { bar: '10:35', close: '400.05', orHigh: '399.17', pctOver: '0.22', tossClose: '400.00', tossOrHigh: '399.00', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: '1.8' } },
           trades: [{ date: '2026-12-16', symbol: 'NVDA', qty: 12, entry: '181.20', exit: '183.80', pnl: '12.30', reason: 'target',
                      basis: { bar: '10:05', close: '181.02', orHigh: '180.10', orLow: '178.40', pctOver: '0.51', tossClose: '181.00', tossOrHigh: '180.05', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: null } },
                    { date: '2026-12-15', symbol: 'AMD', qty: 10, entry: '150.00', exit: '149.19', pnl: '-8.10', reason: 'flat' }] },
@@ -1802,8 +1821,10 @@
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
-        <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 뉴욕</p>
+        <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 뉴욕${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>
       </section>
+      <section class="card"><h2>보유</h2>${L.position ? `<div><strong>${esc(L.position.symbol)}</strong> <span class="muted mono">${esc(L.position.opened || '?')} 진입</span></div>
+        <div class="muted" style="font-size:0.85rem">${pbasis(L.position.basis)}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       <section class="card"><h2>최근 거래</h2>${L.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th>진입 → 청산</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
           ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.opened || '?')} → ${esc(t.closed || '?')}</td>
@@ -1834,7 +1855,8 @@
           <div><dt>종목</dt><dd class="mono">${esc(p.symbol)} ${qty(p.qty)}주</dd></div>
           <div><dt>진입</dt><dd class="mono">${usd(p.entry)}</dd></div>
           <div><dt>손절</dt><dd class="mono down">${usd(p.stop)}</dd></div>
-          <div><dt>목표</dt><dd class="mono up">${usd(p.target)}</dd></div></dl>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+          <div><dt>목표</dt><dd class="mono up">${usd(p.target)}</dd></div></dl>
+        <div class="muted" style="font-size:0.85rem;margin-top:6px">${p.basis ? `근거 ${basis(p.basis)}` : '근거 기록 없음'}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       <section class="card"><h2>최근 거래</h2>${v.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th class="num">수량</th><th class="num">진입 → 청산</th><th class="num">손익</th><th>사유</th></tr></thead><tbody>
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
@@ -1861,6 +1883,7 @@
       const res = await fetch(`${source()}${source().includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       data = await res.json();
+      if (dtLive && data.daytradeLog && Date.now() - dtLiveAt < 60000) data.daytradeLog = dtLive;   // 방금 받은 실시간 단타 기록이 올려둔 것보다 새것
       if (data.daytrade) try {   // 공개 단타 journal: 없어도 나머지 화면은 그대로
         const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store' });
         if (jr.ok) dtJournal = await jr.json();
@@ -1876,6 +1899,7 @@
         if (saved && data.secret) await unlock(saved, true);
       }
       render();
+      if (!dtTimer) pollDaytrade();
     } catch (e) {
       el('status').innerHTML = '<span class="pill bad">불러오기 실패</span>';
       el('notice').innerHTML = `<div class="notice bad">데이터를 아직 못 불러왔어요 (${esc(e.message)}). 봇에서 <span class="mono">python -m laoer dashboard</span> 를 한 번 실행해 보세요.</div>`;
