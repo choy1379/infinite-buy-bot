@@ -39,7 +39,7 @@ TECL 무한매수 봇은 그대로 두고, **TECL 배당금(예상 $4,440, 2026-
 
 ## 제약
 
-- 토스 Open API: 현재 코드는 지정가(`LIMIT`+`DAY`)와 LOC(`LIMIT`+`CLS`)만 씀. 시장가·스톱·OCO 지원 여부는 **구현 첫 단계에서 확인**.
+- 토스 Open API: 현재 코드는 지정가(`LIMIT`+`DAY`)와 LOC(`LIMIT`+`CLS`)만 씀. **확인 결과(2026-12-15, openapi.tossinvest.com/openapi-docs/latest/openapi.json)**: 주문 `orderType` 은 `LIMIT`/`MARKET` 뿐, `timeInForce` 는 `DAY`/`CLS`/`OPG`(`CLS` 는 미국 LIMIT 만, `OPG` 는 국내 전용). 미국 시장가 매도(`MARKET`+`SELL`)는 가능(price 금지) → 손절·청산은 시장가 매도. 일반 주문에 STOP 유형은 없음(서버 조건주문 API `/api/v1/conditional-orders` 는 있으나 쓰지 않고 봇이 5초 간격으로 직접 감시).
 - 토스 잔고는 계좌 단위 → 단타 장부를 따로 둔다. 2026-12-15 현재 USD 매수가능 $0.00 (배당 입금 전).
 - 기존 봇은 표준 라이브러리만 씀. **AI 부분만 공식 `anthropic` 파이썬 SDK 를 선택 의존성으로** 쓴다 (단타 AI 모듈 안에서만 import, TECL 봇·`setup.cmd` 기본 흐름은 그대로 설치 없이 동작). 단타를 켤 때 `pip install anthropic` 한 번.
 - Claude API 인증: 이 PC 에서 `ant auth login` (권장) 또는 `ANTHROPIC_API_KEY` 환경변수 / `config.toml [daytrade.ai] api_key`.

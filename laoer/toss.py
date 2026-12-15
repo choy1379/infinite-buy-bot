@@ -33,6 +33,15 @@ USER_AGENT = f"tecl-infinite-buy/{__version__}"
 OPEN_STATUSES = {"PENDING", "PARTIAL_FILLED", "PENDING_CANCEL", "PENDING_REPLACE"}
 
 
+# 토스 Open API 문서(openapi.json, 2026-12-15 확인) 기준.
+# POST /api/v1/orders 의 orderType 은 LIMIT/MARKET 만, timeInForce 는 DAY/CLS/OPG.
+# 미국 주식 시장가 매도(MARKET + SELL)는 가능 (price 는 보내면 400).
+MARKET_SELL_SUPPORTED = True
+# 일반 주문에 STOP 유형은 없다. 서버 조건주문(POST /api/v1/conditional-orders)은 있지만
+# 이 클라이언트는 쓰지 않고, 봇이 직접 손절을 감시한다.
+STOP_ORDER_SUPPORTED = False
+
+
 class TossError(Exception):
     def __init__(self, status: int, code: str, message: str, request_id: str | None = None, data=None):
         text = f"[{status} {code}] {message}".rstrip()
@@ -335,7 +344,7 @@ class TossClient:
         return Decimal(str(r["rate"]))
 
     def place_order(
-        self, *, symbol: str, side: str, tif: str, qty: int, price: Decimal, client_order_id: str, order_type: str = "LIMIT"
+        self, *, symbol: str, side: str, tif: str, qty: int, price: Decimal | None, client_order_id: str, order_type: str = "LIMIT"
     ) -> str:
         body = {
             "clientOrderId": client_order_id,
@@ -344,8 +353,14 @@ class TossClient:
             "orderType": order_type,
             "timeInForce": tif,
             "quantity": str(int(qty)),
-            "price": format(price, "f"),
         }
+        # 문서: LIMIT 은 price 필수, MARKET 은 price 를 보내면 400.
+        if order_type == "MARKET":
+            pass
+        elif price is None:
+            raise ValueError("LIMIT 주문에는 price 가 필요하다")
+        else:
+            body["price"] = format(price, "f")
         # clientOrderId 가 10분간 멱등 키라서 재시도해도 중복 주문이 생기지 않는다.
         return self._call("POST", "/api/v1/orders", json_body=body, account=True)["result"]["orderId"]
 

@@ -10,6 +10,7 @@ from decimal import Decimal as D
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from laoer import toss
 from laoer.toss import TossClient, TossError
 
 
@@ -224,6 +225,30 @@ class TossClientTest(unittest.TestCase):
                 "price": "108.99",
             },
         )
+
+    def test_place_order_market_body(self):
+        c = self.client()
+        oid = c.place_order(symbol="SOXL", side="SELL", tif="DAY", qty=5, price=None, client_order_id="dt-SOXL-x", order_type="MARKET")
+        self.assertEqual(
+            self.fake.orders[oid],
+            {
+                "clientOrderId": "dt-SOXL-x",
+                "symbol": "SOXL",
+                "side": "SELL",
+                "orderType": "MARKET",
+                "timeInForce": "DAY",
+                "quantity": "5",
+            },
+        )
+
+    def test_place_order_limit_requires_price(self):
+        with self.assertRaises(ValueError):
+            self.client().place_order(symbol="SOXL", side="BUY", tif="DAY", qty=1, price=None, client_order_id="dt-x")
+
+    def test_order_type_constants(self):
+        # 문서: orderType 은 LIMIT/MARKET 뿐 (STOP 없음). 조건주문 API 는 있으나 이 클라이언트는 쓰지 않는다.
+        self.assertIs(toss.MARKET_SELL_SUPPORTED, True)
+        self.assertIs(toss.STOP_ORDER_SUPPORTED, False)
 
     def test_api_error_is_parsed(self):
         c = self.client()
