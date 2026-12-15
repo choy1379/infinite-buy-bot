@@ -222,7 +222,7 @@ class StartLiveTest(unittest.TestCase):
 
         cfg = SimpleNamespace(
             symbol="TECL", dashboard=None,
-            live=SimpleNamespace(host="127.0.0.1", port=0, tunnel=False),
+            live=SimpleNamespace(host="127.0.0.1", port=0, tunnel=False, public_url=""),
         )
         return cfg, SimpleNamespace(toss=FakeToss())
 
@@ -234,6 +234,16 @@ class StartLiveTest(unittest.TestCase):
         self.addCleanup(srv.close)
         with urllib.request.urlopen(f"http://127.0.0.1:{srv.port}/api/orderbook", timeout=5) as r:
             self.assertEqual(r.status, 200)
+
+    def test_public_url_is_used_without_tunnel(self):
+        from laoer.__main__ import start_live
+
+        cfg, bot = self.make()
+        cfg.live.tunnel, cfg.live.public_url = True, "https://pc.example.ts.net"
+        srv = start_live(cfg, bot, port=_free_port(), serve=False)
+        self.addCleanup(srv.httpd.server_close)
+        self.assertEqual(bot.live_url, "https://pc.example.ts.net")
+        self.assertNotIn("tunnel", [t.name for t in threading.enumerate()])
 
     def test_live_command_path_does_not_start_thread(self):
         from laoer.__main__ import start_live
@@ -250,6 +260,28 @@ def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
+
+
+class PublicUrlConfigTest(unittest.TestCase):
+    def load(self, live):
+        import tempfile
+        from pathlib import Path
+        from laoer.config import load_config
+
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            p.write_text('[toss]\nclient_id="a"\nclient_secret="b"\n[strategy]\nsymbol="TECL"\ncapital_usd=1000\n[live]\n' + live, encoding="utf-8")
+            return load_config(p).live
+
+    def test_trailing_slash_trimmed_and_default_empty(self):
+        self.assertEqual(self.load('public_url = " https://pc.example.ts.net/ "\n').public_url, "https://pc.example.ts.net")
+        self.assertEqual(self.load("").public_url, "")
+
+    def test_http_rejected(self):
+        from laoer.config import ConfigError
+
+        with self.assertRaises(ConfigError):
+            self.load('public_url = "http://pc.example.ts.net"\n')
 
 
 if __name__ == "__main__":

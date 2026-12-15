@@ -224,7 +224,9 @@ def start_live(cfg: Config, bot: Bot, *, port: int | None = None, serve: bool = 
     if serve:  # `live` 명령은 직접 serve_forever() 하므로 serve=False
         srv.start()
     log.info("실시간 호가 페이지: http://localhost:%s/ (같은 와이파이의 폰은 http://<이 PC IP>:%s/)", srv.port, srv.port)
-    if cfg.live.tunnel:
+    if cfg.live.public_url:  # 고정 주소: 재시작해도 같아서 터널을 띄울 필요 없음. 봇 시작 때 올리는 대시보드에 실림
+        bot.live_url = cfg.live.public_url
+    elif cfg.live.tunnel:
         def on_url(url):
             bot.live_url = url
             bot._publish("tunnel")  # 새 주소를 대시보드(잠금 칸)에 올려 GitHub 페이지가 찾게 함

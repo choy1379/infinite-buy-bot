@@ -70,6 +70,10 @@ host = "0.0.0.0"
 # true = Cloudflare 무료 임시 터널로 밖(폰 LTE·회사)에서도 GitHub 페이지에 호가·시세가 뜸 (계정·카드 불필요).
 # cloudflared 설치 필요: winget install Cloudflare.cloudflared. 주소는 켤 때마다 바뀌고, 비밀번호 칸으로만 페이지에 전달됨
 tunnel = false
+# 고정 주소 (권장): Tailscale Funnel 주소를 적으면 재시작해도 주소가 그대로이고 cloudflared 를 안 켬 (tunnel 무시).
+# 한 번만: winget install Tailscale.Tailscale → 로그인 → 관리 화면에서 Funnel 허용 → tailscale funnel --bg 8765
+# 주소는 tailscale funnel status 에 나오는 https://<PC이름>.<tailnet>.ts.net
+public_url = ""
 
 [daytrade]
 # 미장 단타 봇 (python -m laoer daytrade). TECL 봇과 별도 프로세스·별도 장부.

@@ -67,6 +67,7 @@ class LiveConfig:
     host: str
     port: int  # 0 = 끔
     tunnel: bool = False  # Cloudflare 임시 터널로 밖에서도 보기 (cloudflared 필요)
+    public_url: str = ""  # 고정 외부 주소 (Tailscale Funnel). 있으면 이걸 알리고 임시 터널은 안 켬
 
 
 @dataclass(frozen=True)
@@ -315,9 +316,12 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
 
     lv = raw.get("live", {})
     try:
-        live = LiveConfig(host=str(lv.get("host", "0.0.0.0")), port=int(lv.get("port", 8765)), tunnel=bool(lv.get("tunnel", False)))
+        live = LiveConfig(host=str(lv.get("host", "0.0.0.0")), port=int(lv.get("port", 8765)), tunnel=bool(lv.get("tunnel", False)),
+                          public_url=str(lv.get("public_url", "")).strip().rstrip("/"))
     except (TypeError, ValueError) as e:
         raise ConfigError(f"[live] port 는 숫자여야 합니다: {e}") from e
+    if live.public_url and not live.public_url.startswith("https://"):  # GitHub 페이지(https)는 http 주소를 못 부름
+        raise ConfigError("[live] public_url 은 https:// 로 시작해야 합니다")
     if not 0 <= live.port <= 65535:
         raise ConfigError("[live] port 는 0~65535 (0 = 끔)")
 
