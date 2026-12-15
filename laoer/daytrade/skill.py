@@ -1,0 +1,439 @@
+"""day-trader-skill 어댑터: vendor/ 의 스크립트를 서브프로세스로 부르고 JSON 을 읽는다.
+
+봇의 나머지는 이 파일만 거쳐 스킬을 쓴다. vendor 파일은 절대 고치지 않는다
+(원본: github.com/jakeschincariol/day-trader-skill @ vendor/day-trader-skill/VERSION).
+모든 스크립트는 cwd=workdir 로 돌아서 기본 경로 trader/... 가 workdir/trader/... 가 된다.
+스크립트들은 tzdata 없이 뉴욕 시각을 직접 계산한다 (이 파일도 마찬가지).
+
+스크립트 CLI · 출력 (이 어댑터가 쓰는 것만)
+
+| 메서드 | 명령 | 출력 / 종료 코드 |
+| --- | --- | --- |
+| refresh_universe | scan.py universe --json | trader/universe.txt (`SYM\\|Name` 한 줄씩) 를 쓰고 stdout `{count, rows, dropped, out}`. 0=성공, 1=ScanError(stderr) |
+| daily_watchlist | scan.py daily --json --no-write --quiet [--now] | stdout `{mode:"daily", as_of, hits:[{symbol, price, rsi, setups}]}` (거래대금 순). 0=hit 있음, 1=없음(JSON 있음) 또는 오류(stderr) |
+| orb_hits | scan.py orb --watchlist trader/dt-symbols.txt --json --no-write [--now] | stdout `{mode:"orb", as_of:"YYYY-MM-DD HH:MM ET", hits:[{symbol, price, at:"10:15 AM", bar_start:"HH:MM", bar_index, or_high, or_low, pct_over}]}` (봉 종료 시각, 종목 순). 0/1 같은 규칙. 09:50 전·장 끝·no_entries_after 뒤에는 오류 1 |
+| exit_plan (min_volume_x>0) | entry.py check SYM --min-volume-x X --json [--now] | stdout `{status: waiting/triggered/expired/no-data, trigger:{bar_index, bar_start, price, volume_x}, opening_range}`. 0=triggered, 1=그 밖(JSON 있음) |
+| exit_plan | exit.py plan --symbol S --entry P --or-high H --or-low L --setup orb --date D --time "10:15 AM" --entry-bar K --stop or-mid\\|or-low\\|atr:K --target 2R --json [--now] | stdout plan `{symbol, date, entry, entry_time, entry_bar, opening_range, stop, stop_rule, target, target_r, risk_per_share, reward_risk, flat_by, warnings}`. 1 + stderr `exit.py: <이유>` = 거부 |
+| timemachine | timemachine.py run --symbol S --date D --entry P --stop P --target P --entry-time "10:15 AM" --stop-rule auto\\|or_mid\\|or_low [--until HH:MM] --json [--now] | stdout `{plan, mc:{p_target, p_stop, p_neither, avg_R, pool_from, pool_to}, history:{sessions, triggered, avg_R, trades:[{date, R, outcome}]}, verdict, verdict_notes}`. 1 + stderr = 거부(세션 20개 미만, 진입 봉 없음 등). Yahoo 60d 5분봉 고정 |
+| size | size.py --plan trader/plan.json --config trader/config.json --budget CASH --portfolio "" --json [--now] | stdout `{sizing:{qty, bound_by, limits, refusal, ...}, orders:[bracket], notes}`. 0=주문 있음, 1=거부(JSON 있음, sizing.refusal) 또는 오류(stderr) |
+| risk_check | check.py --orders trader/orders.json --config trader/config.json --json --no-write [--now] | stdout `{results:[{verdict:PASS\\|BLOCK, reasons:[...], warnings, max_loss, reward_risk}], pass, block, today:{entries_placed, loss_at_risk}}`. 0=전부 PASS, 1=BLOCK(JSON 있음) 또는 오류(stderr) |
+| news | news.py --tickers S --no-sec --all --hours 24 --dry-run [--now] | 사람이 읽는 글: 가격 줄 + 헤드라인. 0=새 소식, 1=새 소식 없음 (둘 다 stdout 있음). SEC 는 항상 끔 (User-Agent 신원 안 씀) |
+
+입력 파일 (workdir/trader/)
+
+| 파일 | 쓰는 쪽 | 형식 |
+| --- | --- | --- |
+| config.json | size / risk_check | `max_loss_per_trade_usd, max_daily_loss_usd, max_trades_per_day, max_order_usd, max_position_pct, cash_buffer_pct` (+ size 때 `budget`). 나머지는 스크립트 기본값 (min_reward_risk 1.0, no_entries_before 09:45, no_entries_after 15:30, flat_by 15:55, max_orders_per_day 10) |
+| plan.json | size | exit.py plan 형식: `symbol, side:"buy", date, setup:"orb", entry, stop, target, risk_per_share, entry_time, flat_by` |
+| orders.json | risk_check | `{"orders":[{symbol, side:"buy", qty:"8", type:"market", time_in_force:"day", order_class:"bracket", take_profit_limit_price:"370.04", stop_loss_stop_price:"358.32", plan:{entry, stop, target, risk_per_share, max_loss}}]}` (size.py 가 쓰는 모양) |
+| state/broker.json | check.py | `{"orders":[{at, date:"YYYY-MM-DD"(뉴욕), status:"placed", symbol, side:"buy", kind:"entry", qty, max_loss, stop}]}`. 오늘(date) placed 인 entry 수 = trades/day, max_loss 합 = daily loss, (symbol, side) = 중복 |
+| portfolio.json | check.py (size 는 안 읽게 함) | `{"cash": 5000.0, "positions":[{ticker, shares, lots:[{id, date, shares, cost}]}]}`. 없으면 config.budget 으로 시작한 새 계좌 |
+| prices.json | check.py / size.py | `{as_of:"...Z", prices:{SYM: 364.18}, detail:{SYM:{time, fetched, source}}}`. 15분 안 가격이 계획 진입가보다 높으면 그 가격으로 위험을 잰다 |
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+import subprocess
+import sys
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+
+VENDOR = Path(__file__).resolve().parents[2] / "vendor" / "day-trader-skill"
+SCRIPTS = {
+    "scan": "trader-scanner/scan.py",
+    "entry": "trader-entry/entry.py",
+    "exit": "trader-exit/exit.py",
+    "timemachine": "trader-timemachine/timemachine.py",
+    "size": "trader-budget/size.py",
+    "risk": "trader-risk/check.py",
+    "news": "trader-news/news.py",
+}
+OPEN = _dt.time(9, 30)
+OR_MINUTES = 15
+REPLAY_UNTIL = "15:55"
+
+
+class SkillError(Exception):
+    """A vendor script failed (non-zero exit without its normal JSON answer)."""
+
+
+@dataclass(frozen=True)
+class Hit:
+    symbol: str
+    bar_end: _dt.datetime
+    close: Decimal
+    range_high: Decimal
+    range_low: Decimal
+
+
+@dataclass(frozen=True)
+class ExitPlan:
+    symbol: str
+    entry: Decimal
+    stop: Decimal
+    target: Decimal
+    risk_per_share: Decimal
+    # exit.py 가 같이 주는 값 (timemachine / size 가 쓴다)
+    date: str = ""
+    entry_time: str = ""
+    stop_rule: str = ""
+    target_r: float = 0.0
+    flat_by: str = ""
+
+
+@dataclass(frozen=True)
+class Limits:
+    max_loss_per_trade: Decimal
+    max_daily_loss: Decimal
+    max_trades_per_day: int
+    max_order_usd: Decimal
+    max_position_pct: int
+    cash_buffer_pct: int
+
+
+# ---------------------------------------------------------------- New York time without tzdata
+
+def _nth_sunday(year: int, month: int, n: int) -> _dt.date:
+    d = _dt.date(year, month, 1)
+    d += _dt.timedelta(days=(6 - d.weekday()) % 7)
+    return d + _dt.timedelta(weeks=n - 1)
+
+
+def _ny_offset(utc_naive: _dt.datetime) -> int:
+    """-4 in daylight time (2nd Sunday of March 2:00 to 1st Sunday of November 2:00), else -5."""
+    y = utc_naive.year
+    start = _dt.datetime.combine(_nth_sunday(y, 3, 2), _dt.time(7, 0))
+    end = _dt.datetime.combine(_nth_sunday(y, 11, 1), _dt.time(6, 0))
+    return -4 if start <= utc_naive < end else -5
+
+
+def _utc_naive(t: _dt.datetime) -> _dt.datetime:
+    if t.tzinfo is None:
+        return t
+    return t.astimezone(_dt.timezone.utc).replace(tzinfo=None)
+
+
+def to_ny(t: _dt.datetime) -> _dt.datetime:
+    """Aware (or naive UTC) -> aware New York time with a fixed offset."""
+    u = _utc_naive(t)
+    off = _ny_offset(u)
+    return (u + _dt.timedelta(hours=off)).replace(tzinfo=_dt.timezone(_dt.timedelta(hours=off)))
+
+
+def ny_aware(local: _dt.datetime) -> _dt.datetime:
+    """Naive New York wall time -> aware with its offset."""
+    for off in (-4, -5):
+        if _ny_offset(local - _dt.timedelta(hours=off)) == off:
+            return local.replace(tzinfo=_dt.timezone(_dt.timedelta(hours=off)))
+    return local.replace(tzinfo=_dt.timezone(_dt.timedelta(hours=-5)))
+
+
+def _ampm(t: _dt.datetime) -> str:
+    return "%d:%02d %s" % (t.hour % 12 or 12, t.minute, "AM" if t.hour < 12 else "PM")
+
+
+def _num(x):
+    """Decimal/int/float -> int when whole, else float (JSON-friendly)."""
+    f = float(x)
+    return int(f) if f == int(f) else f
+
+
+def _dec(x) -> Decimal:
+    return Decimal(str(x))
+
+
+# ---------------------------------------------------------------- the adapter
+
+class Skill:
+    def __init__(self, workdir: Path, python: str = sys.executable, runner=subprocess.run, *,
+                 clock=None, offline: dict | None = None):
+        """clock: () -> aware datetime; when given, every script gets --now (replays, tests).
+        offline: {"scan"|"entry"|"exit"|"timemachine"|"news": path} -> that script's --offline (tests)."""
+        self.workdir = Path(workdir)
+        self.python = python
+        self.runner = runner
+        self.clock = clock
+        self.offline = {k: str(v) for k, v in (offline or {}).items()}
+
+    # -------------------------------------------------- plumbing
+
+    @property
+    def trader(self) -> Path:
+        return self.workdir / "trader"
+
+    def _now(self) -> _dt.datetime:
+        return self.clock() if self.clock else _dt.datetime.now(_dt.timezone.utc)
+
+    def _now_args(self) -> list[str]:
+        if not self.clock:
+            return []
+        return ["--now", _utc_naive(self.clock()).strftime("%Y-%m-%dT%H:%M:%SZ")]
+
+    def _offline_args(self, key: str) -> list[str]:
+        return ["--offline", self.offline[key]] if key in self.offline else []
+
+    def _run(self, key: str, args: list[str]) -> subprocess.CompletedProcess:
+        self.workdir.mkdir(parents=True, exist_ok=True)
+        cmd = [self.python, str(VENDOR / SCRIPTS[key]), *args]
+        env = dict(os.environ, PYTHONIOENCODING="utf-8")
+        return self.runner(cmd, cwd=str(self.workdir), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", env=env)
+
+    @staticmethod
+    def _json(cp: subprocess.CompletedProcess):
+        out = (cp.stdout or "").strip()
+        if not out.startswith("{"):
+            return None
+        try:
+            return json.loads(out)
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _fail(key: str, cp: subprocess.CompletedProcess) -> SkillError:
+        msg = (cp.stderr or "").strip() or (cp.stdout or "").strip() or "exit code %s" % cp.returncode
+        return SkillError("%s: %s" % (key, msg))
+
+    def _answer(self, key: str, args: list[str]) -> dict:
+        """Scripts that answer in JSON even when they say no (exit 1): JSON or SkillError."""
+        cp = self._run(key, args)
+        doc = self._json(cp)
+        if doc is None:
+            raise self._fail(key, cp)
+        return doc
+
+    def _write(self, rel: str, doc) -> Path:
+        path = self.trader / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+        os.replace(tmp, path)
+        return path
+
+    def _write_config(self, limits: Limits, budget: Decimal | None = None) -> None:
+        cfg = {
+            "max_loss_per_trade_usd": _num(limits.max_loss_per_trade),
+            "max_daily_loss_usd": _num(limits.max_daily_loss),
+            "max_trades_per_day": int(limits.max_trades_per_day),
+            "max_order_usd": _num(limits.max_order_usd),
+            "max_position_pct": _num(limits.max_position_pct),
+            "cash_buffer_pct": _num(limits.cash_buffer_pct),
+        }
+        if budget is not None:
+            cfg["budget"] = _num(budget)
+        self._write("config.json", cfg)
+
+    def _plan_doc(self, plan: ExitPlan) -> dict:
+        doc = {"created_by": "laoer-daytrade", "symbol": plan.symbol, "side": "buy", "setup": "orb",
+               "entry": float(plan.entry), "stop": float(plan.stop), "target": float(plan.target),
+               "risk_per_share": float(plan.risk_per_share), "entry_time": plan.entry_time or None,
+               "interval": "5m"}
+        if plan.date:
+            doc["date"] = plan.date
+        if plan.flat_by:
+            doc["flat_by"] = plan.flat_by
+        return doc
+
+    # -------------------------------------------------- scanner
+
+    def refresh_universe(self) -> None:
+        cp = self._run("scan", ["universe", "--json", *self._offline_args("universe")])
+        if cp.returncode != 0:
+            raise self._fail("scan universe", cp)
+
+    def daily_watchlist(self) -> list[str]:
+        doc = self._answer("scan", ["daily", "--json", "--no-write", "--quiet", *self._now_args(),
+                                    *self._offline_args("daily")])
+        return [str(h["symbol"]) for h in doc.get("hits", [])]
+
+    def orb_hits(self, symbols: list[str]) -> list[Hit]:
+        args = ["orb", "--json", "--no-write", "--quiet"]
+        if symbols:
+            path = self.trader / "dt-symbols.txt"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("".join(s.upper() + "\n" for s in symbols), encoding="utf-8")
+            args += ["--watchlist", "trader/dt-symbols.txt"]
+        doc = self._answer("scan", args + self._now_args() + self._offline_args("scan"))
+        day = _dt.date.fromisoformat(str(doc["as_of"])[:10])
+        hits = []
+        for h in doc.get("hits", []):
+            start = _dt.datetime.combine(day, _dt.time.fromisoformat(h["bar_start"]))
+            hits.append(Hit(str(h["symbol"]), ny_aware(start + _dt.timedelta(minutes=5)), _dec(h["price"]),
+                            _dec(h["or_high"]), _dec(h["or_low"])))
+        return hits
+
+    # -------------------------------------------------- entry / exit
+
+    def exit_plan(self, hit: Hit, stop: str, target: str, min_volume_x: float) -> ExitPlan | None:
+        end = to_ny(hit.bar_end).replace(tzinfo=None)
+        bar = int((end - _dt.datetime.combine(end.date(), OPEN)).total_seconds() // 300) - 1
+        if min_volume_x:
+            doc = self._answer("entry", ["check", hit.symbol, "--min-volume-x", str(min_volume_x), "--json",
+                                         *self._now_args(), *self._offline_args("entry")])
+            trig = doc.get("trigger") or {}
+            if doc.get("status") != "triggered" or trig.get("bar_index") != bar:
+                return None
+        args = ["plan", "--symbol", hit.symbol, "--entry", str(hit.close), "--or-high", str(hit.range_high),
+                "--or-low", str(hit.range_low), "--setup", "orb", "--date", end.date().isoformat(),
+                "--time", _ampm(end), "--entry-bar", str(bar), "--stop", stop, "--target", target, "--json",
+                *self._now_args(), *self._offline_args("exit")]
+        cp = self._run("exit", args)
+        doc = self._json(cp) if cp.returncode == 0 else None
+        if doc is None:
+            if cp.returncode == 1 and (cp.stderr or "").lstrip().startswith("exit.py:"):
+                return None  # the skill refused the plan (stop above entry, too tight, after flat-by ...)
+            raise self._fail("exit", cp)
+        return ExitPlan(doc["symbol"], _dec(doc["entry"]), _dec(doc["stop"]), _dec(doc["target"]),
+                        _dec(doc["risk_per_share"]), date=doc.get("date") or "",
+                        entry_time=doc.get("entry_time") or "", stop_rule=doc.get("stop_rule") or "",
+                        target_r=float(doc.get("target_r") or 0), flat_by=doc.get("flat_by") or "")
+
+    # -------------------------------------------------- time machine
+
+    def _tm(self, symbol: str, date: str, entry, stop, target, entry_time: str, stop_rule: str,
+            extra: list[str]) -> subprocess.CompletedProcess:
+        args = ["run", "--symbol", symbol, "--date", date, "--entry", str(entry), "--stop", str(stop),
+                "--target", str(target), "--entry-time", entry_time, "--stop-rule", stop_rule, "--json",
+                *extra, *self._now_args(), *self._offline_args("timemachine")]
+        return self._run("timemachine", args)
+
+    def timemachine(self, plan: ExitPlan) -> str:
+        if not plan.entry_time:
+            raise SkillError("timemachine: the plan has no entry_time")
+        date = plan.date or to_ny(self._now()).date().isoformat()
+        rule = plan.stop_rule if plan.stop_rule in ("or_mid", "or_low") else "auto"
+        extra = ["--until", plan.flat_by] if plan.flat_by else []
+        cp = self._tm(plan.symbol, date, plan.entry, plan.stop, plan.target, plan.entry_time, rule, extra)
+        doc = self._json(cp) if cp.returncode == 0 else None
+        if doc is None:
+            raise self._fail("timemachine", cp)
+        return "\n".join([doc["verdict"]] + list(doc.get("verdict_notes") or []))
+
+    def replay_rule(self, params: dict, symbols: list[str], days: int = 60) -> tuple[float, int]:
+        """(mean R, trades) of the rule on each symbol's past sessions: timemachine's history replay
+        (the plan's own opening range, stop rule and target R on every full session in Yahoo's 60 days).
+        Limits of that replay: atr stops have no history rule -> (0.0, 0); min_volume_x is not applied;
+        an entry can come up to the 15:55 bar (no 15:30 cut); at most 60 days."""
+        stop = str(params.get("stop", "or-mid")).strip().lower().replace("-", "_")
+        if stop not in ("or_mid", "or_low"):
+            return 0.0, 0
+        r = float(str(params.get("target", "2R")).strip().upper().rstrip("R"))
+        today = to_ny(self._now()).date()
+        rs: list[float] = []
+        ok, last_err = 0, None
+        for sym in symbols:
+            d, tries = today, 0
+            while tries < 5:
+                if d.weekday() >= 5:
+                    d -= _dt.timedelta(days=1)
+                    continue
+                tries += 1
+                # a stand-in plan on a session that has its 9:45 bar; only the rule matters to the history
+                cp = self._tm(sym, d.isoformat(), 100, 99, round(100 + r, 4), "9:50 AM", stop,
+                              ["--until", REPLAY_UNTIL, "--replays", "1"])
+                doc = self._json(cp) if cp.returncode == 0 else None
+                if doc is not None:
+                    ok += 1
+                    rs += [t["R"] for t in self._recent(doc, days)]
+                    break
+                last_err = self._fail("timemachine", cp)
+                err = cp.stderr or ""
+                if "not in the data" not in err and "--until" not in err:
+                    break
+                d -= _dt.timedelta(days=1)
+        if symbols and not ok and last_err:
+            raise last_err
+        if not rs:
+            return 0.0, 0
+        return sum(rs) / len(rs), len(rs)
+
+    @staticmethod
+    def _recent(doc: dict, days: int) -> list[dict]:
+        trades = (doc.get("history") or {}).get("trades") or []
+        last = (doc.get("mc") or {}).get("pool_to")
+        if days <= 0:
+            return []
+        if days >= 60 or not last:
+            return trades
+        d, n = _dt.date.fromisoformat(last), 0
+        while True:  # the last `days` weekdays up to the newest session in the pool
+            if d.weekday() < 5:
+                n += 1
+                if n == days:
+                    break
+            d -= _dt.timedelta(days=1)
+        return [t for t in trades if t["date"] >= d.isoformat()]
+
+    # -------------------------------------------------- budget / risk
+
+    def size(self, plan: ExitPlan, cash: Decimal, limits: Limits) -> int:
+        self._write_config(limits, budget=cash)
+        self._write("plan.json", self._plan_doc(plan))
+        doc = self._answer("size", ["--plan", "trader/plan.json", "--config", "trader/config.json",
+                                    "--budget", str(cash), "--portfolio", "", "--json", *self._now_args()])
+        if not doc.get("orders"):
+            return 0
+        return int(doc["sizing"]["qty"])
+
+    def risk_check(self, plan: ExitPlan, qty: int, limits: Limits) -> tuple[bool, list[str]]:
+        self._write_config(limits)
+        order = {"symbol": plan.symbol, "side": "buy", "qty": str(int(qty)), "type": "market",
+                 "time_in_force": "day", "order_class": "bracket",
+                 "take_profit_limit_price": "%.2f" % plan.target, "stop_loss_stop_price": "%.2f" % plan.stop,
+                 "plan": {"entry": float(plan.entry), "stop": float(plan.stop), "target": float(plan.target),
+                          "risk_per_share": float(plan.risk_per_share),
+                          "max_loss": float(plan.risk_per_share * int(qty))}}
+        self._write("orders.json", {"created_by": "laoer-daytrade", "orders": [order]})
+        doc = self._answer("risk", ["--orders", "trader/orders.json", "--config", "trader/config.json",
+                                    "--json", "--no-write", *self._now_args()])
+        res = (doc.get("results") or [{}])[0]
+        return res.get("verdict") == "PASS", [str(x) for x in res.get("reasons", [])]
+
+    # -------------------------------------------------- news
+
+    def news(self, symbol: str) -> str:
+        cp = self._run("news", ["--tickers", symbol.upper(), "--no-sec", "--all", "--hours", "24", "--dry-run",
+                                *self._now_args(), *self._offline_args("news")])
+        out = (cp.stdout or "").strip()
+        if cp.returncode not in (0, 1) or not out:
+            raise self._fail("news", cp)
+        return out
+
+    # -------------------------------------------------- state for check.py
+
+    def write_state(self, entries_today: list[dict], positions: list[dict], cash: Decimal,
+                    prices: dict[str, Decimal]) -> None:
+        """entries_today: [{symbol, qty, max_loss, stop?, side?, date?, at?}] placed today (New York date).
+        positions: [{symbol, qty, entry, date?}]. Writes broker.json, portfolio.json and prices.json."""
+        now = self._now()
+        ny = to_ny(now)
+        today = ny.date().isoformat()
+        stamp = ny.replace(microsecond=0).isoformat()
+        utc = _utc_naive(now).strftime("%Y-%m-%dT%H:%M:%SZ")
+        orders = []
+        for e in entries_today:
+            rec = {"at": e.get("at") or stamp, "date": e.get("date") or today, "status": "placed",
+                   "symbol": str(e["symbol"]).upper(), "side": e.get("side", "buy"), "kind": "entry",
+                   "qty": str(e.get("qty", ""))}
+            if e.get("max_loss") is not None:
+                rec["max_loss"] = round(float(e["max_loss"]), 2)
+            if e.get("stop") is not None:
+                rec["stop"] = float(e["stop"])
+            orders.append(rec)
+        self._write("state/broker.json", {"orders": orders})
+        pos = []
+        for p in positions:
+            sym, qty = str(p["symbol"]).upper(), _num(p["qty"])
+            cost = round(float(_dec(p["entry"]) * _dec(p["qty"])), 2)
+            pos.append({"ticker": sym, "shares": qty,
+                        "lots": [{"id": "%s-1" % sym, "date": p.get("date") or today, "shares": qty,
+                                  "cost": cost}]})
+        self._write("portfolio.json", {"cash": round(float(cash), 2), "positions": pos})
+        self._write("prices.json", {
+            "as_of": utc, "source": "laoer-daytrade",
+            "prices": {str(s).upper(): float(v) for s, v in prices.items()},
+            "detail": {str(s).upper(): {"time": utc, "fetched": utc, "source": "toss"} for s in prices}})
