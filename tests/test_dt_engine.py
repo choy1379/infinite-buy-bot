@@ -528,6 +528,15 @@ class EngineTest(unittest.TestCase):
         reason, tag = self._news_skip(SkillError("news: 시간 초과 (8s)"))
         self.assertEqual((reason, tag), ("뉴스 확인 실패 (news: 시간 초과 (8s))", "fail"))
 
+    def test_news_pass_clears_old_tag(self):
+        self.make()
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.eng.state["day"]["news"] = {"NVDA": "fail"}  # 앞 봉에서 확인 실패
+        self.at(et(10, 0, 5))
+        self.assertEqual([e[0] for e in self.broker.entered], ["NVDA"])
+        self.assertNotIn("NVDA", self.eng.state["day"]["news"])
+
     def test_risk_block_tries_next_candidate(self):
         self.make()
         self.skill.risk["NVDA"] = (False, ["duplicate"])

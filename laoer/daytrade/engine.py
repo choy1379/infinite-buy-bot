@@ -722,6 +722,7 @@ class DayTrader:
             if tag:
                 log.info("%s 뉴스 %s: %s", sym, tag, it.get("title"))
                 return self._news_skip(sym, tag, f"뉴스 {NEWS_BLOCK[tag]} 꼬리표 ({tag}: {it.get('title')})")
+        self.state["day"].get("news", {}).pop(sym, None)  # 앞 봉의 실패·꼬리표가 감시 현황에 남지 않게
         reason = None
         if self.ai.available:
             ctx = {"symbol": sym, "bar_end": _iso(h.bar_end), "bar_close": str(h.close),
