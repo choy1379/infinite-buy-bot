@@ -22,4 +22,12 @@ jobs:
       - name: 시간대 데이터 (Windows 에는 IANA 시간대가 없음)
         run: python -m pip install --quiet tzdata
       - name: 테스트
-        run: python -m unittest discover -s tests
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests 2>&1 | Tee-Object -FilePath test-out.txt
+          if ($LASTEXITCODE -ne 0) {
+            # 로그는 로그인해야 보이니, 실패 줄을 주석(annotation)으로 남긴다 (API 로 누구나 읽힘)
+            Select-String -Path test-out.txt -Pattern '^(ERROR|FAIL):|Error|Exception|assert|^  File "' |
+              Select-Object -First 45 | ForEach-Object { "::error::$($_.Line.Trim())" }
+            exit 1
+          }
