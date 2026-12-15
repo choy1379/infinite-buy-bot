@@ -5,7 +5,7 @@ tick 한 번 = 할 일을 하고 다음에 깨어날 때까지의 초를 돌려�
 
 순서: 열린 포지션·진입 주문 감시(5초) → 장 일정 → 끝난 날 결과·복기(하루 1번) → 토요일 KST 주간
 조정(주 1번, 세션 밖에서만) → 새 세션 준비(감시 목록도 장 전에) → 5분봉이 닫히면 스캔 →
-후보마다 exit→timemachine→size→risk→AI→enter→arm_target.
+후보마다 exit→timemachine→size→risk→토스 1분봉 돌파 재확인→AI→enter→arm_target.
 
 안전 규칙
 - 감시가 먼저다. 스캔·일정·알림 오류가 손절 감시를 막지 않게 단계마다 예외를 따로 잡는다.
@@ -55,6 +55,7 @@ SESSIONS_KEEP = 60
 TARGET_LOOKUP_EVERY = timedelta(minutes=1)  # 목표 주문 ID 가 없을 때 미체결 목록에서 다시 찾는 간격
 WATCHLIST_RETRY = 300.0                # 장 전 감시 목록 만들기가 실패하면 이 초 뒤 다시
 MAX_WAIT = 1800.0
+TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
 
 
@@ -562,6 +563,11 @@ class DayTrader:
             log.info("%s risk BLOCK: %s", sym, reasons)
             self._skip(sym, "risk BLOCK: " + "; ".join(reasons))
             return "next"
+        why = self._toss_breakout(h, w)
+        if why:
+            log.info("%s 토스 재확인 실패: %s", sym, why)
+            self._skip(sym, why)
+            return "next"
         reason = None
         if self.ai.available:
             try:
@@ -587,6 +593,29 @@ class DayTrader:
                 return "next"
             reason = d.reason
         return self._enter(sym, qty, plan, w, reason)
+
+    def _toss_breakout(self, h, w: Window) -> str | None:
+        """야후로 잡은 돌파를 토스 정규장 1분봉으로 다시 본다. None = 확인, 아니면 건너뛸 이유.
+        확인 못 하면(오류·빠진 분) 사지 않는다."""
+        or_mins = [w.open + timedelta(minutes=i) for i in range(15)]
+        bar_mins = [h.bar_end - BAR + timedelta(minutes=i) for i in range(5)]
+        try:
+            bars = {}
+            for c in self.toss.candles_1m(h.symbol.upper()):
+                t = _t(c["timestamp"])
+                if w.open <= t < w.close:
+                    bars[t] = c
+            if any(t not in bars for t in or_mins + bar_mins):
+                return "토스 1분봉 빠짐"
+            range_high = max(Decimal(bars[t]["highPrice"]) for t in or_mins)
+            close5 = Decimal(bars[bar_mins[-1]]["closePrice"])
+        except (TossError, KeyError, TypeError, ValueError, ArithmeticError) as e:
+            return f"토스 1분봉 실패: {e}"[:300]
+        if close5 <= range_high:
+            return f"토스 돌파 아님: 5분 종가 {close5} ≤ 레인지 고가 {range_high}"
+        if abs(close5 - h.close) / h.close > TOSS_YAHOO_GAP:
+            return f"토스·야후 가격 차이: 토스 {close5} · 야후 {h.close}"
+        return None
 
     def _enter(self, sym: str, qty: int, plan, w: Window, reason: str | None) -> str:
         n = len(self.state["day"]["entries"]) + 1

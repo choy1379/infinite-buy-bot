@@ -67,9 +67,16 @@ class FakeToss:
         self.rows_have_cid = True    # 미체결 목록 행에 clientOrderId 가 있는지 (토스 문서 미확인)
         self.open_orders_fail = False
         self.commission = "0"        # 체결이 있는 주문마다 붙는 수수료 (실거래 손익 테스트)
+        self.candles: list | Exception | None = None  # None = day_candles() (돌파 확인됨)
 
     def market_calendar_us(self):
         return self.calendar
+
+    def candles_1m(self, symbol, count=200):
+        self.calls.append(("candles", symbol))
+        if isinstance(self.candles, Exception):
+            raise self.candles
+        return day_candles() if self.candles is None else self.candles
 
     def price(self, symbol):
         self.calls.append(("price", symbol))
@@ -139,6 +146,26 @@ class FakeToss:
 
     def placed(self):
         return [c for c in self.calls if c[0] == "place"]
+
+
+KST9 = timezone(timedelta(hours=9))
+
+
+def candle(t, high, close):
+    return {"timestamp": t.astimezone(KST9).isoformat(timespec="milliseconds"), "openPrice": close,
+            "highPrice": high, "lowPrice": "1", "closePrice": close, "volume": "100"}
+
+
+def day_candles(or_high="99", close="100", missing=()):
+    """토스 1분봉 (최신부터). 개장 15분 고가 or_high, 그 뒤 종가 close. 프리·애프터마켓은 150 (무시돼야 함)."""
+    rows = [candle(et(9, 0) + timedelta(minutes=i), "150", "150") for i in range(30)]
+    t = et(9, 30)
+    while t < et(16, 0):
+        if t not in missing:
+            rows.append(candle(t, or_high if t < et(9, 45) else close, close))
+        t += timedelta(minutes=1)
+    rows += [candle(et(16, i), "150", "150") for i in range(10)]
+    return rows[::-1]
 
 
 def hit(symbol, end, close="100", hi="99", lo="98"):
@@ -388,6 +415,38 @@ class EngineTest(unittest.TestCase):
         self.at(et(10, 0, 5))
         self.assertEqual([e[0] for e in self.broker.entered], ["AMD"])
         self.assertIn("[단타] AI 거름 NVDA · 실적 발표 전날, 갭 위험", self.cap.titles())
+
+    def test_toss_confirms_breakout_ignoring_extended_hours(self):
+        self.make()  # 모의도 토스로 확인한다. 프리마켓 고가 150 이 레인지에 섞이면 돌파 아님이 된다
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertIn(("candles", "NVDA"), self.toss.calls)
+        self.assertEqual([e[0] for e in self.broker.entered], ["NVDA"])
+        self.assertEqual(self.eng.state["day"]["skipped"], [])
+
+    def _toss_skip(self, candles):
+        self.make()
+        self.toss.candles = candles
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.broker.entered, [])
+        self.assertEqual(self.ai.decided, [])  # AI 까지 안 간다
+        self.assertFalse(any("NVDA" in t for t in self.cap.titles()))  # 건너뜀마다 알림 안 함
+        return self.eng.state["day"]["skipped"][0]["reason"]
+
+    def test_toss_close_not_above_range_high_skips(self):
+        self.assertTrue(self._toss_skip(day_candles(or_high="100")).startswith("토스 돌파 아님"))
+
+    def test_toss_yahoo_mismatch_skips(self):
+        self.assertTrue(self._toss_skip(day_candles(close="100.6")).startswith("토스·야후 가격 차이"))
+
+    def test_toss_missing_minute_skips(self):
+        self.assertEqual(self._toss_skip(day_candles(missing={et(9, 57)})), "토스 1분봉 빠짐")
+
+    def test_toss_error_skips(self):
+        self.assertIn("down", self._toss_skip(TossError(503, "x", "down")))
 
     def test_risk_block_tries_next_candidate(self):
         self.make()

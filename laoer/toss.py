@@ -318,6 +318,13 @@ class TossClient:
             raise
         return Decimal(r["sellableQuantity"])
 
+    def candles_1m(self, symbol: str, count: int = 200) -> list[dict]:
+        """1분봉 원본 (최신부터): {timestamp(분 시작, +09:00), openPrice, highPrice, lowPrice, closePrice, volume}.
+        프리·애프터마켓과 주간거래 봉도 섞여 온다."""
+        # shortcut: 한 페이지(최근 200분)만 — 12:50 ET 쯤부터 개장 레인지가 빠져 단타 돌파 확인이 실패(건너뜀), 오후 진입이 필요하면 before 로 다음 페이지를 붙인다
+        params = {"symbol": symbol, "interval": "1m", "count": count}
+        return self._call("GET", "/api/v1/candles", params=params, retry=False)["result"]["candles"]
+
     def market_calendar_us(self) -> dict:
         return self._call("GET", "/api/v1/market-calendar/US")["result"]
 
