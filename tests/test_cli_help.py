@@ -14,6 +14,7 @@ CMDS = re.findall(r'add_parser\("([^"]+)"', Path(cli.__file__).read_text(encodin
 class HelpTest(unittest.TestCase):
     def test_every_help(self):
         self.assertIn("attrib", CMDS)
+        self.assertIn("daytrade", CMDS)
         for argv in [["--help"]] + [[c, "--help"] for c in CMDS]:
             with self.subTest(argv=argv), contextlib.redirect_stdout(io.StringIO()):
                 with self.assertRaises(SystemExit) as e:

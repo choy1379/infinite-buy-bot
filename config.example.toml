@@ -73,7 +73,7 @@ tunnel = false
 
 [daytrade]
 # 미장 단타 봇 (python -m laoer daytrade). TECL 봇과 별도 프로세스·별도 장부.
-enabled = false              # true 로 해야 start.cmd 가 단타도 켬
+enabled = false              # true 로 해야 daytrade 가 동작 (켜는 파일: start-daytrade.cmd)
 dry_run = true               # true = 주문 없이 모의 (실거래 전 며칠 돌려볼 것)
 budget_usd = 4440            # 단타 예산 (TECL 배당금)
 # 위험 한도 — 스킬 기본값. 자기조정 대상 아님

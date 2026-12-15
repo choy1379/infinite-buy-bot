@@ -292,6 +292,24 @@ T 7.50/20 · 별% +3.75% · 별지점 $105.03 · 1회 $500.00
 실현손익 $671.65 (원금 대비 +6.72%)
 ```
 
+## 미장 단타 (선택)
+
+TECL 봇 옆에서 **따로 도는** 미국 주식 단타 봇입니다 (`python -m laoer daytrade`). day-trader-skill 규칙(시가 범위 돌파)으로
+후보를 찾고, 토스증권으로 주문하며, Claude 가 진입 판단·하루 복기·주간 자기조정을 돕습니다.
+TECL 봇과 프로세스·상태 파일·주문 ID(`dt-` 접두사)가 모두 분리돼 있어 서로 영향을 주지 않습니다.
+
+- **설정**: `config.example.toml` 의 `[daytrade]`, `[daytrade.ai]` 를 `config.toml` 에 복사해 채웁니다.
+  기본값은 `enabled = false`, `dry_run = true` (꺼짐 + 주문 없는 모의) 입니다.
+- **AI(선택)**: `pip install anthropic` 후 `ant auth login` 또는 환경변수 `ANTHROPIC_API_KEY` (또는 `[daytrade.ai] api_key`).
+  없으면 AI 는 꺼지고 스킬 규칙만으로 돕니다.
+- **명령**
+  - `start-daytrade.cmd` / `stop-daytrade.cmd`: 단타만 시작/중지 (`state\daytrade.pid`, 로그 `state\daytrade.log`). TECL 봇(`start.cmd`/`stop.cmd`)은 건드리지 않습니다.
+  - `python -m laoer daytrade --once`: 시작 정리 + 한 번 확인 + 상태 출력 후 종료 (모의 리허설용)
+  - `python -m laoer daytrade --status`: 상태만 보기
+  - `python -m laoer daytrade --revert`: 주간 자기조정을 직전 설정으로 되돌리기 (단타가 멈춰 있을 때만)
+- **실거래**: `dry_run = false` 로 바꿔야 실제 주문이 나가며, 며칠 모의로 돌려 본 뒤 **직접 판단**해서 켜세요.
+  단타는 원금 손실이 날 수 있고, 위험 한도(`max_loss_per_trade` 등)는 자기조정 대상이 아닙니다.
+
 ## 안전장치
 
 - `dry_run = true` 기본값 — 직접 꺼야 실거래
