@@ -3,7 +3,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 
-from laoer.daytrade.broker import DtBroker, PaperBroker, Position, client_id
+from laoer.daytrade.broker import BrokerError, DtBroker, PaperBroker, Position, client_id
 from laoer.toss import TossError
 
 T0 = datetime(2026, 12, 15, 15, 0, tzinfo=timezone.utc)  # 10:00 ET
@@ -117,6 +117,45 @@ class EntryTests(unittest.TestCase):
         self.assertEqual(p.target_order_id, "oid-2")
 
 
+    def test_entry_read_errors_tolerated(self):
+        b, toss, clock = make()
+        orig_get = toss.get_order
+        n = [0]
+
+        def get(oid):
+            n[0] += 1
+            if n[0] <= 3:
+                raise TossError(503, "unavailable", "조회 오류")
+            toss.fill(oid, 10, D("100.1"))
+            return orig_get(oid)
+        toss.get_order = get
+        p = b.enter("NVDA", 10, D("100.2"), 120, "2026-12-15", 1)
+        self.assertEqual((p.qty, p.entry, p.date), (10, D("100.1"), "2026-12-15"))
+        self.assertNotIn("cancel", [c[0] for c in toss.calls])
+
+    def test_entry_settle_failure_raises_with_order_id(self):
+        b, toss, clock = make()
+
+        def get(oid):
+            raise TossError(503, "unavailable", "조회 오류")
+        toss.get_order = get
+        with self.assertRaises(BrokerError) as cm:
+            b.enter("NVDA", 10, D("100.2"), 120, "2026-12-15", 1)
+        self.assertEqual(cm.exception.order_id, "oid-1")
+
+    def test_entry_closed_order_stops_early(self):
+        b, toss, clock = make()
+        orig_get = toss.get_order
+
+        def get(oid):
+            toss.orders[oid]["status"] = "REJECTED"
+            return orig_get(oid)
+        toss.get_order = get
+        self.assertIsNone(b.enter("NVDA", 10, D("100.2"), 120, "2026-12-15", 1))
+        self.assertEqual(clock(), T0)
+        self.assertNotIn("cancel", [c[0] for c in toss.calls])
+
+
 class WatchTests(unittest.TestCase):
     def test_stop_hit_cancels_target_then_sells(self):
         b, toss, clock = make()
@@ -172,13 +211,77 @@ class WatchTests(unittest.TestCase):
                 toss.fill(oid, 3, D("99"))  # 3주만 체결
             return oid
         toss.place_order = place
-        with self.assertRaises(Exception):
+        with self.assertRaises(BrokerError):
             b.flatten(p, "stop")
+        self.assertIsNone(p.exit_order_id)
         toss.place_order = orig_place
         toss.market_fill = D("98")
         price = b.flatten(p, "stop")
         self.assertEqual(toss.placed("SELL")[-1][3], 7)
+        self.assertEqual([c[5][-3:] for c in toss.placed("SELL")], ["-tp", "-x1", "-x2"])
         self.assertEqual(price, (3 * D("99") + 7 * D("98")) / 10)
+
+    def test_exit_read_error_retry_does_not_resell(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        orig_get = toss.get_order
+        sell_ids = []
+
+        def get(oid):
+            if toss.orders[oid].get("type") == "MARKET" and not sell_ids:
+                sell_ids.append(oid)
+                raise TossError(503, "unavailable", "조회 오류")
+            return orig_get(oid)
+        toss.get_order = get
+        with self.assertRaises(TossError):
+            b.flatten(p, "stop")
+        self.assertEqual(p.exit_order_id, sell_ids[0])
+        self.assertEqual(b.flatten(p, "stop"), D("99"))
+        self.assertEqual(len([c for c in toss.placed("SELL") if c[2] == "MARKET"]), 1)
+        self.assertEqual((p.exit_qty, p.exit_order_id), (10, None))
+
+    def test_exit_cancel_unconfirmed_retry_does_not_sell(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        toss.market_fill = None
+        orig_place, orig_cancel = toss.place_order, toss.cancel_order
+
+        def place(**kw):
+            if kw.get("order_type") != "MARKET":
+                return orig_place(**kw)
+            oid = f"oid-{len(toss.orders) + 1}"
+            toss.orders[oid] = {"qty": kw["qty"], "status": "PENDING", "filled": 0, "avg": None, "type": "MARKET"}
+            toss.calls.append(("place", "SELL", "MARKET", kw["qty"], None, kw["client_order_id"]))
+            return oid
+
+        def cancel(oid):  # 매도 주문 취소가 안 먹음 (PENDING_CANCEL 에 머묾)
+            if toss.orders[oid].get("type") == "MARKET":
+                toss.calls.append(("cancel", oid))
+                toss.orders[oid]["status"] = "PENDING_CANCEL"
+                return oid
+            return orig_cancel(oid)
+        toss.place_order, toss.cancel_order = place, cancel
+        with self.assertRaises(BrokerError):
+            b.flatten(p, "stop")
+        sell = p.exit_order_id
+        with self.assertRaises(BrokerError):
+            b.flatten(p, "stop")
+        self.assertEqual(len([c for c in toss.placed("SELL") if c[2] == "MARKET"]), 1)
+        toss.fill(sell, 10, D("97"))  # 결국 다 체결됨
+        self.assertEqual(b.flatten(p, "stop"), D("97"))
+        self.assertEqual(len([c for c in toss.placed("SELL") if c[2] == "MARKET"]), 1)
+
+    def test_target_fills_during_flatten_cancel(self):
+        b, toss, clock = make()
+        p = b.arm_target(pos())
+        orig_cancel = toss.cancel_order
+
+        def cancel(oid):  # 취소 직전에 목표가 다 체결됨
+            toss.fill(oid, 10, D("104"))
+            return orig_cancel(oid)
+        toss.cancel_order = cancel
+        self.assertEqual(b.flatten(p, "flat"), D("104"))
+        self.assertEqual([c for c in toss.placed("SELL") if c[2] == "MARKET"], [])
 
     def test_price_gap_60s_warns(self):
         b, toss, clock = make()
