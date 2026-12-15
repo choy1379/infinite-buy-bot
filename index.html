@@ -464,8 +464,8 @@
   </div>
 
   <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
-    <div id="dt" style="display:grid;gap:12px"></div>
-    <p class="src">미장 단타 봇 장부 · 장부나 보유가 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침</p>
+    <div id="dt" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"></div>
+    <p class="src">미장 단타 봇 장부 · 장부·보유·감시 현황이 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침 · 시각은 한국</p>
   </div>
 </main>
 
@@ -1465,10 +1465,11 @@
                      basis: { bar: '10:05', pctOver: '0.51', tossPctOver: '0.53', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: null } },
                    { date: '2026-12-15', symbol: 'AMD', opened: '10:20', closed: '15:55', reason: 'flat', r: '-0.31', basis: null }],
           skipped: [{ symbol: 'TSLA', at: '10:10', reason: '토스 돌파 아님: 5분 종가 401.2 ≤ 레인지 고가 401.5' }],
-          watch: { at: '10:35', bar: '10:30', note: null, items: [
-            { symbol: 'AMD', pctOver: '-0.42', volX: '1.10', needVolX: '1.5', breakout: false, volumeOk: false },
-            { symbol: 'AAPL', pctOver: '0.18', volX: '0.90', needVolX: '1.5', breakout: true, volumeOk: false },
-            { symbol: 'META', pctOver: '-1.05', volX: '2.10', needVolX: '1.5', breakout: false, volumeOk: true }] },
+          watch: { at: '10:35', bar: '10:30', note: null, atIso: new Date(Date.now() - 40e3).toISOString(), until: new Date(Date.now() + 3 * 3600e3).toISOString(), scanSec: 20.1, items: [
+            { symbol: 'AMD', pctOver: '-0.42', volX: '1.10', needVolX: '1.5', breakout: false, volumeOk: false, spent: false, bars: ['-1.8', '-1.2', '-1.5', '-0.9', '-0.6', '-0.42'] },
+            { symbol: 'AAPL', pctOver: '0.18', volX: '0.90', needVolX: '1.5', breakout: true, volumeOk: false, spent: false, bars: ['-0.9', '-0.5', '-0.2', '0.18'] },
+            { symbol: 'META', pctOver: '-1.05', volX: '2.10', needVolX: '1.5', breakout: false, volumeOk: true, spent: false, bars: ['-0.4', '-0.7', '-1.3', '-1.05'] },
+            { symbol: 'NVDA', pctOver: '1.40', volX: '1.30', needVolX: '1.5', breakout: true, volumeOk: false, spent: true, bars: ['0.3', '0.8', '1.4'] }] },
           recaps: [{ date: '2026-12-16', trades: 1, wins: 1, losses: 0, totalR: '2.00', list: [{ symbol: 'NVDA', entry: '10:05', exit: '목표가', r: '2.00' }],
                      notes: [], skipped: 3, topReasons: [{ reason: '토스 돌파 아님', n: 2 }, { reason: 'risk BLOCK', n: 1 }] },
                    { date: '2026-12-15', trades: 1, wins: 0, losses: 1, totalR: '-0.31', list: [{ symbol: 'AMD', entry: '10:20', exit: '마감 정리', r: '-0.31' }],
@@ -1752,6 +1753,26 @@
     return t;
   }
 
+  // 감시 현황 라이브 표시: 마지막 스캔(한국 시각)·몇 초 전·다음 스캔까지, 늦거나 멈추면 색이 바뀜. 1초마다 이 줄만 다시 씀
+  function dtPulseHtml() {
+    const W = data && data.daytradeLog && data.daytradeLog.watch;
+    if (!W || !W.atIso) return '';
+    const now = Date.now(), at = Date.parse(W.atIso), until = W.until ? Date.parse(W.until) : null;
+    const live = dtLiveAt && now - dtLiveAt < 60000, slack = live ? 90 : 600;   // 공개본은 올림(≤5분)+GitHub 캐시(≤5분)만큼 늦음
+    const age = Math.max(0, Math.round((now - at) / 1000)), hms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });
+    const dur = x => x < 60 ? `${x}초` : `${Math.floor(x / 60)}분 ${x % 60}초`, ago = `${dur(age)} 전`;
+    const next = Math.floor(at / 300e3) * 300e3 + 300e3 + 5e3 + (W.scanSec || 0) * 1000;   // 다음 봉 종료 + 5초 + 이번 스캔 시간
+    const ended = until && now > until + 120e3, last = until && next > until + 60e3;   // 진입 시간(until)이 지나면 스캔은 원래 멈춤
+    const state = ended ? 'idle' : age > 900 + slack ? 'bad' : age > 300 + slack || W.note === 'late' || (W.scanSec || 0) > 45 ? 'warn' : 'ok';
+    const label = { ok: '도는 중', warn: '늦음', bad: '멈춘 듯', idle: '오늘 스캔 끝' }[state];
+    const nx = ended || last ? `오늘 스캔은 한국 ${hms(until).slice(0, 5)}까지` : next > now ? `다음 스캔 ${hms(next)} 무렵 (${dur(Math.ceil((next - now) / 1000))} 후)`
+      : live ? '다음 스캔 결과 기다리는 중' : '다음 결과 올라오는 중';
+    return `<span class="pill ${state}">${label}</span> <span class="mono">마지막 스캔 ${hms(at)}</span> <span class="muted">(${ago})</span>
+      ${Number.isFinite(W.scanSec) ? `· <span class="mono ${W.scanSec > 45 ? 'down' : ''}">스캔 ${Number(W.scanSec)}초</span><span class="muted">/60초</span>` : ''} · <span class="muted">${nx}</span>
+      <span class="muted">· ${live ? '실시간' : '공개본 (최대 약 10분 늦음)'}</span>`;
+  }
+  setInterval(() => { const b = document.getElementById('dt-pulse'); if (b && !document.hidden) b.innerHTML = dtPulseHtml(); }, 1000);
+
   function journalCard() {
     const J = dtJournal;
     if (!J || !Array.isArray(J.rows)) return '';
@@ -1824,16 +1845,34 @@
       max_trades: '오늘 진입 횟수를 다 써서 감시를 끝냈어요', no_watchlist: '오늘 감시 목록이 비었어요',
       late: '스캔이 늦게 끝나 이 봉은 건너뛰었어요 (늦은 진입 방지)' };
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
-      it.breakout ? '' : `레인지 고가 돌파까지 +${esc((-num(it.pctOver)).toFixed(2))}%`,
+      it.breakout ? '' : `돌파까지 +${esc((-num(it.pctOver)).toFixed(2))}%`,
       it.volumeOk ? '' : `거래량 ${esc(it.needVolX)}배 이상 필요`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
-    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.at ? `마지막 확인 ${esc(kt(L.date, W.at))} (${esc(kt(L.date, W.bar) || '?')} 봉) · 한국 시각` : ''}</small></h2>${!W
-      ? '<p class="muted" style="margin:0">아직 확인 전이에요 (장중 09:50부터 5분 봉마다)</p>'
-      : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${W.items.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>종목</th><th class="num">레인지 고가 대비</th><th class="num">거래량</th><th>남은 조건</th></tr></thead><tbody>
-          ${W.items.map(it => `<tr><td>${esc(it.symbol)}</td><td class="num mono ${it.error ? '' : sign(it.pctOver)}">${it.error || it.pctOver == null ? '' : (num(it.pctOver) > 0 ? '+' : '') + esc(it.pctOver) + '%'}</td>
+    // 타점(개장 15분 고가)까지 진행 막대: 3% 아래 = 빈 막대, 타점 이상 = 가득
+    const wbar = it => { const p = num(it.pctOver); if (!Number.isFinite(p)) return '';
+      const f = Math.max(0, Math.min(1, 1 + p / 3)) * 100, hit = p > 0;
+      return `<div title="레인지 고가 대비 ${p > 0 ? '+' : ''}${p.toFixed(2)}%" style="position:relative;height:8px;min-width:90px;border-radius:4px;background:var(--soft)">
+        <div style="width:${f.toFixed(0)}%;height:100%;border-radius:4px;background:${hit ? 'var(--ok)' : 'var(--accent)'}"></div></div>
+        <div class="mono" style="font-size:0.78rem">${p > 0 ? '+' : ''}${p.toFixed(2)}%</div>`; };
+    // 최근 5분봉 종가 (레인지 고가 대비 %) 작은 그래프, 점선 = 타점
+    const wspark = it => { const b = (it.bars || []).map(num).filter(Number.isFinite); if (b.length < 2) return '';
+      const w = 120, h = 30, lo = Math.min(0, ...b), hi = Math.max(0, ...b), sx = i => i * w / (b.length - 1), sy = v => h - 2 - (v - lo) / ((hi - lo) || 1) * (h - 4);
+      return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="최근 5분봉 ${b.length}개, 마지막 ${b[b.length - 1]}%">
+        <line x1="0" x2="${w}" y1="${sy(0).toFixed(1)}" y2="${sy(0).toFixed(1)}" stroke="var(--low)" stroke-dasharray="3 3"/>
+        <polyline fill="none" stroke="var(--accent)" stroke-width="1.5" points="${b.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/>
+        <circle cx="${sx(b.length - 1).toFixed(1)}" cy="${sy(b[b.length - 1]).toFixed(1)}" r="2.5" fill="var(--accent)"/></svg>`; };
+    const wlive = ((W && W.items) || []).filter(it => !it.spent).sort((a, b) => (num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)),
+      wspent = ((W && W.items) || []).filter(it => it.spent);
+    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small></h2>
+      <div id="dt-pulse" style="margin:0 0 8px;font-size:0.85rem">${dtPulseHtml()}</div>${!W
+      ? `<p class="muted" style="margin:0">아직 확인 전이에요 (한국 ${esc(kt(L.date || new Date().toISOString().slice(0, 10), '09:50'))}부터 5분 봉마다)</p>`
+      : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${wlive.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>종목</th><th>타점까지</th><th>최근 5분봉 <small class="muted">점선 = 타점</small></th><th class="num">거래량</th><th>남은 조건</th></tr></thead><tbody>
+          ${wlive.map(it => `<tr><td>${esc(it.symbol)}</td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
             <td class="num mono">${it.volX == null ? '' : esc(it.volX) + '배'}${it.needVolX ? ` <small class="muted">/ ${esc(it.needVolX)}배</small>` : ''}</td><td style="font-size:0.85rem">${wneed(it)}</td></tr>`).join('')}
-          </tbody></table></div>
-        <p class="muted" style="margin:6px 0 0;font-size:0.78rem">토스 1분봉으로 낸 근사치예요. 진입은 5분 봉마다 스캐너·토스 재확인·위험 점검으로 정해요.</p>` : (W.note ? '' : '<p class="muted" style="margin:0">지켜볼 종목 없음</p>')}`}</section>`;
+          </tbody></table></div>` : ''}${wspent.length ? `<p class="muted" style="margin:6px 0 0;font-size:0.85rem">이미 돌파해서 오늘은 대상 아님:
+            ${wspent.map(it => `<span class="mono">${esc(it.symbol)} ${num(it.pctOver) > 0 ? '+' : ''}${esc(it.pctOver)}%</span>`).join(' · ')}</p>` : ''}${W.items.length
+          ? '<p class="muted" style="margin:6px 0 0;font-size:0.78rem">타점 = 개장 15분 고가(레인지 고가). 토스 1분봉으로 낸 근사치이고, 진입은 5분 봉마다 스캐너·토스 재확인·위험 점검으로 정해요.</p>'
+          : (W.note ? '' : '<p class="muted" style="margin:0">지켜볼 종목 없음</p>')}`}</section>`;
     // 날짜별 복기 (봇이 journal 로 규칙 기반 계산, 금액 없음)
     const rc = (L && L.recaps) || [];
     const recapCard = !L ? '' : `<section class="card"><h2>일일 복기 <small class="muted">미국 거래일 · 시각은 한국</small></h2>${rc.length ? rc.map(d => `

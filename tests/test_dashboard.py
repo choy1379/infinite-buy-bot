@@ -378,9 +378,12 @@ class DaytradePayloadTest(unittest.TestCase):
                                               "tossClose": "181.00", "tossOrHigh": "180.00", "stopRule": "or-mid",
                                               "target": "2R", "minVolX": "0", "volX": None}}])
         eng = json.loads((sd / "daytrade_engine.json").read_text(encoding="utf-8"))
-        eng["paper"]["day"]["watch"] = {"at": "2026-12-16T15:35:10+00:00", "bar": "10:30", "note": "secret note", "items": [
+        eng["paper"]["day"]["watch"] = {"at": "2026-12-16T15:35:10.123+00:00", "bar": "10:30", "note": "secret note",
+                                        "until": "2026-12-16T20:30:00+00:00", "scanSec": float("nan"), "items": [
             {"symbol": "AMD", "pctOver": "-0.42", "volX": "1.10", "needVolX": "1.5", "breakout": False, "volumeOk": False,
-             "close": "163.20"}]}
+             "close": "163.20", "spent": True, "bars": ["-1.5", "0.3", "NaN"]},
+            {"symbol": "META", "pctOver": "-1.00", "volX": None, "needVolX": None, "breakout": False, "volumeOk": True,
+             "bars": ["-9"] * 6 + ["-0.5"] * 24}]}
         eng["paper"]["day"]["skipped"] = [{"symbol": "AMD", "at": "2026-12-16T15:10:00+00:00",
                                            "reason": "risk BLOCK: loss $63.20 > max $50.00; 12 shares"}]
         (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
@@ -390,9 +393,13 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual((t["basis"]["pctOver"], t["basis"]["tossPctOver"]), ("0.51", "0.56"))
         self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK"}])
         self.assertEqual(log["recaps"], [])  # journal 이 아직 없으면 빈 복기
-        self.assertEqual(log["watch"], {"at": "10:35", "bar": "10:30", "note": None, "items": [  # 모르는 note·가격은 뺌
-            {"symbol": "AMD", "pctOver": "-0.42", "volX": "1.10", "needVolX": "1.5", "breakout": False, "volumeOk": False,
-             "error": None}]})
+        w = log["watch"]
+        self.assertEqual((w["at"], w["bar"], w["note"], w["atIso"], w["until"], w["scanSec"]),  # 모르는 note·NaN 은 뺌
+                         ("10:35", "10:30", None, "2026-12-16T15:35:10+00:00", "2026-12-16T20:30:00+00:00", None))
+        self.assertEqual(w["items"][0], {"symbol": "AMD", "pctOver": "-0.42", "volX": "1.10", "needVolX": "1.5", "breakout": False,
+                                         "volumeOk": False, "error": None, "spent": True, "bars": []})  # 가격 빼고, 숫자 아닌 % 는 통째로 버림
+        self.assertEqual(w["items"][1]["bars"], ["-0.50"] * 24)  # 최근 24개만
+        json.dumps(log, allow_nan=False)
         self.assertIsNone(log["position"])
         eng = json.loads((sd / "daytrade_engine.json").read_text(encoding="utf-8"))
         eng["paper"]["position"] = {"symbol": "TSLA", "qty": 5, "entry": "400.10", "stop": "398.00", "target": "404.30",
@@ -429,6 +436,12 @@ class DaytradePayloadTest(unittest.TestCase):
         self.at(2026, 10, 7, 10, 10)
         dash.refresh_account(bot)  # 계좌는 그대로지만 단타가 바뀜
         self.assertEqual(pub.puts, ["dashboard: start", "dashboard: account"])
+        eng = json.loads((sd / "daytrade_engine.json").read_text(encoding="utf-8"))
+        eng["paper"]["day"]["watch"] = {"at": "2026-12-16T15:40:20+00:00", "bar": "10:35", "note": None, "items": []}
+        (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
+        self.at(2026, 10, 7, 10, 15)
+        dash.refresh_account(bot)  # 장부는 그대로지만 감시 현황(공개)이 바뀜 → 비밀번호 없는 화면에도 5분 안에
+        self.assertEqual(pub.puts, ["dashboard: start", "dashboard: account", "dashboard: account"])
         self.assertIn("daytrade-journal.json", pub.extras[-1])  # 공개 journal 도 같이 올라감
         from laoer.dashboard import JOURNAL_CSV, JOURNAL_JSON, journal_files
         from laoer.daytrade import journal as J

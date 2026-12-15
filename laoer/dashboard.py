@@ -185,9 +185,32 @@ def daytrade_public(state_dir, dt) -> dict | None:
         if not isinstance(w, dict):
             return None
         keys = ("symbol", "pctOver", "volX", "needVolX", "breakout", "volumeOk", "error")
+
+        def pcts(xs):  # 5분봉 종가의 레인지 고가 대비 % 만 (숫자가 아니면 버림)
+            try:
+                ds = [Decimal(str(x)).quantize(Decimal("0.01")) for x in (xs or [])][-24:]
+                return [str(d) for d in ds] if all(d.is_finite() for d in ds) else []
+            except ArithmeticError:
+                return []
+
+        def num(x):  # NaN·inf 는 JSON 을 깨므로 버림
+            try:
+                v = float(x)
+            except (TypeError, ValueError):
+                return None
+            return v if v == v and abs(v) < 1e6 else None
+
+        def iso(x):
+            try:
+                return datetime.fromisoformat(x).isoformat(timespec="seconds")
+            except (TypeError, ValueError):
+                return None
+
         return {"at": _ny_hm(w.get("at")), "bar": w.get("bar"),
+                "atIso": iso(w.get("at")), "until": iso(w.get("until")), "scanSec": num(w.get("scanSec")),
                 "note": w.get("note") if w.get("note") in WATCH_NOTES else None,
-                "items": [{**{k: it.get(k) for k in keys}, "error": it.get("error") if it.get("error") in ("fetch", "no_data") else None}
+                "items": [{**{k: it.get(k) for k in keys}, "error": it.get("error") if it.get("error") in ("fetch", "no_data") else None,
+                           "spent": bool(it.get("spent")), "bars": pcts(it.get("bars"))}
                           for it in (w.get("items") or []) if isinstance(it, dict)]}
 
     pos = v.get("position")
@@ -553,8 +576,10 @@ class Dashboard:
         return json.dumps([account_items(account), _s(cash), tax_at, daytrade], sort_keys=True, default=str)
 
     @staticmethod
-    def _daytrade(bot) -> dict | None:
-        return daytrade_view(bot.cfg.run.state_dir, getattr(bot.cfg, "daytrade", None))
+    def _daytrade(bot) -> list:
+        # 공개 기록(감시 현황·건너뛴 후보 등)도 비교: 장부가 그대로여도 5분 봉마다 바뀌는 감시 현황이 올라가게
+        sd, dt = bot.cfg.run.state_dir, getattr(bot.cfg, "daytrade", None)
+        return [daytrade_view(sd, dt), daytrade_public(sd, dt)]
 
     def refresh_account(self, bot) -> None:
         """계좌 전체·현금만 가볍게 조회해서, 마지막으로 올린 것과 다르면 대시보드를 다시 올린다.

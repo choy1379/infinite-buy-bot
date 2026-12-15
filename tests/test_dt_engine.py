@@ -1133,7 +1133,10 @@ class FinalFixTest(unittest.TestCase):
         self.assertEqual((w["bar"], w["note"]), ("09:55", None))
         self.assertEqual([i["symbol"] for i in w["items"]], ["NVDA", "AMD"])  # TECL·보유 AAPL 은 뺌
         self.assertEqual(w["items"][0], {"symbol": "NVDA", "pctOver": "-0.50", "volX": "1.00", "needVolX": None,
-                                         "breakout": False, "volumeOk": True})
+                                         "breakout": False, "volumeOk": True, "spent": False,
+                                         "bars": ["-0.50"] * 3})  # 09:45·09:50·09:55 5분봉
+        self.assertEqual(datetime.fromisoformat(w["until"]), et(15, 30))
+        self.assertIsInstance(w["scanSec"], float)
         self.toss.candles = TossError(503, "x", "down")  # 실패해도 매매는 그대로, 종목만 오류 표시
         self.skill.hits = [hit("NVDA", et(10, 5))]
         self.at(et(10, 5, 5))
@@ -1145,6 +1148,17 @@ class FinalFixTest(unittest.TestCase):
         self.skill.hits = [hit("NVDA", et(10, 10))]
         self.at(et(10, 10, 5))
         self.assertEqual(self.eng.state["day"]["watch"]["items"], [])
+
+    def test_watch_item_spent_after_earlier_breakout(self):
+        from laoer.daytrade.engine import watch_item
+        from laoer.daytrade.schedule import Window
+        w = Window("2026-12-16", et(9, 30), et(16, 0), et(9, 50), et(15, 30), et(15, 55))
+        rows = [candle(et(9, 30) + timedelta(minutes=i), "100", "99") for i in range(15)]
+        rows += [candle(et(9, 45) + timedelta(minutes=i), "101", "101" if i < 5 else "99.5") for i in range(10)]
+        it = watch_item("NVDA", rows[::-1], w, et(9, 55), 0)
+        self.assertEqual((it["bars"], it["spent"], it["breakout"]), (["1.00", "-0.50"], True, False))  # 09:45 봉에서 이미 돌파
+        it = watch_item("NVDA", rows[::-1], w, et(9, 50), 0)
+        self.assertEqual((it["bars"], it["spent"], it["breakout"]), (["1.00"], False, True))  # 지금 봉이 첫 돌파 = 대상
 
     def test_watchlist_capped_and_late_bar_noted(self):
         self.make()

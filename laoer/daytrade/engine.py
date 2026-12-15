@@ -58,6 +58,7 @@ WATCHLIST_RETRY = 300.0                # 장 전 감시 목록 만들기가 실�
 MAX_WAIT = 1800.0
 WATCHLIST_MAX = 60                     # 봉마다 스캔할 감시 목록 (거래대금 상위). 364종목은 스캔이 60초를 넘겨 매 봉을 버렸다
 WATCH_MAX = 8                          # 감시 현황 카드 종목 수 (종목마다 토스 1분봉 1회, 진입 판단 뒤에만)
+WATCH_BARS = 24                        # 감시 현황 작은 그래프: 최근 5분봉 2시간치 (레인지 고가 대비 %)
 WATCH_BUDGET = timedelta(seconds=60)   # 봉 종료 뒤 이 시간이 지나면 감시 현황 계산을 멈춘다 (다음 봉 스캔 보호)
 TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
@@ -101,7 +102,7 @@ def watch_item(symbol: str, candles: list[dict], w, bar_end: datetime, min_volum
     그 5분봉 거래량이 개장 15분의 5분봉 평균의 몇 배인지. 가격·수량은 넣지 않는다 (% 와 배수만).
     매매 판단은 그대로 스킬(야후)·토스 재확인이 한다."""
     or_end = w.open + timedelta(minutes=15)
-    hi, or_vol, five, vol = [], Decimal(0), [], Decimal(0)
+    hi, or_vol, five, vol, bars = [], Decimal(0), [], Decimal(0), {}
     for c in candles:
         t = _t(c["timestamp"])
         if not (w.open <= t < bar_end):
@@ -109,17 +110,25 @@ def watch_item(symbol: str, candles: list[dict], w, bar_end: datetime, min_volum
         if t < or_end:
             hi.append(Decimal(c["highPrice"]))
             or_vol += Decimal(c.get("volume") or 0)
+        else:  # 5분봉 종가 = 그 5분의 마지막 1분봉 종가
+            k = int((t - or_end) // BAR)
+            if k not in bars or bars[k][0] < t:
+                bars[k] = (t, Decimal(c["closePrice"]))
         if bar_end - BAR <= t:
             five.append((t, Decimal(c["closePrice"])))
             vol += Decimal(c.get("volume") or 0)
     if not hi or not five:
         return {"symbol": symbol, "error": "no_data"}
-    close = max(five)[1]
+    close, top = max(five)[1], max(hi)
     vx = (vol / (or_vol / 3)).quantize(CENT) if or_vol > 0 else None  # 15분 = 5분봉 3개
     need = Decimal(str(min_volume_x or 0))
-    return {"symbol": symbol, "pctOver": str(((close / max(hi) - 1) * 100).quantize(CENT)),
+    closes = [bars[k][1] for k in sorted(bars)]
+    pcts = [((c / top - 1) * 100).quantize(CENT) for c in closes]
+    return {"symbol": symbol, "pctOver": str(((close / top - 1) * 100).quantize(CENT)),
             "volX": None if vx is None else str(vx), "needVolX": str(need) if need else None,
-            "breakout": close > max(hi), "volumeOk": not need or (vx is not None and vx >= need)}
+            "breakout": close > top, "volumeOk": not need or (vx is not None and vx >= need),
+            # 스캐너 hit 은 레인지 고가 위로 처음 마감한 봉뿐: 앞 봉에서 이미 넘었으면 오늘은 대상 아님
+            "spent": any(c > top for c in closes[:-1]), "bars": [str(p) for p in pcts[-WATCH_BARS:]]}
 
 
 def _definite_reject(e: TossError) -> bool:
@@ -520,6 +529,7 @@ class DayTrader:
 
     def _scan_bar(self, w: Window, bar_end: datetime) -> None:
         day = self.state["day"]
+        self._scan = {"until": _iso(w.entry_end)}  # 감시 현황에 같이 남김: 스캔이 언제까지 도는지·이번 스캔 걸린 초
         if self.busy() or not self.ledger.can_enter() or day.get("entry_blocked"):
             return self._set_watch(bar_end, "holding" if self.busy() else "paused")
         if len(day["entries"]) >= self.dt.max_trades_per_day:  # 스킬 risk 전에 엔진에서도 막는다
@@ -531,7 +541,9 @@ class DayTrader:
         blocked = self.blocked()
         t0 = time.monotonic()
         hits = self.skill.orb_hits(wl)
-        log.info("orb 스캔 %d종목 %.1f초", len(wl), time.monotonic() - t0)
+        scan_sec = round(time.monotonic() - t0, 1)
+        log.info("orb 스캔 %d종목 %.1f초", len(wl), scan_sec)
+        self._scan["scanSec"] = scan_sec
         if self.clock() - bar_end > SCAN_LATE:  # 스캔이 늦게 끝났다: 그 봉의 진입은 이미 다른 거래
             log.info("%s 봉 스캔이 늦게 끝나(%d초) 후보 건너뜀", bar_end.strftime("%H:%M"),
                      (self.clock() - bar_end).total_seconds())
@@ -553,7 +565,7 @@ class DayTrader:
         """단타 탭 '감시 현황' (공개, 금액 없음): 마지막 확인 시각·봉, 못 본 이유(note), 종목별 남은 조건."""
         try:
             self.state["day"]["watch"] = {"at": _iso(self.clock()), "bar": to_ny(bar_end - BAR).strftime("%H:%M"),
-                                          "note": note, "items": items or []}
+                                          "note": note, "items": items or [], **self._scan}
             self.save()
         except Exception:  # noqa: BLE001 — 표시용이라 매매 루프로 나가지 않게
             log.exception("감시 현황 저장 실패")
