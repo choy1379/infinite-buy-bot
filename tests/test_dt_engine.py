@@ -64,6 +64,8 @@ class FakeToss:
         self.calendar = CALENDAR
         self.fill_buys = True
         self.fail_next_sell = False  # 지정가 매도를 접수해 놓고 응답 없이 실패 (네트워크)
+        self.rows_have_cid = True    # 미체결 목록 행에 clientOrderId 가 있는지 (토스 문서 미확인)
+        self.open_orders_fail = False
 
     def market_calendar_us(self):
         return self.calendar
@@ -88,10 +90,16 @@ class FakeToss:
         return h.qty if h else D(0)
 
     def open_orders(self, symbol=None):
-        return [{"orderId": oid, "symbol": o["symbol"], "side": o["side"], "price": str(o["price"]),
+        if self.open_orders_fail:
+            raise TossError(503, "x", "orders down")
+        rows = [{"orderId": oid, "symbol": o["symbol"], "side": o["side"], "price": str(o["price"]),
                  "quantity": str(o["qty"]), "clientOrderId": o["cid"]}
                 for oid, o in self.orders.items()
                 if o["status"] in ("PENDING", "PARTIAL_FILLED") and (symbol is None or o["symbol"] == symbol)]
+        if not self.rows_have_cid:
+            for r in rows:
+                del r["clientOrderId"]
+        return rows
 
     def place_order(self, *, symbol, side, tif, qty, price, client_order_id, order_type="LIMIT"):
         self.calls.append(("place", symbol, side, order_type, qty, price, client_order_id))
@@ -487,6 +495,54 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.eng.position.qty, 3)
         self.assertEqual(self.eng.position.entry_order_id, "pending")
         self.assertIn(("cancel", "pending"), self.toss.calls)
+
+    def test_slow_scan_does_not_skip_next_bar(self):
+        self.make()
+        self.ai.go["NVDA"] = Decision(False, "아님")
+        self.ai.on_decide = lambda: self.clock.sleep(150)
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        wait = self.at(et(10, 0, 5))
+        self.assertAlmostEqual(wait, 150.0)  # 시계를 다시 읽음: 10:02:35 → 10:05:05
+        self.ai.on_decide = None
+        self.skill.hits = [hit("AMD", et(10, 5))]
+        self.at(self.clock.t + timedelta(seconds=wait))  # 루프가 자고 깬 시각
+        self.assertEqual(self.skill.orb_calls, 2)
+        self.assertEqual([e[0] for e in self.broker.entered], ["AMD"])
+
+    def _accept_partial(self, symbol, qty, limit, date, n):
+        if "pending" not in self.toss.orders:
+            self.toss.orders["pending"] = {"symbol": symbol, "side": "BUY", "qty": qty, "price": limit,
+                                           "status": "PARTIAL_FILLED", "filled": 4, "avg": limit, "cid": "dt-hidden"}
+            self.toss.holdings[symbol] = Holding(4, limit)
+
+    def test_ambiguous_entry_no_cid_matches_open_buy(self):
+        self.make()
+        self.toss.prices["NVDA"] = D("100.5")
+        self.toss.rows_have_cid = False
+        self.broker.enter_err["NVDA"] = [TossError(503, "x", "down")] * 3
+        self.broker.on_error = self._accept_partial
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.eng.position.entry_order_id, "pending")  # 보유 증가분이 아니라 주문으로 따라감
+        self.assertEqual(self.eng.position.qty, 4)
+        self.assertIn(("cancel", "pending"), self.toss.calls)  # 남은 매수는 취소
+        self.assertFalse(self.eng.state["day"].get("entry_blocked"))
+
+    def test_ambiguous_entry_open_orders_down_adopts_and_blocks(self):
+        self.make()
+        self.toss.prices["NVDA"] = D("100.5")
+        self.toss.open_orders_fail = True
+        self.broker.enter_err["NVDA"] = [TossError(503, "x", "down")] * 3
+        self.broker.on_error = self._accept_partial
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.eng.position.qty, 4)
+        self.assertTrue(self.eng.state["day"]["entry_blocked"])
+        self.assertIn("매수 주문이 아직 남아 있을 수 있음, 토스 앱 확인", self.cap.text())
+        self.assertIn("진입 중단", self.eng.status().text())
 
     def test_4xx_on_retry_is_ambiguous_no_next_candidate(self):
         self.make()

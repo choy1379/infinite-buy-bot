@@ -188,7 +188,7 @@ class DayTrader:
         return M.state_msg(paper=self.paper, equity=self.ledger.equity(), mode=self.ledger.mode, params=self.params(),
                            position=pos_to_json(p) if p else None, ai_on=self.ai.available,
                            ai_reason=self.ai.unavailable_reason, entries_today=len(day.get("entries") or []),
-                           max_trades=self.dt.max_trades_per_day)
+                           max_trades=self.dt.max_trades_per_day, entry_blocked=bool(day.get("entry_blocked")))
 
     # ------------------------------------------------------------------ 설정·현금
 
@@ -319,7 +319,8 @@ class DayTrader:
                 self._scan_bar(w, bar_end)
             else:
                 log.info("%s 봉은 %d초 늦어 건너뜀", bar_end.strftime("%H:%M"), (now - bar_end).total_seconds())
-        return _secs(min(bar_end + BAR + BAR_GRACE, w.entry_end), now)
+        # 스캔(AI 판단 포함)이 오래 걸렸을 수 있으니 시계를 다시 읽는다 — 다음 봉을 늦게 깨 건너뛰지 않게
+        return _secs(min(bar_end + BAR + BAR_GRACE, w.entry_end), self.clock())
 
     # ------------------------------------------------------------------ 하루 시작·끝
 
@@ -542,7 +543,7 @@ class DayTrader:
         if pos is None and ambiguous is not None:
             self._record_entry(sym, qty, plan, "unknown")  # 접수됐을 수도 있으니 거래 수에 넣는다
             self._skip(sym, f"주문 상태 모름: {ambiguous}")
-            self._resolve_ambiguous(sym, plan, w, n, date, before, ambiguous)
+            self._resolve_ambiguous(sym, plan, w, n, date, before, ambiguous, qty)
             return "stop"
         self._record_entry(sym, qty, plan, "filled" if pos else "unfilled")
         if pos is None:
@@ -562,16 +563,29 @@ class DayTrader:
             return None
         return int(h.qty) if h else 0
 
+    @staticmethod
+    def _same_order(r: dict, side: str, qty, price) -> bool:
+        if str(r.get("side") or "").upper() != side or str(r.get("orderType") or "LIMIT").upper() != "LIMIT":
+            return False
+        try:
+            return Decimal(str(r.get("quantity"))) == Decimal(qty) and Decimal(str(r.get("price"))) == Decimal(price)
+        except ArithmeticError:
+            return False
+
     def _resolve_ambiguous(self, sym: str, plan, w: Window, n: int, date: str, before: int | None,
-                           err: Exception) -> None:
+                           err: Exception, qty: int) -> None:
         """접수 여부를 모르는 매수: 미체결 목록(clientOrderId) → 보유 증가분 순으로 찾는다. 못 찾으면 알림 + 오늘 진입 중단."""
         cid = client_id(date, sym, n, "buy")
+        lookup_failed = False
         try:
             rows = self.toss.open_orders(sym)
         except Exception as e:  # noqa: BLE001
             log.warning("%s 미체결 조회 실패: %s", sym, e)
-            rows = []
+            rows, lookup_failed = [], True
         oid = next((str(r.get("orderId")) for r in rows if r.get("clientOrderId") == cid and r.get("orderId")), None)
+        if oid is None:  # 목록에 clientOrderId 가 없으면: 같은 종목·수량·지정가의 열린 매수
+            oid = next((str(r["orderId"]) for r in rows if r.get("orderId") and self._same_order(r, "BUY", qty, plan.entry)),
+                       None)
         if oid:
             self.state["entry_watch"] = {"order_id": oid, "symbol": sym, "n": n, "date": date,
                                          "stop": str(plan.stop), "target": str(plan.target),
@@ -587,9 +601,13 @@ class DayTrader:
             self._open(Position(sym, new, plan.entry, plan.stop, plan.target, None, _iso(self.clock()), None, n,
                                 date=date), w.flat_by)
             self._arm()
-            self._send(Message(f"[단타] {sym} 보유 {new}주 확인 — 단타 포지션으로 감시합니다",
-                               [f"주문 응답은 못 받음 ({str(err)[:150]})", f"진입가는 지정가 {M.usd(plan.entry)} 로 가정",
-                                f"손절 {M.usd(plan.stop)} · 목표 {M.usd(plan.target)}"], "warn"))
+            lines = [f"주문 응답은 못 받음 ({str(err)[:150]})", f"진입가는 지정가 {M.usd(plan.entry)} 로 가정",
+                     f"손절 {M.usd(plan.stop)} · 목표 {M.usd(plan.target)}"]
+            if lookup_failed:  # 남은 매수 주문을 못 봤다: 더 체결될 수 있으니 오늘은 더 안 들어간다
+                self.state["day"]["entry_blocked"] = True
+                self.save()
+                lines += ["매수 주문이 아직 남아 있을 수 있음, 토스 앱 확인", "오늘은 더 진입하지 않습니다."]
+            self._send(Message(f"[단타] {sym} 보유 {new}주 확인 — 단타 포지션으로 감시합니다", lines, "warn"))
             return
         self.state["day"]["entry_blocked"] = True
         self.save()
@@ -642,13 +660,7 @@ class DayTrader:
                 continue
             if r.get("clientOrderId") == cid:
                 return str(r["orderId"])
-            try:
-                same = (Decimal(str(r.get("quantity"))) == want_qty
-                        and Decimal(str(r.get("price"))) == pos.target
-                        and str(r.get("orderType") or "LIMIT").upper() == "LIMIT")
-            except ArithmeticError:
-                same = False
-            if same:
+            if self._same_order(r, "SELL", want_qty, pos.target):
                 return str(r["orderId"])
         return None
 
