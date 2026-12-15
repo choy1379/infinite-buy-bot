@@ -120,6 +120,8 @@ class _Base:
         self._fail_since: datetime | None = None
         self.last_price: Decimal | None = None  # 마지막으로 받은 가격 (엔진이 MAE·MFE 에 씀)
 
+    last_price: Decimal | None = None
+
     def _read_price(self, symbol: str) -> Decimal | None:
         try:
             p = self.toss.price(symbol)

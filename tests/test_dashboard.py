@@ -411,4 +411,4 @@ class DaytradePayloadTest(unittest.TestCase):
         doc = json.loads(files[JOURNAL_JSON])
         self.assertEqual(doc["rows"][0]["reject_reason"], "AI")
         self.assertNotIn("fill_price", doc["fields"])
-        self.assertTrue(files[JOURNAL_CSV].decode("utf-8-sig").startswith("kind,date,symbol"))
+        self.assertTrue(files[JOURNAL_CSV].decode("utf-8-sig").startswith("kind,paper,date,symbol"))

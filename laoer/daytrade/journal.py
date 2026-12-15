@@ -13,7 +13,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-FIELDS = ("kind", "date", "symbol", "setup", "entry_time", "entry_evidence", "timemachine_odds", "stop_rule",
+FIELDS = ("kind", "paper", "date", "symbol", "setup", "entry_time", "entry_evidence", "timemachine_odds", "stop_rule",
           "target_r", "approved", "fill_price", "slippage", "exit_time", "exit_reason", "pnl_r", "mae_r", "mfe_r",
           "rule_violation", "reject_reason")
 PRIVATE = ("fill_price",)
@@ -22,18 +22,14 @@ STOP_SLIP_R = Decimal("-1.25")   # 손절인데 이보다 나쁘면 미끄러짐
 FLAT_GRACE_SEC = 120
 
 Q = Decimal("0.01")
-# 시세(종목 가격)만 담는 탈락 사유: 글 그대로 공개. 나머지(risk·AI·토스 오류 등)는 수량·금액이 섞일 수 있어 ':' 앞 분류만
-MARKET_ONLY = ("토스 돌파 아님", "토스·야후 가격 차이", "토스 1분봉 빠짐", "수량 0", "후보 처리 시간 초과", "미체결 취소",
-               "스킬 진입 조건 미달")
+# 탈락 사유는 ':' 앞 분류만 공개 (뒤에는 가격·수량·금액이 섞일 수 있음)
 
 
 def public_text(text) -> str | None:
-    """공개해도 되는 글만 (허용 목록). 탈락 사유와 timemachine 판정(영문, % 만)."""
+    """공개해도 되는 글만. 탈락 사유는 분류만, timemachine 판정 첫 줄(영문, % 와 R 만)은 그대로."""
     t = str(text or "").strip()
     if not t:
         return None
-    if t.startswith(MARKET_ONLY):
-        return t[:200]
     if t.startswith(("Close to", "Leans toward", "Strongly toward", "No replay")):  # timemachine 판정 첫 줄: % 와 R 만
         return t.splitlines()[0][:200]
     return re.split(r"[:(]", t, maxsplit=1)[0].strip()[:60]
@@ -91,7 +87,7 @@ def trade_row(trade: dict, *, ny_time, setup: str = "orb", flat_by: datetime | N
         pass
     if max_loss is not None and pnl is not None and pnl < -max_loss:
         bad.append("1회 손실 한도 초과")
-    return {"kind": "trade", "date": trade.get("date"), "symbol": trade.get("symbol"), "setup": setup,
+    return {"kind": "trade", "paper": trade.get("paper"), "date": trade.get("date"), "symbol": trade.get("symbol"), "setup": setup,
             "entry_time": ny_time(trade.get("opened")), "entry_evidence": evidence(trade.get("basis")),
             "timemachine_odds": (str(b.get("odds") or "").splitlines() or [None])[0], "stop_rule": b.get("stopRule"),
             "target_r": target_r(b.get("target")), "approved": True, "fill_price": _q(entry),
@@ -100,9 +96,10 @@ def trade_row(trade: dict, *, ny_time, setup: str = "orb", flat_by: datetime | N
             "mae_r": r(lo), "mfe_r": r(hi), "rule_violation": "; ".join(bad), "reject_reason": None}
 
 
-def candidate_row(*, date, symbol, entry_time, basis: dict | None, reason, params: dict, setup: str = "orb") -> dict:
+def candidate_row(*, date, symbol, entry_time, basis: dict | None, reason, params: dict, setup: str = "orb",
+                  paper: bool | None = None) -> dict:
     """진입하지 않은 후보 한 줄 (탈락 사유와 함께)."""
-    return {"kind": "candidate", "date": date, "symbol": symbol, "setup": setup, "entry_time": entry_time,
+    return {"kind": "candidate", "paper": paper, "date": date, "symbol": symbol, "setup": setup, "entry_time": entry_time,
             "entry_evidence": evidence(basis), "timemachine_odds": None, "stop_rule": params.get("stop"),
             "target_r": target_r(params.get("target")), "approved": False, "fill_price": None, "slippage": None,
             "exit_time": None, "exit_reason": None, "pnl_r": None, "mae_r": None, "mfe_r": None,

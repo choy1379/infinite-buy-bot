@@ -1716,7 +1716,8 @@
   function journalCard() {
     const J = dtJournal;
     if (!J || !Array.isArray(J.rows)) return '';
-    const T = J.rows.filter(r => r.kind === 'trade' && r.pnl_r !== null && r.pnl_r !== undefined);
+    const rows = J.rows.filter(r => r.paper === undefined || r.paper === null || r.paper === J.paper);   // 지금 모드(모의/실거래)만
+    const T = rows.filter(r => r.kind === 'trade' && r.pnl_r !== null && r.pnl_r !== undefined);
     const ev = r => r.entry_evidence || {};
     const hm = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
     const buckets = {
@@ -1742,13 +1743,13 @@
       <line x1="0" x2="${W}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${pts.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/></svg>` : '';
     const list = T.slice().reverse().filter(r => !dtOnlyBad || r.rule_violation).slice(0, 60);
     const url = f => esc(source(BRANCH, f));
-    return `<section class="card"><h2>journal 분석 <small class="muted">거래 ${T.length} · 탈락 후보 ${J.rows.length - T.length}</small></h2>
+    return `<section class="card"><h2>journal 분석 <small class="muted">거래 ${T.length} · 탈락 후보 ${rows.length - T.length}</small></h2>
       <p class="muted" style="margin:0 0 6px">R 은 수수료 전, 진입가−손절가 = 1R · 시각은 뉴욕 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a></p>
       ${T.length ? `<dl class="kv"><div><dt>누적</dt><dd class="mono ${sign(cum)}">${cum >= 0 ? '+' : ''}${cum.toFixed(2)}R</dd></div><div><dt>최대 낙폭</dt><dd class="mono down">${mdd.toFixed(2)}R</dd></div></dl>${curve}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px">${tables}</div>
       <h3 style="margin:12px 0 4px;font-size:0.9rem">거래 <label style="font-weight:normal;margin-left:8px"><input type="checkbox" id="dtBad" ${dtOnlyBad ? 'checked' : ''}> 규칙 위반만</label></h3>
       <div class="table-wrap"><table><thead><tr><th>날짜</th><th>종목</th><th>진입 → 청산</th><th class="num">R</th><th class="num">MAE / MFE</th><th>위반</th></tr></thead><tbody>
-      ${list.map(r => `<tr><td class="mono">${md(r.date)}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(r.entry_time || '?')} → ${esc(r.exit_time || '?')}</td>
+      ${list.map(r => `<tr><td class="mono">${esc(md(r.date))}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(r.entry_time || '?')} → ${esc(r.exit_time || '?')}</td>
         <td class="num mono ${sign(r.pnl_r)}">${esc(r.pnl_r)}R</td><td class="num mono">${esc(r.mae_r ?? '–')} / ${esc(r.mfe_r ?? '–')}</td><td class="muted" style="font-size:0.85rem">${esc(r.rule_violation || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">없음</td></tr>'}
       </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}</section>`;
   }

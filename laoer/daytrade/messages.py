@@ -55,7 +55,10 @@ def entry_msg(symbol: str, qty: int, price, stop, target, risk, ai_reason: str |
               basis: dict | None = None) -> Message:
     title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} · 목표 {usd(target)} "
              f"(위험 {usd(risk)})")
-    lines = [basis_line(basis)] if basis else []
+    try:
+        lines = [basis_line(basis)] if basis else []
+    except Exception:  # noqa: BLE001 — 알림 한 줄 때문에 진입 처리가 멈추지 않게
+        lines = []
     lines.append(f"AI: {clean(ai_reason, REASON_MAX)}" if ai_reason is not None else "AI 꺼짐 — 스킬 규칙만으로 진입")
     if paper:
         lines.append("모의 실행 (주문 없음)")

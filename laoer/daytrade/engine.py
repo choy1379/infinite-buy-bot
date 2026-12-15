@@ -254,8 +254,8 @@ class DayTrader:
     # ------------------------------------------------------------------ 설정·현금
 
     def params(self) -> dict:
-        return {"stop": self.dt.stop, "target": self.dt.target, "min_volume_x": self.dt.min_volume_x,
-                **self.ledger.params}
+        # 매매 규칙은 config.toml 만 따른다 (주간 단계는 제안만 하고 ledger.params 에 적용하지 않음)
+        return {"stop": self.dt.stop, "target": self.dt.target, "min_volume_x": self.dt.min_volume_x}
 
     def _limits(self):
         return replace(self.dt.limits(), max_loss_per_trade=self.ledger.loss_limit(self.dt.max_loss_per_trade))
@@ -463,7 +463,8 @@ class DayTrader:
         trades = self.ledger.trades[-40:]
         day = self.state.get("day") or {}
         symbols = sorted({str(t.get("symbol")) for t in trades if t.get("symbol")} | set(day.get("watchlist") or []))[:10]
-        notes = propose_week(self.params(), lambda p: self.skill.replay_rule(p, symbols), J.read(self.journal_path))
+        rows = [r for r in J.read(self.journal_path) if r.get("paper", self.paper) == self.paper]  # 모의·실거래 섞지 않게
+        notes = propose_week(self.params(), lambda p: self.skill.replay_rule(p, symbols), rows)
         self._send(M.week_msg(notes))
 
     # ------------------------------------------------------------------ 스캔·진입
@@ -526,7 +527,7 @@ class DayTrader:
             J.append(self.journal_path, J.candidate_row(
                 date=self.state["day"]["date"], symbol=symbol,
                 entry_time=to_ny(h.bar_end - BAR).strftime("%H:%M") if h else None,
-                basis=entry_basis(h, None, None, p) if h else None, reason=reason, params=p))
+                basis=entry_basis(h, None, None, p) if h else None, reason=reason, params=p, paper=self.paper))
         except Exception:  # noqa: BLE001 — 기록 실패가 매매를 막지 않게
             log.exception("journal 기록 실패")
 
@@ -610,8 +611,12 @@ class DayTrader:
                     self._send(M.skip_msg(sym, d.reason))
                 return "next"
             reason = d.reason
-        basis = entry_basis(h, plan, toss, p)
-        basis["odds"] = str(verdict).splitlines()[0][:200] if verdict else None
+        try:  # 기록용: 실패해도 진입은 그대로
+            basis = entry_basis(h, plan, toss, p)
+            basis["odds"] = str(verdict).splitlines()[0][:200] if verdict else None
+        except Exception:  # noqa: BLE001
+            log.exception("진입 근거 계산 실패")
+            basis = None
         now = self.clock()  # 토스 재확인·AI 가 오래 걸렸으면 늦은 진입이 되지 않게 다시 본다
         if now >= w.entry_end or now - h.bar_end > CANDIDATE_LATE:
             self._skip(sym, "후보 처리 시간 초과")
@@ -777,6 +782,7 @@ class DayTrader:
 
     def _open(self, pos: Position, flat_by: datetime) -> None:
         self.position = pos
+        self.broker.last_price = None  # 앞 포지션 가격이 MAE·MFE 에 섞이지 않게
         self.state["pos_flat_by"] = _iso(flat_by)
         self.save()
         self.awake(True)

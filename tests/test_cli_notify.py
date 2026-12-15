@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import logging
 import tempfile
 import unittest
 from pathlib import Path
@@ -29,6 +30,15 @@ class Channel:
         self.sent.append(msg)
 
 
+def close_file_logs():
+    """cli.main 이 붙인 로그 파일 핸들러를 닫는다 (Windows 는 열린 파일이 있으면 임시 폴더를 못 지움)."""
+    root = logging.getLogger()
+    for h in root.handlers[:]:
+        if getattr(h, "baseFilename", None):
+            h.close()
+            root.removeHandler(h)
+
+
 class NotifyCommandTest(unittest.TestCase):
     def test_discord_sender_name_is_claude_for_notify_only(self):
         seen = []
@@ -38,7 +48,10 @@ class NotifyCommandTest(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()):
                 for argv in (["notify", "hi"],):
                     with mock.patch.object(cli, "DiscordNotifier", side_effect=lambda url, username, avatar_url=None, **kw: seen.append((username, avatar_url)) or Channel()):
-                        cli.main(["--config", str(cfg), *argv])
+                        try:
+                            cli.main(["--config", str(cfg), *argv])
+                        finally:
+                            close_file_logs()
         self.assertEqual(seen, [("Claude", cli.CLAUDE_AVATAR)])
         from laoer.config import load_config
 
@@ -56,7 +69,10 @@ class NotifyCommandTest(unittest.TestCase):
             cfg.write_text(CONFIG, encoding="utf-8")
             out, err = io.StringIO(), io.StringIO()
             with mock.patch.object(cli, "build_notifier", return_value=Notifier(channels)), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                code = cli.main(["--config", str(cfg), *argv])
+                try:
+                    code = cli.main(["--config", str(cfg), *argv])
+                finally:
+                    close_file_logs()
         return code, out.getvalue() + err.getvalue()
 
     def test_sends_text_as_title_and_lines(self):

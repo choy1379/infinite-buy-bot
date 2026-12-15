@@ -62,13 +62,13 @@ class JournalTest(unittest.TestCase):
         pub = J.public(rows)
         self.assertNotIn("fill_price", pub[0])
         self.assertEqual([r["reject_reason"] for r in pub[1:]],
-                         ["risk BLOCK", "AI", "토스 돌파 아님: 5분 종가 600.1 ≤ 레인지 고가 600.5"])
+                         ["risk BLOCK", "AI", "토스 돌파 아님"])
         self.assertTrue(pub[0]["timemachine_odds"].startswith("Leans toward the target"))
         blob = json.dumps(pub, ensure_ascii=False)
         for leak in ("100.2", "12-share", "12주", "4,440"):
             self.assertNotIn(leak, blob)
         csv = J.to_csv(pub)
-        self.assertTrue(csv.startswith("kind,date,symbol,setup,entry_time,entry_evidence"))
+        self.assertTrue(csv.startswith("kind,paper,date,symbol,setup,entry_time,entry_evidence"))
         self.assertEqual(len(csv.strip().splitlines()), 5)
 
     def test_stats(self):

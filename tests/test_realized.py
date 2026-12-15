@@ -2,7 +2,7 @@
 
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
 from types import SimpleNamespace
@@ -144,7 +144,10 @@ class SyncTest(unittest.TestCase):
         self.assertFalse([c for c in toss.calls if c.get("symbol")])  # 두 번째부터는 과거 조회 안 함
 
     def test_sync_view_survives_api_failure_and_keeps_old_records(self):
-        bot = SimpleNamespace(cfg=SimpleNamespace(run=SimpleNamespace(state_dir=Path(self.tmp.name))), toss=FakeToss([SELL_KO]), symbol="TECL")
+        today = datetime.now(KST).replace(microsecond=0)  # sync_view 는 최근 14일만 보니 날짜를 오늘로
+        recent = {**SELL_KO, "orderedAt": (today - timedelta(hours=1)).isoformat(),
+                  "execution": {**SELL_KO["execution"], "filledAt": today.isoformat()}}
+        bot = SimpleNamespace(cfg=SimpleNamespace(run=SimpleNamespace(state_dir=Path(self.tmp.name))), toss=FakeToss([recent]), symbol="TECL")
         v = sync_view(bot)
         self.assertEqual(len(v["items"]), 1)
         bot.toss.fail_orders = True

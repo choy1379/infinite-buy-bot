@@ -59,6 +59,7 @@ RUN_TIMEOUT = 180          # 스크립트 한 번 (초). 넘으면 SkillError
 WATCHLIST_TIMEOUT = 900    # scan daily (실측 364종목 228초) — 장 전 준비 때라 넉넉히
 UNIVERSE_TIMEOUT = 600
 REPLAY_TIMEOUT = 1800      # 주간 재현 (장 밖)
+VOLX_TIMEOUT = 8           # journal 용 거래량 배수 (판단에는 안 씀)
 
 
 class SkillError(Exception):
@@ -291,7 +292,8 @@ class Skill:
             if "entry" in self.offline or not self.offline:
                 try:
                     doc = self._answer("entry", ["check", hit.symbol, "--min-volume-x", "0.01", "--json",
-                                                 *self._now_args(), *self._offline_args("entry")])
+                                                 *self._now_args(), *self._offline_args("entry")],
+                                       timeout=VOLX_TIMEOUT)  # 후보 처리 시간(2분)을 잡아먹지 않게 짧게
                     trig = doc.get("trigger") or {}
                     if trig.get("bar_index") == bar:
                         volume_x = trig.get("volume_x")
