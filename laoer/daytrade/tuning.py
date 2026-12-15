@@ -50,33 +50,45 @@ def evaluate(current: dict, candidate: dict,
     return True, f"재현 {n}세션 기대값 {cur_r:+.2f}R → {cand_r:+.2f}R, 표본 {n}"
 
 
-def apply_week(ledger, ai, replay, week: dict, defaults: dict) -> list[str]:
+def apply_week(ledger, ai, replay, week: dict, defaults: dict, week_key: str = "") -> list[str]:
     if not ai.available:
         return ["[단타] 주간 조정 건너뜀: AI 꺼짐"]
+    week_key = week_key or str(week.get("week", ""))
+    try:
+        changes = ai.propose(week)
+    except Exception as e:
+        return [f"[단타] 주간 조정 건너뜀: AI 제안 실패 ({type(e).__name__})"]
     notes: list[str] = []
     running = {**defaults, **ledger.params}
-    prev_saved = False
-    for ch in ai.propose(week):
-        val = _norm(ch.key, ch.value)
-        if val is None:
-            notes.append(f"[단타] 주간 조정 미적용: 메뉴 밖 제안 {ch.key}={ch.value}")
-            continue
-        old = running.get(ch.key)
-        if old == val:
-            continue
-        ok, why = evaluate(running, {**running, ch.key: val}, replay)
-        head = f"[단타] 주간 조정: {ch.key} {_fmt(old)} → {_fmt(val)}"
-        if not ok:
-            notes.append(f"{head} 미적용: {why}")
-            continue
-        if not prev_saved:
-            ledger.params_prev = dict(ledger.params)
-            prev_saved = True
-        running[ch.key] = val
-        ledger.params = {**ledger.params, ch.key: val}
-        notes.append(f"{head} ({why})")
-    if prev_saved:
-        ledger.save()
+    dirty = False
+    try:
+        for ch in changes:
+            val = _norm(ch.key, ch.value)
+            if val is None:
+                notes.append(f"[단타] 주간 조정 미적용: 메뉴 밖 제안 {ch.key}={ch.value}")
+                continue
+            old = running.get(ch.key)
+            if old == val:
+                continue
+            head = f"[단타] 주간 조정: {ch.key} {_fmt(old)} → {_fmt(val)}"
+            try:
+                ok, why = evaluate(running, {**running, ch.key: val}, replay)
+            except Exception as e:
+                notes.append(f"[단타] 주간 조정 {ch.key}={ch.value} 미적용: 재현 실패 ({type(e).__name__})")
+                continue
+            if not ok:
+                notes.append(f"{head} 미적용: {why}")
+                continue
+            if ledger.params_prev_week != week_key or ledger.params_prev is None:
+                ledger.params_prev = dict(ledger.params)
+                ledger.params_prev_week = week_key
+            running[ch.key] = val
+            ledger.params = {**ledger.params, ch.key: val}
+            dirty = True
+            notes.append(f"{head} ({why})")
+    finally:
+        if dirty:
+            ledger.save()
     return notes
 
 
@@ -85,5 +97,6 @@ def revert(ledger) -> str:
         return "[단타] 되돌릴 주간 조정이 없습니다"
     ledger.params = dict(ledger.params_prev)
     ledger.params_prev = None
+    ledger.params_prev_week = None
     ledger.save()
     return "[단타] 주간 조정을 직전 설정으로 되돌렸습니다"

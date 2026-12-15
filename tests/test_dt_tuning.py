@@ -15,6 +15,8 @@ class FakeAI:
         self.changes, self.available = changes, available
 
     def propose(self, week):
+        if isinstance(self.changes, Exception):
+            raise self.changes
         return self.changes
 
 
@@ -86,3 +88,36 @@ class TuningTest(unittest.TestCase):
         tuning.revert(self.lg)
         self.assertEqual(self.lg.params, {"stop": "or-low"})
         self.assertIsNone(self.lg.params_prev)
+
+    def test_replay_exception_continues_and_saves(self):
+        def replay(p):
+            if p["target"] == "3R":
+                raise ValueError("x")
+            return (0.1 + (0.05 if p["min_volume_x"] == 1.5 else 0), 40)
+        ai = FakeAI([Change("target", "3R", "x"), Change("min_volume_x", "1.5", "x")])
+        notes = tuning.apply_week(self.lg, ai, replay, {}, DEFAULTS, "2026-W51")
+        self.assertIn("재현 실패 (ValueError)", notes[0])
+        self.assertEqual(self.lg.params, {"min_volume_x": 1.5})
+        self.assertEqual(Ledger(self.lg.path, D("4440"), False).params, {"min_volume_x": 1.5})
+
+    def test_propose_exception_note(self):
+        notes = tuning.apply_week(self.lg, FakeAI(RuntimeError("x")), table({}), {}, DEFAULTS, "w")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("RuntimeError", notes[0])
+
+    def test_params_prev_once_per_week_across_calls(self):
+        r = table({"2R": (0.1, 40), "2.5R": (0.2, 40), "3R": (0.3, 40)})
+        tuning.apply_week(self.lg, FakeAI([Change("target", "2.5R", "x")]), r, {}, DEFAULTS, "2026-W51")
+        self.assertEqual(self.lg.params_prev, {})
+        tuning.apply_week(self.lg, FakeAI([Change("target", "3R", "x")]), r, {}, DEFAULTS, "2026-W51")
+        self.assertEqual(self.lg.params_prev, {})
+        self.assertEqual(self.lg.params, {"target": "3R"})
+        def r2(p):
+            return (0.3 + (0.1 if p["min_volume_x"] == 2.0 else 0), 40)
+        tuning.apply_week(self.lg, FakeAI([Change("min_volume_x", "2", "x")]), r2, {}, DEFAULTS, "2026-W52")
+        self.assertEqual(self.lg.params_prev, {"target": "3R"})  # 새 주: 새로 저장
+        re = Ledger(self.lg.path, D("4440"), False)
+        self.assertEqual((re.params_prev, re.params_prev_week), ({"target": "3R"}, "2026-W52"))
+
+    def test_valid_min_volume_decimal_string(self):
+        self.assertTrue(tuning.valid(Change("min_volume_x", "1.50", "x")))

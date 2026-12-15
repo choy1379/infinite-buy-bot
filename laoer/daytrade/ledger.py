@@ -37,6 +37,7 @@ class Ledger:
         self.paused_until: str | None = None
         self.params: dict = {}
         self.params_prev: dict | None = None
+        self.params_prev_week: str | None = None
         self.half_start_equity: Decimal | None = None
         self._load()
 
@@ -59,6 +60,7 @@ class Ledger:
         self.paused_until = d.get("paused_until")
         self.params = d.get("params", {})
         self.params_prev = d.get("params_prev")
+        self.params_prev_week = d.get("params_prev_week")
         h = d.get("half_start_equity")
         self.half_start_equity = Decimal(h) if h is not None else None
 
@@ -71,6 +73,7 @@ class Ledger:
             "paused_until": self.paused_until,
             "params": self.params,
             "params_prev": self.params_prev,
+            "params_prev_week": self.params_prev_week,
             "half_start_equity": None if self.half_start_equity is None else str(self.half_start_equity),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
