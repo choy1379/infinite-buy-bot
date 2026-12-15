@@ -351,6 +351,9 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(cfg.run.state_dir, args.verbose, "daytrade.log" if args.cmd == "daytrade" else "bot.log")
 
     if args.cmd == "daytrade":
+        if getattr(cfg, "daytrade_error", None):
+            print(f"설정 오류: {cfg.daytrade_error}", file=sys.stderr)
+            return 2
         try:
             return cmd_daytrade(cfg, args)
         except TossError as e:

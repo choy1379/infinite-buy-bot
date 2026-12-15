@@ -46,8 +46,10 @@ class DtConfigTest(unittest.TestCase):
 
     def test_bad_values_rejected(self):
         for bad in ('stop = "or-high"', 'target = "5R"', "min_volume_x = 3", 'budget_usd = "abc"'):
-            with self.subTest(bad), self.assertRaises(ConfigError):
-                load("[daytrade]\n" + bad + "\n")
+            with self.subTest(bad):
+                cfg = load("[daytrade]\n" + bad + "\n")
+                self.assertIsNone(cfg.daytrade)
+                self.assertTrue(cfg.daytrade_error.startswith("[daytrade]"))
 
     def test_good_menu_values(self):
         dt = load('[daytrade]\nstop="atr:1"\ntarget="3R"\nmin_volume_x=1.5\n').daytrade
@@ -65,6 +67,58 @@ class DtConfigTest(unittest.TestCase):
         self.assertIsNotNone(dt)
         self.assertIs(dt.enabled, False)
         self.assertIs(dt.dry_run, True)
+
+    def test_bad_daytrade_does_not_break_tecl_load(self):
+        for bad in ('[daytrade]\nstop = "or-high"\n', '[daytrade]\nai = 1\n', '[daytrade]\nmax_trades_per_day = "x"\n',
+                    '[daytrade]\nbudget_usd = "abc"\n'):
+            with self.subTest(bad):
+                cfg = load(bad)
+                self.assertIsNone(cfg.daytrade)
+                self.assertIn("daytrade", cfg.daytrade_error)
+                self.assertEqual(cfg.symbol, "TECL")
+
+    def test_daytrade_not_table(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            p.write_text("daytrade = 3\n" + BASE, encoding="utf-8")
+            cfg = load_config(p)
+        self.assertIsNone(cfg.daytrade)
+        self.assertIn("[daytrade]", cfg.daytrade_error)
+
+    def test_ai_not_table_is_config_error(self):
+        cfg = load("[daytrade]\nai = \"x\"\n")
+        self.assertIn("[daytrade] ai", cfg.daytrade_error)
+
+    def test_good_daytrade_has_no_error(self):
+        self.assertIsNone(load("[daytrade]\n").daytrade_error)
+
+    def test_secrets_not_in_repr(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            cfg = load('[daytrade.ai]\napi_key="sk-secret-x"\n')
+        self.assertNotIn("sk-secret-x", repr(cfg))
+        self.assertNotIn("client_secret='b'", repr(cfg.toss))
+
+    def test_paper_fee_pct(self):
+        self.assertEqual(load("[daytrade]\n").daytrade.paper_fee_pct, D("0.1"))
+        self.assertEqual(load("[daytrade]\npaper_fee_pct = 0.25\n").daytrade.paper_fee_pct, D("0.25"))
+        self.assertIsNotNone(load("[daytrade]\npaper_fee_pct = -1\n").daytrade_error)
+
+    def test_daytrade_command_reports_error_run_does_not(self):
+        import contextlib, io
+        from laoer import __main__ as cli
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            p.write_text(BASE + f'[run]\nstate_dir="{(Path(d) / "st").as_posix()}"\n[daytrade]\nstop = "or-high"\n',
+                         encoding="utf-8")
+            err = io.StringIO()
+            self.enterContext(mock.patch.object(cli, "setup_logging"))
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                rc = cli.main(["-c", str(p), "daytrade"])
+            self.assertEqual(rc, 2)
+            self.assertIn("or-high", err.getvalue())
+            with mock.patch.object(cli, "build_bot") as bb, mock.patch.object(cli, "start_live"):
+                self.assertEqual(cli.main(["-c", str(p), "run"]), 0)
+            bb.return_value.run_forever.assert_called_once()
 
 
 if __name__ == "__main__":

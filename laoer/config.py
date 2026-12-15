@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
@@ -20,7 +20,7 @@ class ConfigError(Exception):
 @dataclass(frozen=True)
 class TossConfig:
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
     account_seq: int | None
     base_url: str
 
@@ -73,7 +73,7 @@ class LiveConfig:
 class AIConfig:
     enabled: bool
     model: str
-    api_key: str  # 비면 ANTHROPIC_API_KEY, 그것도 없으면 "" (SDK 기본 자격증명)
+    api_key: str = field(repr=False)  # 비면 ANTHROPIC_API_KEY, 그것도 없으면 "" (SDK 기본 자격증명)
 
 
 STOP_MENU = ("or-mid", "or-low", "atr:1")
@@ -101,6 +101,7 @@ class DaytradeConfig:
     entry_slip_pct: Decimal = Decimal("0.2")
     entry_timeout_sec: int = 120
     watch_sec: int = 5
+    paper_fee_pct: Decimal = Decimal("0.1")  # 모의 수수료 (한쪽 %, 매수·매도 각각)
 
     def limits(self):
         from .daytrade.skill import Limits  # 지연 import: 순환 방지
@@ -128,6 +129,7 @@ class Config:
     dashboard: DashboardConfig | None = None
     live: LiveConfig = LiveConfig("0.0.0.0", 8765)
     daytrade: DaytradeConfig | None = None
+    daytrade_error: str | None = None  # [daytrade] 설정 오류 — daytrade 명령만 멈춘다 (TECL 봇은 그대로)
 
 
 def _val(section: dict, key: str, env: str | None = None, default=None):
@@ -161,6 +163,8 @@ def _int(v, name: str) -> int:
 
 
 def _load_daytrade(dt: dict) -> DaytradeConfig:
+    if not isinstance(dt, dict):
+        raise ConfigError(f"[daytrade] 는 표(섹션)여야 합니다: {dt!r}")
     stop = str(dt.get("stop", "or-mid"))
     if stop not in STOP_MENU:
         raise ConfigError(f"[daytrade] stop 은 {', '.join(STOP_MENU)} 중 하나여야 합니다: {stop!r}")
@@ -171,6 +175,8 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
     if isinstance(mv, bool) or mv not in MIN_VOLUME_MENU:
         raise ConfigError(f"[daytrade] min_volume_x 는 0, 1.5, 2 중 하나여야 합니다: {mv!r}")
     ai = dt.get("ai", {})
+    if not isinstance(ai, dict):
+        raise ConfigError(f"[daytrade] ai 는 표([daytrade.ai])여야 합니다: {ai!r}")
     cfg = DaytradeConfig(
         enabled=bool(dt.get("enabled", False)),
         dry_run=bool(dt.get("dry_run", True)),
@@ -194,10 +200,26 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         entry_slip_pct=_dec(dt.get("entry_slip_pct", "0.2"), "entry_slip_pct"),
         entry_timeout_sec=_int(dt.get("entry_timeout_sec", 120), "entry_timeout_sec"),
         watch_sec=_int(dt.get("watch_sec", 5), "watch_sec"),
+        paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:
         raise ConfigError("[daytrade] budget_usd 는 0보다 커야 합니다.")
+    if cfg.paper_fee_pct < 0:
+        raise ConfigError("[daytrade] paper_fee_pct 는 0 이상이어야 합니다.")
     return cfg
+
+
+def _try_daytrade(raw: dict) -> tuple[DaytradeConfig | None, str | None]:
+    """[daytrade] 오타가 TECL 봇 설정 로딩을 막지 않게: (설정, 오류 문구). 오류는 daytrade 명령에서만 낸다."""
+    if "daytrade" not in raw:
+        return None, None
+    try:
+        return _load_daytrade(raw["daytrade"]), None
+    except ConfigError as e:
+        msg = str(e)
+        return None, msg if msg.startswith("[daytrade]") else f"[daytrade] {msg}"
+    except Exception as e:  # noqa: BLE001 — 예상 못 한 형식도 TECL 을 막지 않는다
+        return None, f"[daytrade] 설정을 읽지 못했습니다: {type(e).__name__}: {e}"
 
 
 def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
@@ -299,6 +321,7 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
     if not 0 <= live.port <= 65535:
         raise ConfigError("[live] port 는 0~65535 (0 = 끔)")
 
+    daytrade, daytrade_error = _try_daytrade(raw)
     return Config(
         toss=toss,
         symbol=symbol,
@@ -310,5 +333,6 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
         kakao=kakao,
         dashboard=dashboard,
         live=live,
-        daytrade=_load_daytrade(raw["daytrade"]) if "daytrade" in raw else None,
+        daytrade=daytrade,
+        daytrade_error=daytrade_error,
     )
