@@ -94,6 +94,7 @@ pause_days = 5               # 정지 후 N 거래일 쉬고 자동 재개
 entry_slip_pct = 0.2         # 지정가 = 돌파 봉 종가 +0.2%
 entry_timeout_sec = 120      # 이 시간 안에 안 채워지면 취소
 watch_sec = 5                # 손절 감시 간격(초)
+paper_fee_pct = 0.1          # 모의 수수료 (한쪽 %, 매수·매도 각각). 실거래는 토스 체결 수수료+세금을 씀
 
 [daytrade.ai]
 enabled = true

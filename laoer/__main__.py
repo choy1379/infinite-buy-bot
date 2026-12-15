@@ -157,6 +157,9 @@ def cmd_daytrade(cfg: Config, args) -> int:
     if dt is None or not (dt.enabled or args.status):
         print("단타가 꺼져 있습니다. config.toml 에 [daytrade] enabled = true 를 넣으세요. (기본은 꺼짐·모의)")
         return 2
+    if args.once and not dt.dry_run:
+        print("--once 는 모의(dry_run = true)에서만 씁니다. 실거래 설정에서는 실제 주문이 나갈 수 있어 실행하지 않습니다.")
+        return 2
     pidfile = cfg.run.state_dir / "daytrade.pid"
     live = live_daytrade_pid(pidfile)
     if args.revert and live:
@@ -325,7 +328,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("daytrade", help="미장 단타 봇 (TECL 봇과 별도 프로세스, 기본은 모의). 인자 없이 쓰면 상시 실행")
     p.add_argument("--status", action="store_true", help="상태만 보여줌 (주문 없음)")
     p.add_argument("--revert", action="store_true", help="주간 자기조정을 직전 설정으로 되돌림 (단타가 멈춘 상태에서만)")
-    p.add_argument("--once", action="store_true", help="시작 정리 + 한 번 확인 + 상태 출력 후 종료 (모의 리허설용)")
+    p.add_argument("--once", action="store_true", help="시작 정리 + 한 번 확인 + 상태 출력 후 종료 (모의 리허설용, dry_run = true 일 때만)")
+    p.add_argument("--enabled-check", action="store_true", help=argparse.SUPPRESS)  # start.cmd 용: 켜져 있으면 0, 아니면 1
     sub.add_parser("kakao-login", help="카카오 '나에게 보내기' 토큰 발급")
     sub.add_parser("market", help="'시장' 탭 선물 시세가 받아지는지 확인 (설정 불필요)")
     p = sub.add_parser("realized", help="봇 밖에서 판 종목의 실현 손익을 기록하고 보여줌")
@@ -347,7 +351,10 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(args.config, require_toss=args.cmd not in ("notify", "notify-test", "kakao-login", "attrib"))
     except ConfigError as e:
         print(f"설정 오류: {e}", file=sys.stderr)
-        return 2
+        return 1 if getattr(args, "enabled_check", False) else 2
+    if args.cmd == "daytrade" and args.enabled_check:  # start.cmd 가 단타도 켤지 묻는다 (로그·토스 호출 없음)
+        on = cfg.daytrade is not None and cfg.daytrade.enabled and not cfg.daytrade_error
+        return 0 if on else 1
     setup_logging(cfg.run.state_dir, args.verbose, "daytrade.log" if args.cmd == "daytrade" else "bot.log")
 
     if args.cmd == "daytrade":

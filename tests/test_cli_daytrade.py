@@ -51,8 +51,31 @@ class DaytradeCmdTest(unittest.TestCase):
         rc, out = run(cfg(self.tmp, SimpleNamespace(enabled=False)), args(status=True))
         self.assertEqual((rc, out.strip()), (0, "STATUS"))
 
+    def test_once_refuses_live(self):
+        rc, out = run(cfg(self.tmp, SimpleNamespace(enabled=True, dry_run=False)), args(once=True))
+        self.assertEqual(rc, 2)
+        self.assertIn("모의(dry_run = true)에서만", out)
+        self.eng.tick.assert_not_called()
+        self.eng.reconcile.assert_not_called()
+
+    def test_enabled_check(self):
+        import tempfile as tf
+        base = '[toss]\nclient_id="a"\nclient_secret="b"\n[strategy]\nsymbol="TECL"\ncapital_usd=1000\n'
+        cases = {"": 1, "[daytrade]\n": 1, "[daytrade]\nenabled=true\n": 0,
+                 '[daytrade]\nenabled=true\nstop="x"\n': 1}
+        with tf.TemporaryDirectory() as d, mock.patch.object(cli, "setup_logging") as sl:
+            p = Path(d) / "config.toml"
+            for extra, want in cases.items():
+                p.write_text(base + f'[run]\nstate_dir="{Path(d).as_posix()}"\n' + extra, encoding="utf-8")
+                with self.subTest(extra), contextlib.redirect_stdout(io.StringIO()), \
+                        contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(cli.main(["-c", str(p), "daytrade", "--enabled-check"]), want)
+            self.assertEqual(cli.main(["-c", str(Path(d) / "none.toml"), "daytrade", "--enabled-check"]), 1)
+            sl.assert_not_called()
+        self.eng.tick.assert_not_called()
+
     def test_once(self):
-        rc, _ = run(cfg(self.tmp, SimpleNamespace(enabled=True)), args(once=True))
+        rc, _ = run(cfg(self.tmp, SimpleNamespace(enabled=True, dry_run=True)), args(once=True))
         self.assertEqual(rc, 0)
         self.eng.reconcile.assert_called_once()
         self.eng.tick.assert_called_once()
