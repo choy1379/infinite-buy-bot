@@ -32,7 +32,7 @@ from laoer.state import State
 from laoer.toss import OPEN_STATUSES, TossError
 
 from . import messages as M
-from .broker import BrokerError, DtBroker, PaperBroker, Position, _fill
+from .broker import BrokerError, DtBroker, PaperBroker, Position, _fill, client_id
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import Skill, SkillError
@@ -44,6 +44,8 @@ ZERO = Decimal(0)
 CENT = Decimal("0.01")
 BAR = timedelta(minutes=5)
 BAR_GRACE = timedelta(seconds=5)       # 봉이 닫히고 야후에 실릴 때까지
+SCAN_LATE = timedelta(seconds=60)      # 봉이 닫히고 이보다 늦게 깨면 그 봉은 건너뛴다 (늦은 진입은 다른 거래)
+CANDIDATE_LATE = timedelta(seconds=120)  # 후보 처리(AI 판단 등)가 봉 종료 뒤 이만큼 지나면 그 봉은 끝
 PREP_BEFORE_OPEN = timedelta(hours=2)  # 새 세션 준비(장부 재개 판단 등) 시작
 ENTER_TRIES = 3                        # 같은 client id 로 (토스가 10분간 중복 제거)
 EXTRA_N = 50                           # 포지션이 닫힌 뒤 늦게 체결된 진입분은 주문 ID 번호를 띄운다
@@ -313,7 +315,10 @@ class DayTrader:
                 return _secs(bar_end + BAR_GRACE, now)
             self.state["day"]["last_bar"] = _iso(bar_end)
             self.save()
-            self._scan_bar(w, bar_end)
+            if now - bar_end <= SCAN_LATE:
+                self._scan_bar(w, bar_end)
+            else:
+                log.info("%s 봉은 %d초 늦어 건너뜀", bar_end.strftime("%H:%M"), (now - bar_end).total_seconds())
         return _secs(min(bar_end + BAR + BAR_GRACE, w.entry_end), now)
 
     # ------------------------------------------------------------------ 하루 시작·끝
@@ -405,7 +410,10 @@ class DayTrader:
         return wl
 
     def _scan_bar(self, w: Window, bar_end: datetime) -> None:
-        if self.busy() or not self.ledger.can_enter():
+        day = self.state["day"]
+        if self.busy() or not self.ledger.can_enter() or day.get("entry_blocked"):
+            return
+        if len(day["entries"]) >= self.dt.max_trades_per_day:  # 스킬 risk 전에 엔진에서도 막는다
             return
         wl = self._watchlist(w)
         if not wl:  # orb_hits([]) 는 스킬 기본 목록을 쓰므로 부르지 않는다
@@ -416,6 +424,10 @@ class DayTrader:
         cands = [h for h in hits if h.bar_end == bar_end and h.symbol.upper() not in blocked]
         log.info("%s 봉: hit %d, 후보 %s", bar_end.strftime("%H:%M"), len(hits), [h.symbol for h in cands])
         for h in cands:
+            now = self.clock()
+            if now >= w.entry_end or now - bar_end > CANDIDATE_LATE:
+                log.info("후보 처리 시간 초과 — 남은 후보 %s 건너뜀", h.symbol)
+                break
             if self._try(h, w) == "stop":
                 break
 
@@ -498,7 +510,9 @@ class DayTrader:
     def _enter(self, sym: str, qty: int, plan, w: Window, reason: str | None) -> str:
         n = len(self.state["day"]["entries"]) + 1
         date = self.state["day"]["date"]
+        before = self._held_qty(sym)  # 주문 상태를 모를 때 보유 증가분으로 확인
         pos = None
+        ambiguous: TossError | None = None
         for attempt in range(ENTER_TRIES):
             try:
                 pos = self.broker.enter(sym, qty, plan.entry, self.dt.entry_timeout_sec, date, n)
@@ -517,17 +531,19 @@ class DayTrader:
                 self._watch_entry_order()
                 return "stop"
             except TossError as e:
-                if _definite_reject(e):
+                if attempt == 0 and _definite_reject(e):  # 첫 시도의 확정 거절만 '안 들어감'으로 본다
                     self._skip(sym, f"토스 거절: {e}")
                     self._send(Message(f"[단타] 토스 주문 거절 {sym} — 다음 후보", [str(e)[:200]], "warn"))
                     return "next"
+                ambiguous = e
                 log.warning("%s 진입 주문 오류 (%d/%d): %s", sym, attempt + 1, ENTER_TRIES, e)
-                if attempt == ENTER_TRIES - 1:
-                    self._record_entry(sym, qty, plan, "unknown")  # 접수됐을 수도 있으니 거래 수에 넣는다
-                    self._skip(sym, f"주문 상태 모름: {e}")
-                    self._send(Message(f"[단타] {sym} 매수 주문 상태를 확인 못 함 — 토스 앱 확인 필요",
-                                       [str(e)[:200], "다음 후보로 넘어갑니다."], "warn"))
-                    return "next"
+                if _definite_reject(e):  # 재시도에서 거절: 앞 시도가 접수됐을 수 있다
+                    break
+        if pos is None and ambiguous is not None:
+            self._record_entry(sym, qty, plan, "unknown")  # 접수됐을 수도 있으니 거래 수에 넣는다
+            self._skip(sym, f"주문 상태 모름: {ambiguous}")
+            self._resolve_ambiguous(sym, plan, w, n, date, before, ambiguous)
+            return "stop"
         self._record_entry(sym, qty, plan, "filled" if pos else "unfilled")
         if pos is None:
             self._skip(sym, "미체결 취소")
@@ -538,6 +554,48 @@ class DayTrader:
                                (self.position.entry - plan.stop) * self.position.qty, reason, self.paper))
         return "stop"
 
+    def _held_qty(self, sym: str) -> int | None:
+        try:
+            h = self.toss.holding(sym)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s 보유 조회 실패: %s", sym, e)
+            return None
+        return int(h.qty) if h else 0
+
+    def _resolve_ambiguous(self, sym: str, plan, w: Window, n: int, date: str, before: int | None,
+                           err: Exception) -> None:
+        """접수 여부를 모르는 매수: 미체결 목록(clientOrderId) → 보유 증가분 순으로 찾는다. 못 찾으면 알림 + 오늘 진입 중단."""
+        cid = client_id(date, sym, n, "buy")
+        try:
+            rows = self.toss.open_orders(sym)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s 미체결 조회 실패: %s", sym, e)
+            rows = []
+        oid = next((str(r.get("orderId")) for r in rows if r.get("clientOrderId") == cid and r.get("orderId")), None)
+        if oid:
+            self.state["entry_watch"] = {"order_id": oid, "symbol": sym, "n": n, "date": date,
+                                         "stop": str(plan.stop), "target": str(plan.target),
+                                         "flat_by": _iso(w.flat_by), "qty_known": 0, "amount_known": "0",
+                                         "adopted": False}
+            self.save()
+            self._send(Message(f"[단타] {sym} 매수 주문 확인 ({oid}) — 체결분을 계속 확인합니다", [str(err)[:200]], "warn"))
+            self._watch_entry_order()
+            return
+        after = self._held_qty(sym)
+        if before is not None and after is not None and after > before:
+            new = after - before
+            self._open(Position(sym, new, plan.entry, plan.stop, plan.target, None, _iso(self.clock()), None, n,
+                                date=date), w.flat_by)
+            self._arm()
+            self._send(Message(f"[단타] {sym} 보유 {new}주 확인 — 단타 포지션으로 감시합니다",
+                               [f"주문 응답은 못 받음 ({str(err)[:150]})", f"진입가는 지정가 {M.usd(plan.entry)} 로 가정",
+                                f"손절 {M.usd(plan.stop)} · 목표 {M.usd(plan.target)}"], "warn"))
+            return
+        self.state["day"]["entry_blocked"] = True
+        self.save()
+        self._send(Message(f"[단타] 매수 주문 확인 불가 {sym}: 토스 앱 확인",
+                           [str(err)[:200], "오늘은 더 진입하지 않습니다."], "error"))
+
     def _open(self, pos: Position, flat_by: datetime) -> None:
         self.position = pos
         self.state["pos_flat_by"] = _iso(flat_by)
@@ -545,11 +603,54 @@ class DayTrader:
         self.awake(True)
 
     def _arm(self) -> None:
-        try:
-            self.position = self.broker.arm_target(self.position)
-        except Exception as e:  # noqa: BLE001 — 목표 주문이 없어도 가격 감시가 목표가에서 판다
-            self._notify_error(e, f"{self.position.symbol} 목표 주문 실패 (가격 감시로 대신): ")
+        """목표 지정가 매도. 네트워크 오류는 같은 -tp ID 로 재시도(토스 중복 제거), 그래도 모르면 미체결 목록에서 찾는다.
+        끝내 없으면 목표 주문 없이 둔다: 가격 감시가 목표가에서 팔고, flatten 도 묶인 수량이 없다."""
+        pos = self.position
+        err: Exception | None = None
+        for attempt in range(ENTER_TRIES):
+            try:
+                self.position = self.broker.arm_target(pos)
+                self.save()
+                return
+            except TossError as e:
+                err = e
+                log.warning("%s 목표 주문 오류 (%d/%d): %s", pos.symbol, attempt + 1, ENTER_TRIES, e)
+                if _definite_reject(e):
+                    break
+            except Exception as e:  # noqa: BLE001
+                err = e
+                break
+        if not (isinstance(err, TossError) and _definite_reject(err)):
+            oid = self._find_target(pos)
+            if oid:
+                pos.target_order_id = oid
+                self.save()
+                return
         self.save()
+        self._notify_error(err, f"{pos.symbol} 목표 주문 실패 (가격 감시로 대신): ")
+
+    def _find_target(self, pos: Position) -> str | None:
+        cid = client_id(pos.date or pos.opened[:10], pos.symbol, pos.n, "tp")
+        try:
+            rows = self.toss.open_orders(pos.symbol)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s 미체결 조회 실패: %s", pos.symbol, e)
+            return None
+        want_qty = pos.qty - pos.exit_qty
+        for r in rows:
+            if str(r.get("side") or "").upper() != "SELL" or not r.get("orderId"):
+                continue
+            if r.get("clientOrderId") == cid:
+                return str(r["orderId"])
+            try:
+                same = (Decimal(str(r.get("quantity"))) == want_qty
+                        and Decimal(str(r.get("price"))) == pos.target
+                        and str(r.get("orderType") or "LIMIT").upper() == "LIMIT")
+            except ArithmeticError:
+                same = False
+            if same:
+                return str(r["orderId"])
+        return None
 
     # ------------------------------------------------------------------ 감시
 
@@ -563,10 +664,10 @@ class DayTrader:
         try:
             res = self.broker.check(pos, flat_by)
         except (BrokerError, TossError) as e:
-            self.save()  # check/flatten 은 pos 를 제자리에서 바꾼다
             self._notify_error(e, f"{pos.symbol} 청산 실패: ")
             return
-        self.save()
+        finally:
+            self.save()  # check/flatten 은 pos 를 제자리에서 바꾼다 — 어떤 예외든 저장
         if getattr(self.broker, "stale", False):
             self._warn_once(f"stale:{pos.symbol}", Message(
                 f"[단타] {pos.symbol} 가격을 60초 넘게 못 받음 — 손절 감시가 멈춰 있습니다", [], "warn"))
@@ -585,6 +686,9 @@ class DayTrader:
         new = filled - int(ew["qty_known"])
         if new > 0:
             add = amount - Decimal(ew["amount_known"])
+            adopted_before = bool(ew.get("adopted"))
+            ew["qty_known"], ew["amount_known"], ew["adopted"] = filled, str(amount), True
+            self.save()  # 알림·포지션 생성 전에 반영: 도중에 죽어도 같은 체결을 두 번 들이지 않게
             pos = self.position
             if pos and pos.entry_order_id == ew["order_id"]:
                 total = pos.qty + new
@@ -592,14 +696,12 @@ class DayTrader:
                 pos.qty = total
                 self.save()
             else:
-                n = ew["n"] + (EXTRA_N if ew.get("adopted") else 0)
+                n = ew["n"] + (EXTRA_N if adopted_before else 0)
                 pos = Position(ew["symbol"], new, add / new, Decimal(ew["stop"]), Decimal(ew["target"]), None,
                                _iso(self.clock()), ew["order_id"], n, date=ew["date"])
                 self._open(pos, _t(ew["flat_by"]))
                 self._send(Message(f"[단타] {pos.symbol} 체결 {new}주 확인 — 감시 시작",
                                    [f"@ {M.usd(pos.entry)} · 손절 {M.usd(pos.stop)} · 목표 {M.usd(pos.target)}"], "warn"))
-            ew["qty_known"], ew["amount_known"], ew["adopted"] = filled, str(amount), True
-            self.save()
         if od.get("status") in OPEN_STATUSES:
             try:
                 self.toss.cancel_order(ew["order_id"])

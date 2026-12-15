@@ -12,6 +12,7 @@ from laoer.notify import Message
 
 REASON_MAX = 200
 REVIEW_MAX = 1500
+NOTE_MAX = 300
 EXIT_LABELS = {"target": "목표 도달", "stop": "손절", "flat": "장 마감 전 청산"}
 
 
@@ -80,7 +81,8 @@ def day_msg(date: str, trades: list[dict], equity, review: str, ai_cost, *, ai_o
 
 
 def week_msg(notes: list[str]) -> Message:
-    lines = [n.removeprefix("[단타] ").strip() for n in notes] or ["바꿀 설정 없음"]
+    # 노트에는 AI 가 낸 값(메뉴 밖 제안 등)이 그대로 섞일 수 있다
+    lines = [clean(n.removeprefix("[단타] "), NOTE_MAX) for n in notes] or ["바꿀 설정 없음"]
     return Message("[단타] 주간 조정", lines, "info")
 
 

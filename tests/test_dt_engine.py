@@ -63,6 +63,7 @@ class FakeToss:
         self.calls: list[tuple] = []
         self.calendar = CALENDAR
         self.fill_buys = True
+        self.fail_next_sell = False  # 지정가 매도를 접수해 놓고 응답 없이 실패 (네트워크)
 
     def market_calendar_us(self):
         return self.calendar
@@ -94,12 +95,18 @@ class FakeToss:
 
     def place_order(self, *, symbol, side, tif, qty, price, client_order_id, order_type="LIMIT"):
         self.calls.append(("place", symbol, side, order_type, qty, price, client_order_id))
+        for oid, o in self.orders.items():  # clientOrderId 중복 제거 (토스 10분)
+            if o["cid"] == client_order_id:
+                return oid
         oid = f"oid-{len(self.orders) + 1}"
         self.orders[oid] = {"symbol": symbol, "side": side, "qty": qty, "price": price, "status": "PENDING",
                             "filled": 0, "avg": None, "cid": client_order_id}
         if (side == "BUY" and self.fill_buys) or order_type == "MARKET":
             fill_price = price if price is not None else self.prices[symbol]
             self.fill(oid, qty, fill_price)
+        if side == "SELL" and order_type == "LIMIT" and self.fail_next_sell:
+            self.fail_next_sell = False
+            raise TossError(0, "network", "응답 없음")
         return oid
 
     def fill(self, oid, qty, price):
@@ -193,6 +200,7 @@ class FakeAI:
         self.unavailable_reason = "" if available else "anthropic 패키지 없음"
         self.go: dict[str, Decision] = {}
         self.decided: list[str] = []
+        self.on_decide = None
         self.reviews: list[dict] = []
         self.proposals: list = []
         self.proposed = 0
@@ -200,6 +208,8 @@ class FakeAI:
 
     def decide(self, ctx, timeout=60):
         self.decided.append(ctx["symbol"])
+        if self.on_decide:
+            self.on_decide()
         return self.go.get(ctx["symbol"], Decision(True, "거래량 동반 돌파 @everyone"))
 
     def review(self, day):
@@ -233,11 +243,14 @@ class ScriptedPaper(PaperBroker):
         self.enter_err: dict[str, list] = {}
         self.entered: list[tuple] = []
         self.checks = 0
+        self.on_error = None  # 오류를 내기 직전에 부름 (토스 쪽 상태를 바꿔 '접수됐었음'을 흉내)
 
     def enter(self, symbol, qty, limit, timeout_sec, date, n):
         self.entered.append((symbol, qty, limit, date, n))
         errs = self.enter_err.get(symbol)
         if errs:
+            if self.on_error:
+                self.on_error(symbol, qty, limit, date, n)
             raise errs.pop(0)
         return super().enter(symbol, qty, limit, timeout_sec, date, n)
 
@@ -398,6 +411,148 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.broker.entered, [("NVDA", 10, D("100.20"), DAY, 1)] * 3)
         self.assertEqual(self.eng.position.symbol, "NVDA")
 
+    def test_late_wakeup_skips_old_bar(self):
+        self.make()
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        wait = self.at(et(10, 4))  # 10:00 봉이 닫히고 4분 뒤
+        self.assertEqual(self.skill.orb_calls, 0)
+        self.assertEqual(self.broker.entered, [])
+        self.assertAlmostEqual(wait, 65.0)  # 10:05:05 봉을 기다림
+        self.skill.hits = [hit("NVDA", et(10, 5))]
+        self.at(et(10, 5, 5))
+        self.assertEqual(self.skill.orb_calls, 1)
+        self.assertEqual([e[0] for e in self.broker.entered], ["NVDA"])
+
+    def test_slow_candidate_chain_stops_after_2_minutes(self):
+        self.make()
+        for s in ("NVDA", "AMD", "MSFT", "META"):
+            self.ai.go[s] = Decision(False, "아님")
+        self.ai.on_decide = lambda: self.clock.sleep(50)
+        self.skill.hits = [hit(s, et(10, 0)) for s in ("NVDA", "AMD", "MSFT", "META")]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.ai.decided, ["NVDA", "AMD", "MSFT"])  # 5s, 55s, 105s 에 시작 / 155s 에 멈춤
+
+    def test_candidate_chain_stops_at_entry_end(self):
+        self.make()
+        for s in ("NVDA", "AMD"):
+            self.ai.go[s] = Decision(False, "아님")
+        # 5분 격자에선 2분 한도가 먼저 걸리므로, entry_end 만 걸리게 봉 끝을 15:29 로 직접 준다
+        self.ai.on_decide = lambda: self.clock.sleep(60)
+        self.skill.hits = [hit("NVDA", et(15, 29)), hit("AMD", et(15, 29))]
+        self.at(et(9, 30))
+        self.clock.t = et(15, 29, 10)
+        self.eng._scan_bar(self.eng_window(), et(15, 29))
+        self.assertEqual(self.ai.decided, ["NVDA"])  # 다음 후보 땐 15:30:10 (2분 한도 전, 진입 마감 뒤)
+
+    def eng_window(self):
+        from laoer.daytrade.schedule import window
+        return window(self.eng._sessions()[1])
+
+    # ------------------------------------------------------------------ 접수 여부 모르는 매수
+
+    def test_ambiguous_entry_then_filled_is_adopted(self):
+        self.make()
+        self.toss.prices["NVDA"] = D("100.5")
+        self.broker.enter_err["NVDA"] = [TossError(503, "x", "down")] * 3
+        self.broker.on_error = lambda *a: self.toss.holdings.update(NVDA=Holding(10, "100.2"))
+        self.skill.hits = [hit("NVDA", et(10, 0)), hit("AMD", et(10, 0))]
+        self.at(et(9, 30))
+        self.assertEqual(self.at(et(10, 0, 5)), self.eng.dt.watch_sec)
+        self.assertEqual(len(self.broker.entered), 3)
+        self.assertNotIn("AMD", [e[0] for e in self.broker.entered])
+        pos = self.eng.position
+        self.assertEqual((pos.symbol, pos.qty, pos.stop, pos.target), ("NVDA", 10, D("98.5"), D("103")))
+        self.assertTrue(any("보유 10주 확인" in t for t in self.cap.titles()))
+        before = self.broker.checks
+        self.at(et(10, 0, 10))
+        self.assertEqual(self.broker.checks, before + 1)
+
+    def test_ambiguous_entry_found_in_open_orders(self):
+        self.make()
+        self.toss.prices["NVDA"] = D("100.5")
+        self.broker.enter_err["NVDA"] = [TossError(0, "net", "timeout")] * 3
+
+        def accepted(symbol, qty, limit, date, n):
+            from laoer.daytrade.broker import client_id
+            if "pending" not in self.toss.orders:
+                self.toss.orders["pending"] = {"symbol": symbol, "side": "BUY", "qty": qty, "price": limit,
+                                               "status": "PARTIAL_FILLED", "filled": 3, "avg": limit,
+                                               "cid": client_id(date, symbol, n, "buy")}
+        self.broker.on_error = accepted
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.eng.position.qty, 3)
+        self.assertEqual(self.eng.position.entry_order_id, "pending")
+        self.assertIn(("cancel", "pending"), self.toss.calls)
+
+    def test_4xx_on_retry_is_ambiguous_no_next_candidate(self):
+        self.make()
+        self.broker.enter_err["NVDA"] = [TossError(503, "x", "down"), TossError(400, "dup", "invalid")]
+        self.skill.hits = [hit("NVDA", et(10, 0)), hit("AMD", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual([e[0] for e in self.broker.entered], ["NVDA", "NVDA"])
+        self.assertIsNone(self.eng.position)
+
+    def test_unconfirmable_entry_alerts_and_blocks_session(self):
+        self.make()
+        self.broker.enter_err["NVDA"] = [TossError(503, "x", "down")] * 3
+        self.skill.hits = [hit("NVDA", et(10, 0)), hit("AMD", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertIn("[단타] 매수 주문 확인 불가 NVDA: 토스 앱 확인", self.cap.titles())
+        self.assertEqual(len(self.eng.state["day"]["entries"]), 1)
+        self.skill.hits = [hit("AMD", et(10, 5))]
+        self.at(et(10, 5, 5))
+        self.assertEqual(self.skill.orb_calls, 1)
+        self.assertNotIn("AMD", [e[0] for e in self.broker.entered])
+
+    def test_arm_target_network_error_retries_then_stop_flattens(self):
+        self.make(dry_run=False)
+        self.toss.prices["NVDA"] = D("100.5")
+        self.toss.holdings["NVDA"] = Holding(10, "100.2")
+        self.toss.fail_next_sell = True
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        tps = [c for c in self.toss.placed() if c[2] == "SELL" and c[3] == "LIMIT"]
+        self.assertEqual(len(tps), 2)
+        self.assertEqual(tps[0][6], tps[1][6])  # 같은 -tp ID 로 재시도
+        tp_oid = self.eng.position.target_order_id
+        self.assertEqual(self.toss.orders[tp_oid]["cid"], tps[0][6])
+        self.assertEqual(len([o for o in self.toss.orders.values() if o["side"] == "SELL"]), 1)
+        self.toss.prices["NVDA"] = D("98")
+        self.at(et(10, 1))
+        self.assertIn(("cancel", tp_oid), self.toss.calls)
+        self.assertEqual(len([c for c in self.toss.placed() if c[3] == "MARKET"]), 1)
+        self.assertIsNone(self.eng.position)
+
+    def test_arm_target_unconfirmed_found_in_open_orders(self):
+        self.make(dry_run=False)
+        self.toss.prices["NVDA"] = D("100.5")
+
+        class Flaky(DtBroker):
+            def arm_target(s, pos):
+                super().arm_target(pos)
+                raise TossError(503, "x", "down")
+
+        self.eng.broker = Flaky(self.toss, self.clock, self.clock.sleep)
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        sells = [oid for oid, o in self.toss.orders.items() if o["side"] == "SELL"]
+        self.assertEqual(len(sells), 1)
+        self.assertEqual(self.eng.position.target_order_id, sells[0])
+
+    def test_week_notes_are_cleaned(self):
+        from laoer.daytrade.messages import week_msg
+        m = week_msg(["[단타] 주간 조정 미적용: 메뉴 밖 제안 stop=@everyone " + "x" * 500])
+        self.assertNotIn("@everyone", m.text())
+        self.assertLessEqual(len(m.lines[0]), 300)
+
     def test_no_entry_after_entry_end(self):
         self.make()
         self.skill.hits = [hit("NVDA", et(15, 30))]
@@ -419,7 +574,17 @@ class EngineTest(unittest.TestCase):
                 self.assertIsNone(eng.position)
         self.assertEqual([e[0] for e in self.broker.entered], ["NVDA", "AMD", "MSFT"])
         self.assertEqual([e[4] for e in self.broker.entered], [1, 2, 3])
-        self.assertEqual(len(self.skill.states[-1]), 3)
+        self.assertEqual(self.skill.orb_calls, 3)  # 3건 뒤엔 엔진이 스캔부터 안 함
+
+    def test_three_trades_skill_block_still_applies(self):
+        self.make()
+        self.at(et(9, 30))
+        self.eng.state["day"]["entries"] = [{"symbol": "X", "qty": 1, "max_loss": "1", "stop": "1",
+                                             "date": DAY, "at": "", "status": "unfilled"}] * 2
+        self.skill.risk["NVDA"] = (False, ["max daily loss"])
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.broker.entered, [])
 
     def test_yahoo_down_keeps_stop_watch(self):
         eng = self.make()
