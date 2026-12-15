@@ -386,6 +386,13 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual((t["symbol"], t["opened"], t["closed"], t["reason"], t["r"]), ("NVDA", "10:05", "11:40", "target", "2.00"))
         self.assertEqual((t["basis"]["pctOver"], t["basis"]["tossPctOver"]), ("0.51", "0.56"))
         self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK"}])
+        self.assertEqual(log["recaps"], [])  # journal 이 아직 없으면 빈 복기
+        (sd / "daytrade").mkdir(exist_ok=True)
+        (sd / "daytrade" / "journal.jsonl").write_text(json.dumps({"kind": "trade", "paper": True, "date": "2026-12-16", "symbol": "NVDA",
+            "entry_time": "10:05", "exit_reason": "target", "pnl_r": "2.00", "fill_price": "181.20"}) + "\n", encoding="utf-8")
+        log = build_payload(bot, password="pw-12345678")["daytradeLog"]
+        self.assertEqual((log["recaps"][0]["date"], log["recaps"][0]["totalR"]), ("2026-12-16", "2.00"))
+        (sd / "daytrade" / "journal.jsonl").unlink()  # 아래 journal 공개본 검사는 빈 journal 에서 시작
         text = json.dumps(log)
         for secret in ("181.2", "184.6", "179.5", "57.12", "17", "4497", "63.2", "180.1"):
             self.assertNotIn(secret, text)

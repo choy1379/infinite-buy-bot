@@ -74,3 +74,31 @@ class JournalTest(unittest.TestCase):
     def test_stats(self):
         s = J.stats([{"kind": "trade", "pnl_r": "2"}, {"kind": "trade", "pnl_r": "-1"}, {"kind": "candidate"}])
         self.assertEqual((s["n"], s["win"], s["avg_r"]), (2, 0.5, 0.5))
+
+    def test_recaps_by_day_with_anomalies_and_no_amounts(self):
+        rows = [
+            {"kind": "trade", "paper": True, "date": "2026-12-16", "symbol": "NVDA", "entry_time": "10:05", "exit_reason": "flat",
+             "pnl_r": "-0.20", "mae_r": "-0.90", "mfe_r": "1.50", "slippage": "0.40", "rule_violation": "", "fill_price": "181.20"},
+            {"kind": "trade", "paper": True, "date": "2026-12-16", "symbol": "AMD", "entry_time": "10:30", "exit_reason": "target",
+             "pnl_r": "2.00", "mae_r": "-0.10", "mfe_r": "2.00", "slippage": "0.05", "rule_violation": "손절 미끄러짐 (-1.40R)"},
+            {"kind": "candidate", "paper": True, "date": "2026-12-16", "symbol": "TSLA", "reject_reason": "risk BLOCK: loss $63.20; 12 shares"},
+            {"kind": "candidate", "paper": True, "date": "2026-12-16", "symbol": "META", "reject_reason": "risk BLOCK: x"},
+            {"kind": "candidate", "paper": True, "date": "2026-12-16", "symbol": "AAPL", "reject_reason": "토스 돌파 아님: 401.2"},
+            {"kind": "trade", "paper": False, "date": "2026-12-16", "symbol": "LIVE", "pnl_r": "1"},  # 실거래 줄은 모의 복기에 안 섞임
+            {"kind": "trade", "paper": True, "date": "2026-12-15", "symbol": "MU", "entry_time": "11:00", "exit_reason": "stop", "pnl_r": "-1.00",
+             "mae_r": "-1.00", "mfe_r": "0.20"},
+        ]
+        out = J.recaps(J.public(rows), paper=True)
+        self.assertEqual([d["date"] for d in out], ["2026-12-16", "2026-12-15"])
+        d = out[0]
+        self.assertEqual((d["trades"], d["wins"], d["losses"], d["totalR"], d["skipped"]), (2, 1, 1, "1.80", 3))
+        self.assertEqual(d["list"][0], {"symbol": "NVDA", "entry": "10:05", "exit": "마감 정리", "r": "-0.20"})
+        self.assertEqual(d["topReasons"], [{"reason": "risk BLOCK", "n": 2}, {"reason": "토스 돌파 아님", "n": 1}])
+        joined = " | ".join(d["notes"])
+        for frag in ("NVDA 10:05: 체결이 신호 종가보다 +0.40%", "손절 근처까지 밀림 (MAE -0.90R)", "최대 +1.50R 까지 갔다가 -0.20R",
+                     "AMD 10:30: 규칙 위반 (손절 미끄러짐"):
+            self.assertIn(frag, joined)
+        self.assertEqual(out[1]["notes"], [])  # 손절로 끝난 거래의 MAE 는 이상 아님
+        text = json.dumps(out, ensure_ascii=False)
+        for secret in ("181.2", "63.2", "12 shares", "LIVE"):
+            self.assertNotIn(secret, text)

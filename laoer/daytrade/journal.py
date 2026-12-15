@@ -148,3 +148,52 @@ def stats(rows: list[dict]) -> dict:
     if not rs:
         return {"n": 0, "win": None, "avg_r": None}
     return {"n": len(rs), "win": sum(1 for x in rs if x > 0) / len(rs), "avg_r": sum(rs) / len(rs)}
+
+
+SLIP_PCT = 0.30   # 신호 봉 종가보다 이만큼(%) 넘게 벗어나 체결되면 이상 거래
+NEAR_STOP_R = -0.8  # 손절로 끝나지 않았는데 MAE 가 이만큼 내려갔으면 손절 근처
+GIVEBACK_R = 1.0  # MFE 가 청산 R 보다 이만큼 크면 수익을 많이 돌려줌
+REASON_KO = {"target": "목표가", "stop": "손절", "flat": "마감 정리"}
+
+
+def _f(v) -> float | None:
+    try:
+        return None if v in (None, "") else float(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def recaps(rows: list[dict], paper: bool | None = None, limit: int = 30) -> list[dict]:
+    """그날 journal 로 만든 규칙 기반 복기 (AI 없이), 최근 날짜 먼저. rows 는 공개본(금액·수량 없음)."""
+    days: dict[str, list[dict]] = {}
+    for r in rows:
+        if r.get("date") and (paper is None or r.get("paper") in (None, paper)):
+            days.setdefault(r["date"], []).append(r)
+    out = []
+    for date in sorted(days, reverse=True)[:limit]:
+        trades = [r for r in days[date] if r.get("kind") == "trade"]
+        cands = [r for r in days[date] if r.get("kind") == "candidate"]
+        rs = [x for x in (_f(t.get("pnl_r")) for t in trades) if x is not None]
+        notes = []
+        for t in trades:
+            who = f"{t.get('symbol')} {t.get('entry_time') or ''}".strip()
+            pnl, mae, mfe, slip = _f(t.get("pnl_r")), _f(t.get("mae_r")), _f(t.get("mfe_r")), _f(t.get("slippage"))
+            if t.get("rule_violation"):
+                notes.append(f"{who}: 규칙 위반 ({t['rule_violation']})")
+            if slip is not None and abs(slip) >= SLIP_PCT:
+                notes.append(f"{who}: 체결이 신호 종가보다 {slip:+.2f}%")
+            if mae is not None and mae <= NEAR_STOP_R and t.get("exit_reason") != "stop":
+                notes.append(f"{who}: 손절 근처까지 밀림 (MAE {mae:.2f}R)")
+            if mfe is not None and pnl is not None and mfe >= GIVEBACK_R and mfe - pnl >= GIVEBACK_R:  # 수익권까지 갔다가 많이 돌려줌
+                notes.append(f"{who}: 최대 +{mfe:.2f}R 까지 갔다가 {pnl:+.2f}R 로 끝남")
+        reasons: dict[str, int] = {}
+        for c in cands:
+            k = public_text(c.get("reject_reason")) or "사유 없음"
+            reasons[k] = reasons.get(k, 0) + 1
+        top = sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))[:3]
+        out.append({"date": date, "trades": len(trades), "wins": sum(1 for x in rs if x > 0), "losses": sum(1 for x in rs if x <= 0),
+                    "totalR": None if not rs else f"{sum(rs):.2f}",
+                    "list": [{"symbol": t.get("symbol"), "entry": t.get("entry_time"), "exit": REASON_KO.get(t.get("exit_reason"), t.get("exit_reason")),
+                              "r": t.get("pnl_r")} for t in trades],
+                    "notes": notes, "skipped": len(cands), "topReasons": [{"reason": k, "n": n} for k, n in top]})
+    return out

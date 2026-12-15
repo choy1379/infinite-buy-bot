@@ -187,6 +187,8 @@ def daytrade_public(state_dir, dt) -> dict | None:
         "skipped": [{"symbol": s.get("symbol"), "at": _ny_hm(s.get("at")),
                      "reason": public_text(s.get("reason"))}
                     for s in (day.get("skipped") or [])[-40:]],
+        # 날짜별 복기 (journal 로 규칙 기반 계산, 금액·수량 없음): journal 이 덧붙기만 하니 날마다 쌓인다
+        "recaps": dt_journal.recaps(dt_journal.public(dt_journal.read(Path(state_dir) / "daytrade" / "journal.jsonl")), paper=bool(dt.dry_run)),
     }
 
 

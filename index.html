@@ -1446,7 +1446,11 @@
           trades: [{ date: '2026-12-16', symbol: 'NVDA', opened: '10:05', closed: '11:40', reason: 'target', r: '2.00',
                      basis: { bar: '10:05', pctOver: '0.51', tossPctOver: '0.53', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: null } },
                    { date: '2026-12-15', symbol: 'AMD', opened: '10:20', closed: '15:55', reason: 'flat', r: '-0.31', basis: null }],
-          skipped: [{ symbol: 'TSLA', at: '10:10', reason: '토스 돌파 아님: 5분 종가 401.2 ≤ 레인지 고가 401.5' }] },
+          skipped: [{ symbol: 'TSLA', at: '10:10', reason: '토스 돌파 아님: 5분 종가 401.2 ≤ 레인지 고가 401.5' }],
+          recaps: [{ date: '2026-12-16', trades: 1, wins: 1, losses: 0, totalR: '2.00', list: [{ symbol: 'NVDA', entry: '10:05', exit: '목표가', r: '2.00' }],
+                     notes: [], skipped: 3, topReasons: [{ reason: '토스 돌파 아님', n: 2 }, { reason: 'risk BLOCK', n: 1 }] },
+                   { date: '2026-12-15', trades: 1, wins: 0, losses: 1, totalR: '-0.31', list: [{ symbol: 'AMD', entry: '10:20', exit: '마감 정리', r: '-0.31' }],
+                     notes: ['AMD 10:20: 최대 +1.40R 까지 갔다가 -0.31R 로 끝남', 'AMD 10:20: 규칙 위반 (근거 없음 (재시작으로 이어받은 포지션))'], skipped: 0, topReasons: [] }] },
       },
       secret: {
         holding: qty ? { qty: String(qty), avg: avg.toFixed(4), lastPrice: String(close), purchaseAmount: (qty * avg).toFixed(2) } : null,
@@ -1780,6 +1784,14 @@
     const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${L.skipped.length}건</small></h2>${L.skipped.length
       ? `<div class="table-wrap"><table><tbody>${L.skipped.map(k => `<tr><td class="mono">${esc(k.at || '')}</td><td>${esc(k.symbol || '')}</td><td class="muted" style="font-size:0.85rem">${esc(k.reason)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
+    // 날짜별 복기 (봇이 journal 로 규칙 기반 계산, 금액 없음)
+    const rc = (L && L.recaps) || [];
+    const recapCard = !L ? '' : `<section class="card"><h2>일일 복기 <small class="muted">뉴욕 날짜 · 시각은 뉴욕</small></h2>${rc.length ? rc.map(d => `
+      <div style="padding:8px 0;border-top:1px solid var(--line)"><div><strong>${md(d.date)}</strong> <span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계 <span class="mono ${sign(d.totalR)}">${num(d.totalR) > 0 ? '+' : ''}${esc(d.totalR)}R</span>`}</span></div>
+        ${d.list.length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}`).join(' · ')}</div>` : ''}
+        ${d.notes.length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
+        <div class="muted" style="font-size:0.85rem">탈락 후보 ${d.skipped}건${d.topReasons.length ? ' · ' + d.topReasons.map(k => `${esc(k.reason)} ${k.n}`).join(', ') : ''}</div></div>`).join('')
+      : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>`;
     if (!v) {
       if (!L) {
         box.innerHTML = secret ? '<div class="empty"><strong>단타 정보 없음</strong>봇이 아직 단타 장부를 올리지 않았어요</div>'
@@ -1797,7 +1809,7 @@
           ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.opened || '?')} → ${esc(t.closed || '?')}</td>
             <td class="num mono ${sign(t.r)}">${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis)}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${skippedCard}${journalCard()}`;
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${skippedCard}${journalCard()}`;
       wireJournal();
       return;
     }
@@ -1828,7 +1840,7 @@
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
             <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis)}` : '근거 기록 없음'}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${skippedCard}${journalCard()}`;
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${skippedCard}${journalCard()}`;
     wireJournal();
   }
 
