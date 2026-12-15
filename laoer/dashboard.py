@@ -547,7 +547,8 @@ class Dashboard:
         if not seen:
             return True
         last = max(seen)
-        return (now - last).total_seconds() >= self.account_minutes * 60
+        # 30초 여유: 봇은 5분마다 깨는데 그 사이 다른 이유로 올리면(터널 등) 280초째에 깨 한 바퀴(5분)를 더 미뤘다
+        return (now - last).total_seconds() >= self.account_minutes * 60 - 30
 
     def alive_due(self, now: datetime) -> bool:
         if self.alive_minutes <= 0:

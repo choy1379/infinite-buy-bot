@@ -57,6 +57,26 @@ class TunnelTest(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertEqual(sleeps, [20.0, 40.0])
 
+    def test_url_missing_from_dns_restarts_cloudflared(self):
+        class Live:
+            terminated = False
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                self.terminated = True
+
+        t = QuickTunnel(8765, lambda u: None, sleep=lambda s: None)
+        p = Live()
+        t.resolve = lambda h, port: (_ for _ in ()).throw(OSError("NXDOMAIN"))
+        self.assertFalse(t._verify(p, "https://a-b.trycloudflare.com"))
+        self.assertTrue(p.terminated)
+        p, hosts = Live(), []
+        t.resolve = lambda h, port: hosts.append(h)
+        self.assertTrue(t._verify(p, "https://a-b.trycloudflare.com"))
+        self.assertEqual((p.terminated, hosts), (False, ["a-b.trycloudflare.com"]))
+
     def test_callback_error_does_not_break_tunnel(self):
         def boom(url):
             raise RuntimeError("github down")

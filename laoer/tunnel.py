@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import socket
 import subprocess
 import sys
 import threading
@@ -24,6 +25,7 @@ class QuickTunnel:
     def __init__(self, port: int, on_url, *, exe: str = "cloudflared", popen=subprocess.Popen, sleep=time.sleep):
         self.port, self.on_url, self.exe = port, on_url, exe
         self.popen, self.sleep = popen, sleep
+        self.resolve = socket.getaddrinfo
         self.url: str | None = None
         self.proc = None
         self.stopped = False
@@ -52,8 +54,26 @@ class QuickTunnel:
             if m:
                 log.info("외부 접속 주소: %s", m.group(0))
                 self._set(m.group(0))
+                threading.Thread(target=self._verify, args=(self.proc, m.group(0)), name="tunnel-check", daemon=True).start()
         self.proc.wait()
         self._set(None)
+
+    def _verify(self, proc, url: str, tries: int = 4, gap: float = 30.0) -> bool:
+        """주소가 DNS 에 안 올라오는 일이 있다 (2026-12-16: 주소는 나왔는데 2분 넘게 Non-existent domain).
+        그러면 페이지 실시간이 죽으니 cloudflared 를 끝내 loop 가 새 주소로 다시 켜게 한다."""
+        host = url.split("//", 1)[1]
+        for _ in range(tries):
+            self.sleep(gap)
+            if self.stopped or proc.poll() is not None:
+                return True
+            try:
+                self.resolve(host, 443)
+                return True
+            except OSError:
+                pass
+        log.warning("터널 주소 %s 가 DNS 에 없어 터널을 다시 켭니다", url)
+        proc.terminate()
+        return False
 
     def loop(self) -> None:
         delay = 10.0
