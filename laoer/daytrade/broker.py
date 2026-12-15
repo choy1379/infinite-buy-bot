@@ -61,6 +61,7 @@ class Position:
     exit_order_id: str | None = None  # 아직 정리 안 된 청산 매도 주문
     exit_attempt: int = 0         # 낸 청산 매도 주문 수 (주문 ID x1, x2, ...)
     fees: Decimal = ZERO          # 지금까지 체결된 매수·매도의 수수료+세금 (실거래)
+    basis: dict | None = None     # 진입 근거 (판단에 쓴 값, 거래 기록·알림·대시보드용). 재시작으로 이어받은 건 없음
 
 
 def client_id(date: str, symbol: str, n: int, leg: str) -> str:

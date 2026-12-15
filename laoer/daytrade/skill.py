@@ -87,6 +87,7 @@ class ExitPlan:
     stop_rule: str = ""
     target_r: float = 0.0
     flat_by: str = ""
+    volume_x: float | None = None  # min_volume_x 를 쓸 때 돌파 봉 거래량 배수 (entry.py check 값)
 
 
 @dataclass(frozen=True)
@@ -284,6 +285,9 @@ class Skill:
             trig = doc.get("trigger") or {}
             if doc.get("status") != "triggered" or trig.get("bar_index") != bar:
                 return None
+            volume_x = trig.get("volume_x")
+        else:
+            volume_x = None
         args = ["plan", "--symbol", hit.symbol, "--entry", str(hit.close), "--or-high", str(hit.range_high),
                 "--or-low", str(hit.range_low), "--setup", "orb", "--date", end.date().isoformat(),
                 "--time", _ampm(end), "--entry-bar", str(bar), "--stop", stop, "--target", target, "--json",
@@ -297,7 +301,8 @@ class Skill:
         return ExitPlan(doc["symbol"], _dec(doc["entry"]), _dec(doc["stop"]), _dec(doc["target"]),
                         _dec(doc["risk_per_share"]), date=doc.get("date") or "",
                         entry_time=doc.get("entry_time") or "", stop_rule=doc.get("stop_rule") or "",
-                        target_r=float(doc.get("target_r") or 0), flat_by=doc.get("flat_by") or "")
+                        target_r=float(doc.get("target_r") or 0), flat_by=doc.get("flat_by") or "",
+                        volume_x=None if volume_x is None else float(volume_x))
 
     # -------------------------------------------------- time machine
 

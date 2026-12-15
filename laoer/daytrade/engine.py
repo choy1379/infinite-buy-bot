@@ -37,7 +37,7 @@ from . import messages as M
 from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, _fill, client_id
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
-from .skill import Skill, SkillError
+from .skill import Skill, SkillError, to_ny
 from .tuning import apply_week
 
 log = logging.getLogger(__name__)
@@ -78,6 +78,18 @@ def pos_to_json(p: Position) -> dict:
 def pos_from_json(d: dict) -> Position:
     names = {f.name for f in fields(Position)}
     return Position(**{k: (Decimal(str(v)) if k in _DEC_FIELDS else v) for k, v in d.items() if k in names})
+
+
+def entry_basis(h, plan, toss: tuple[Decimal, Decimal] | None, params: dict) -> dict:
+    """진입 판단에 실제로 쓴 값 (거래 기록·알림·대시보드). 가격은 문자열, 시각은 돌파 봉이 끝난 뉴욕 시각."""
+    b = {"bar": to_ny(h.bar_end).strftime("%H:%M"), "close": str(h.close), "orHigh": str(h.range_high),
+         "orLow": str(h.range_low), "pctOver": str(((h.close / h.range_high - 1) * 100).quantize(CENT)),
+         "stopRule": str(params.get("stop")), "target": str(params.get("target")),
+         "minVolX": str(params.get("min_volume_x")),
+         "volX": None if plan.volume_x is None else str(plan.volume_x)}
+    if toss:
+        b["tossOrHigh"], b["tossClose"] = str(toss[0]), str(toss[1])
+    return b
 
 
 def _definite_reject(e: TossError) -> bool:
@@ -563,7 +575,7 @@ class DayTrader:
             log.info("%s risk BLOCK: %s", sym, reasons)
             self._skip(sym, "risk BLOCK: " + "; ".join(reasons))
             return "next"
-        why = self._toss_breakout(h, w)
+        why, toss = self._toss_breakout(h, w)
         if why:
             log.info("%s 토스 재확인 실패: %s", sym, why)
             self._skip(sym, why)
@@ -592,14 +604,16 @@ class DayTrader:
                     self._send(M.skip_msg(sym, d.reason))
                 return "next"
             reason = d.reason
+        basis = entry_basis(h, plan, toss, p)
         now = self.clock()  # 토스 재확인·AI 가 오래 걸렸으면 늦은 진입이 되지 않게 다시 본다
         if now >= w.entry_end or now - h.bar_end > CANDIDATE_LATE:
             self._skip(sym, "후보 처리 시간 초과")
             return "stop"
-        return self._enter(sym, qty, plan, w, reason)
+        return self._enter(sym, qty, plan, w, reason, basis)
 
-    def _toss_breakout(self, h, w: Window) -> str | None:
-        """야후로 잡은 돌파를 토스 정규장 1분봉으로 다시 본다. None = 확인, 아니면 건너뛸 이유.
+    def _toss_breakout(self, h, w: Window) -> tuple[str | None, tuple[Decimal, Decimal] | None]:
+        """야후로 잡은 돌파를 토스 정규장 1분봉으로 다시 본다. (None, (토스 레인지 고가, 5분 종가)) = 확인,
+        아니면 (건너뛸 이유, None).
         거래 없는 분은 봉이 없으니 있는 봉으로 고가·종가를 낸다. 창에 봉이 하나도 없거나 오류면 사지 않는다."""
         or_end = w.open + timedelta(minutes=15)
         try:
@@ -611,18 +625,18 @@ class DayTrader:
                 if h.bar_end - BAR <= t < h.bar_end:
                     five.append((t, Decimal(c["closePrice"])))
             if not rng or not five:
-                return "토스 1분봉 빠짐"
+                return "토스 1분봉 빠짐", None
             range_high = max(rng)
             close5 = max(five)[1]
         except (TossError, KeyError, TypeError, ValueError, ArithmeticError) as e:
-            return f"토스 1분봉 실패: {e}"[:300]
+            return f"토스 1분봉 실패: {e}"[:300], None
         if close5 <= range_high:
-            return f"토스 돌파 아님: 5분 종가 {close5} ≤ 레인지 고가 {range_high}"
+            return f"토스 돌파 아님: 5분 종가 {close5} ≤ 레인지 고가 {range_high}", None
         if abs(close5 - h.close) / h.close > TOSS_YAHOO_GAP:
-            return f"토스·야후 가격 차이: 토스 {close5} · 야후 {h.close}"
-        return None
+            return f"토스·야후 가격 차이: 토스 {close5} · 야후 {h.close}", None
+        return None, (range_high, close5)
 
-    def _enter(self, sym: str, qty: int, plan, w: Window, reason: str | None) -> str:
+    def _enter(self, sym: str, qty: int, plan, w: Window, reason: str | None, basis: dict | None = None) -> str:
         n = len(self.state["day"]["entries"]) + 1
         date = self.state["day"]["date"]
         before = self._held_qty(sym)  # 주문 상태를 모를 때 보유 증가분으로 확인
@@ -632,13 +646,13 @@ class DayTrader:
                                        "target": str(plan.target), "flat_by": _iso(w.flat_by), "before": before,
                                        "at": _iso(self.clock())}
         self.save()
-        out = self._enter_order(sym, qty, plan, w, reason, n, date, before)
+        out = self._enter_order(sym, qty, plan, w, reason, n, date, before, basis)
         self.state["pending_entry"] = None  # 예외면 남겨 둔다: 다음 감시(_settle_pending)가 토스에서 찾는다
         self.save()
         return out
 
     def _enter_order(self, sym: str, qty: int, plan, w: Window, reason: str | None, n: int, date: str,
-                     before: int | None) -> str:
+                     before: int | None, basis: dict | None = None) -> str:
         pos = None
         ambiguous: TossError | None = None
         for attempt in range(ENTER_TRIES):
@@ -682,10 +696,10 @@ class DayTrader:
             self._skip(sym, "미체결 취소")
             return "stop"
         self.state["pending_entry"] = None
-        self._open(replace(pos, stop=plan.stop, target=plan.target), w.flat_by)
+        self._open(replace(pos, stop=plan.stop, target=plan.target, basis=basis), w.flat_by)
         self._arm()
         self._send(M.entry_msg(sym, self.position.qty, self.position.entry, plan.stop, plan.target,
-                               (self.position.entry - plan.stop) * self.position.qty, reason, self.paper))
+                               (self.position.entry - plan.stop) * self.position.qty, reason, self.paper, basis))
         return "stop"
 
     def _held_qty(self, sym: str) -> int | None:
@@ -932,7 +946,8 @@ class DayTrader:
         trade = {"date": pos.date or self.state["day"]["date"], "symbol": pos.symbol, "qty": int(pos.qty),
                  "entry": str(pos.entry.quantize(CENT)), "exit": str(price.quantize(CENT)), "stop": str(pos.stop),
                  "target": str(pos.target), "reason": reason, "opened": pos.opened, "closed": _iso(self.clock()),
-                 "n": pos.n, "paper": self.paper, "gross": str(gross.quantize(CENT)), "fees": str(fees)}
+                 "n": pos.n, "paper": self.paper, "gross": str(gross.quantize(CENT)), "fees": str(fees),
+                 "basis": pos.basis}
         notes = self.ledger.record_exit(trade, pnl)
         self.position = None
         self.state["pos_flat_by"] = None

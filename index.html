@@ -327,6 +327,7 @@
   .tabs button[aria-selected="true"] { background: var(--tab-on); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.08); }
   #tabbar button { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #tabbar button.dragging { opacity: .55; cursor: grabbing; }
+  #dt tr:has(+ tr.basis) td { border-bottom: 0; }
   .cal-cell { border: 0; background: var(--soft); border-radius: 10px; }
   .cal-cell.blank { background: transparent; }
   .heat { background: var(--surface); }
@@ -1460,7 +1461,8 @@
         fx: '1380',
         daytrade: { paper: true, status: 'active', budget: '4440', equity: '4444.20', realized: '4.20', date: '2026-12-16', entries: 1, skipped: 4, maxTrades: 3, maxDailyLoss: '150', todayPnl: '12.30',
           position: { symbol: 'TSLA', qty: 5, entry: '400.10', stop: '398.00', target: '404.30' },
-          trades: [{ date: '2026-12-16', symbol: 'NVDA', qty: 12, entry: '181.20', exit: '183.80', pnl: '12.30', reason: 'target' },
+          trades: [{ date: '2026-12-16', symbol: 'NVDA', qty: 12, entry: '181.20', exit: '183.80', pnl: '12.30', reason: 'target',
+                     basis: { bar: '10:05', close: '181.02', orHigh: '180.10', orLow: '178.40', pctOver: '0.51', tossClose: '181.00', tossOrHigh: '180.05', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: null } },
                    { date: '2026-12-15', symbol: 'AMD', qty: 10, entry: '150.00', exit: '149.19', pnl: '-8.10', reason: 'flat' }] },
         account: [
           ...(qty ? [{ symbol: 'TECL', name: 'Direxion Daily Technology Bull 3X', market: 'US', currency: 'USD', qty: String(qty), avg: avg.toFixed(4), last: String(close),
@@ -1717,6 +1719,11 @@
     const st = { active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[v.status] || v.status;
     const ret = num(v.budget) ? num(v.realized) / num(v.budget) : null, p = v.position;
     const why = { target: '목표가', stop: '손절', flat: '마감 정리' };
+    // 진입 근거 한 줄 (디스코드 진입 알림과 같은 모양). 근거를 남기기 전 거래·재시작으로 이어받은 거래는 없음
+    const basis = b => !b ? '' : [`${esc(b.bar)} 봉 종가 ${usd(b.close)} &gt; 레인지 고가 ${usd(b.orHigh)} (+${esc(b.pctOver)}%)`,
+      b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
+      b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
+      `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
     box.innerHTML = `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
@@ -1736,7 +1743,8 @@
       <section class="card"><h2>최근 거래</h2>${v.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th class="num">수량</th><th class="num">진입 → 청산</th><th class="num">손익</th><th>사유</th></tr></thead><tbody>
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
-            <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>`).join('')}
+            <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
+            <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis)}` : '근거 기록 없음'}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>`;
   }
 

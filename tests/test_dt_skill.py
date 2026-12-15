@@ -166,6 +166,7 @@ class TestRealScriptsOffline(Base):
         self.assertEqual((p.symbol, p.entry, p.stop, p.target, p.risk_per_share),
                          ("TSLA", Decimal("364.18"), Decimal("358.32"), Decimal("370.04"), Decimal("5.86")))
         self.assertEqual((p.date, p.entry_time), ("2026-10-19", "10:15 AM"))
+        self.assertIsNone(p.volume_x)  # 거래량 조건을 안 쓰면 값 없음
 
     def test_exit_plan_min_volume_moves_trigger_returns_none(self):
         # with --min-volume-x 1 the 10:10 bar is too thin; the trigger moves to 10:35 (SKILL.md reel)
@@ -174,7 +175,9 @@ class TestRealScriptsOffline(Base):
         sk = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 40),
                    offline={"entry": FIX / "trader-entry" / "TSLA-2026-10-19-5m.json"})
         self.assertIsNone(sk.exit_plan(hit, "or-mid", "2R", 1.0))
-        self.assertIsNotNone(sk.exit_plan(hit, "or-mid", "2R", 0.5))
+        p = sk.exit_plan(hit, "or-mid", "2R", 0.5)
+        self.assertIsNotNone(p)
+        self.assertGreaterEqual(p.volume_x, 0.5)  # 진입 근거에 남길 돌파 봉 거래량 배수
 
     def test_size_real(self):
         sk = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 15))

@@ -365,6 +365,12 @@ class EngineTest(unittest.TestCase):
         self.assertTrue(any(t.startswith("[단타] 청산 NVDA 목표 도달 +$25.97 · 장부 $4,465.97") for t in self.cap.titles()))
         self.assertEqual(eng.ledger.equity(), D("4465.97"))  # 모의 수수료 0.1%×2 = $2.03
         self.assertEqual(self.awake[-1], False)
+        # 진입 근거: 판단에 쓴 값이 거래 기록에 남고, 알림에 한 줄로
+        b = eng.ledger.trades[-1]["basis"]
+        self.assertEqual((b["bar"], b["stopRule"], b["target"], b["volX"]), ("10:00", "or-mid", "2R", None))
+        self.assertTrue(b["tossClose"] and b["tossOrHigh"] and b["orHigh"] and b["close"])
+        self.assertEqual(entry.lines[0], "근거 10:00 봉 종가 $100.00 > 레인지 고가 $99.00 (+1.01%) · 토스 $100.00 > $99.00"
+                                         " · 거래량 조건 없음 · 손절 or-mid · 목표 2R")
         # 장 마감 뒤 → 하루 결과 + 복기 (한 번만)
         self.at(et(16, 1))
         self.at(et(16, 10))

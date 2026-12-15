@@ -38,10 +38,25 @@ def _mmdd(date: str) -> str:
     return f"{date[5:7]}/{date[8:10]}" if len(date) >= 10 else date
 
 
-def entry_msg(symbol: str, qty: int, price, stop, target, risk, ai_reason: str | None, paper: bool) -> Message:
+def basis_line(b: dict | None) -> str:
+    """진입 근거 한 줄. 예: 근거 10:05 봉 종가 $183.20 > 레인지 고가 $182.10 (+0.60%) · 토스 $183.18 > $182.05 · ..."""
+    if not b:
+        return ""
+    parts = [f"근거 {b.get('bar', '')} 봉 종가 {usd(b.get('close'))} > 레인지 고가 {usd(b.get('orHigh'))} (+{b.get('pctOver')}%)"]
+    if b.get("tossClose"):
+        parts.append(f"토스 {usd(b['tossClose'])} > {usd(b.get('tossOrHigh'))}")
+    min_x = float(b.get("minVolX") or 0)
+    parts.append(f"거래량 {float(b['volX']):.1f}배 (기준 {min_x:g}배)" if b.get("volX") else "거래량 조건 없음")
+    parts.append(f"손절 {b.get('stopRule')} · 목표 {b.get('target')}")
+    return " · ".join(parts)
+
+
+def entry_msg(symbol: str, qty: int, price, stop, target, risk, ai_reason: str | None, paper: bool,
+              basis: dict | None = None) -> Message:
     title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} · 목표 {usd(target)} "
              f"(위험 {usd(risk)})")
-    lines = [f"AI: {clean(ai_reason, REASON_MAX)}" if ai_reason is not None else "AI 꺼짐 — 스킬 규칙만으로 진입"]
+    lines = [basis_line(basis)] if basis else []
+    lines.append(f"AI: {clean(ai_reason, REASON_MAX)}" if ai_reason is not None else "AI 꺼짐 — 스킬 규칙만으로 진입")
     if paper:
         lines.append("모의 실행 (주문 없음)")
     return Message(title, lines, "info")

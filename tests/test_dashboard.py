@@ -332,12 +332,15 @@ class DaytradeViewTest(unittest.TestCase):
     def test_reads_current_mode_only(self):
         write_daytrade(self.dir, trades=[
             {"date": "2026-12-15", "symbol": "AMD", "qty": 10, "entry": "150.00", "exit": "149.19", "pnl": "-8.10", "reason": "flat"},
-            {"date": "2026-12-16", "symbol": "NVDA", "qty": 12, "entry": "181.20", "exit": "183.80", "pnl": "12.30", "reason": "target"}],
+            {"date": "2026-12-16", "symbol": "NVDA", "qty": 12, "entry": "181.20", "exit": "183.80", "pnl": "12.30", "reason": "target",
+             "basis": {"bar": "10:05", "close": "181.00", "orHigh": "180.10"}}],
             position={"symbol": "TSLA", "qty": 5, "entry": "400.10", "stop": "398.00", "target": "404.30", "opened": "x", "target_order_id": "t"})
         v = daytrade_view(self.dir, DT)
         self.assertEqual((v["equity"], v["realized"], v["todayPnl"]), ("4444.20", "4.20", "12.30"))
         self.assertEqual((v["entries"], v["skipped"], v["maxTrades"], v["status"], v["paper"]), (1, 2, 3, "active", True))
         self.assertEqual([t["symbol"] for t in v["trades"]], ["NVDA", "AMD"])  # 최근 것 먼저
+        self.assertEqual(v["trades"][0]["basis"]["orHigh"], "180.10")
+        self.assertIsNone(v["trades"][1]["basis"])  # 근거를 남기기 전 거래
         self.assertEqual(v["position"]["symbol"], "TSLA")
         self.assertNotIn("target_order_id", v["position"])
 
