@@ -596,19 +596,20 @@ class DayTrader:
 
     def _toss_breakout(self, h, w: Window) -> str | None:
         """야후로 잡은 돌파를 토스 정규장 1분봉으로 다시 본다. None = 확인, 아니면 건너뛸 이유.
-        확인 못 하면(오류·빠진 분) 사지 않는다."""
-        or_mins = [w.open + timedelta(minutes=i) for i in range(15)]
-        bar_mins = [h.bar_end - BAR + timedelta(minutes=i) for i in range(5)]
+        거래 없는 분은 봉이 없으니 있는 봉으로 고가·종가를 낸다. 창에 봉이 하나도 없거나 오류면 사지 않는다."""
+        or_end = w.open + timedelta(minutes=15)
         try:
-            bars = {}
-            for c in self.toss.candles_1m(h.symbol.upper()):
+            rng, five = [], []
+            for c in self.toss.candles_1m(h.symbol.upper(), since=w.open):
                 t = _t(c["timestamp"])
-                if w.open <= t < w.close:
-                    bars[t] = c
-            if any(t not in bars for t in or_mins + bar_mins):
+                if w.open <= t < or_end:
+                    rng.append(Decimal(c["highPrice"]))
+                if h.bar_end - BAR <= t < h.bar_end:
+                    five.append((t, Decimal(c["closePrice"])))
+            if not rng or not five:
                 return "토스 1분봉 빠짐"
-            range_high = max(Decimal(bars[t]["highPrice"]) for t in or_mins)
-            close5 = Decimal(bars[bar_mins[-1]]["closePrice"])
+            range_high = max(rng)
+            close5 = max(five)[1]
         except (TossError, KeyError, TypeError, ValueError, ArithmeticError) as e:
             return f"토스 1분봉 실패: {e}"[:300]
         if close5 <= range_high:

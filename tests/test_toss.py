@@ -6,6 +6,7 @@ import threading
 import unittest
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -185,6 +186,31 @@ class TossClientTest(unittest.TestCase):
         self.fake.valid_token = "rotated-elsewhere"
         self.assertEqual(c.price("TECL"), D("101.25"))
         self.assertEqual(self.fake.tokens_issued, 2)
+
+    def test_candles_follow_next_before_until_since(self):
+        kst = timezone(timedelta(hours=9))
+
+        def page(start, n, nxt):  # start 부터 거꾸로 n 분
+            return {"result": {"nextBefore": nxt, "candles": [
+                {"timestamp": (start - timedelta(minutes=i)).isoformat(timespec="milliseconds")} for i in range(n)]}}
+
+        p1 = page(datetime(2026, 12, 16, 3, 0, tzinfo=kst), 200, "b1")   # 13:00 ET 부터 09:41 ET 까지
+        p2 = page(datetime(2026, 12, 15, 23, 40, tzinfo=kst), 200, "b2")  # 09:40 ET 부터 (개장 포함)
+        seen = []
+
+        def fake_call(method, path, *, params=None, retry=True):
+            seen.append(params.get("before"))
+            return [p1, p2, page(datetime(2026, 12, 15, 20, 20, tzinfo=kst), 200, "b3")][len(seen) - 1]
+
+        c = TossClient("i", "s")
+        c._call = fake_call
+        open_ = datetime(2026, 12, 15, 23, 30, tzinfo=kst)  # 09:30 ET
+        rows = c.candles_1m("NVDA", since=open_)
+        self.assertEqual(seen, [None, "b1"])
+        self.assertEqual(len(rows), 400)
+        seen.clear()
+        self.assertEqual(len(c.candles_1m("NVDA")), 200)  # since 없으면 한 페이지
+        self.assertEqual(seen, [None])
 
     def test_orderbook_request(self):
         r = self.client().orderbook("TECL")

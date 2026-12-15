@@ -21,6 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -318,12 +319,20 @@ class TossClient:
             raise
         return Decimal(r["sellableQuantity"])
 
-    def candles_1m(self, symbol: str, count: int = 200) -> list[dict]:
+    def candles_1m(self, symbol: str, since: datetime | None = None, count: int = 200) -> list[dict]:
         """1분봉 원본 (최신부터): {timestamp(분 시작, +09:00), openPrice, highPrice, lowPrice, closePrice, volume}.
-        프리·애프터마켓과 주간거래 봉도 섞여 온다."""
-        # shortcut: 한 페이지(최근 200분)만 — 12:50 ET 쯤부터 개장 레인지가 빠져 단타 돌파 확인이 실패(건너뜀), 오후 진입이 필요하면 before 로 다음 페이지를 붙인다
+        프리·애프터마켓과 주간거래 봉도 섞여 온다. since 를 주면 가장 오래된 봉이 since 이하가 될 때까지
+        nextBefore 로 페이지를 더 받는다 (최대 3페이지 = 600분, 정규장 전체)."""
+        out: list[dict] = []
         params = {"symbol": symbol, "interval": "1m", "count": count}
-        return self._call("GET", "/api/v1/candles", params=params, retry=False)["result"]["candles"]
+        for _ in range(3):
+            result = self._call("GET", "/api/v1/candles", params=params, retry=False)["result"]
+            out += result["candles"]
+            nxt = result.get("nextBefore")
+            if since is None or not out or not nxt or datetime.fromisoformat(out[-1]["timestamp"]) <= since:
+                break
+            params = {**params, "before": nxt}
+        return out
 
     def market_calendar_us(self) -> dict:
         return self._call("GET", "/api/v1/market-calendar/US")["result"]

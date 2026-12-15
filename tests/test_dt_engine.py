@@ -72,8 +72,8 @@ class FakeToss:
     def market_calendar_us(self):
         return self.calendar
 
-    def candles_1m(self, symbol, count=200):
-        self.calls.append(("candles", symbol))
+    def candles_1m(self, symbol, since=None, count=200):
+        self.calls.append(("candles", symbol, since))
         if isinstance(self.candles, Exception):
             raise self.candles
         return day_candles() if self.candles is None else self.candles
@@ -421,7 +421,7 @@ class EngineTest(unittest.TestCase):
         self.skill.hits = [hit("NVDA", et(10, 0))]
         self.at(et(9, 30))
         self.at(et(10, 0, 5))
-        self.assertIn(("candles", "NVDA"), self.toss.calls)
+        self.assertIn(("candles", "NVDA", et(9, 30)), self.toss.calls)
         self.assertEqual([e[0] for e in self.broker.entered], ["NVDA"])
         self.assertEqual(self.eng.state["day"]["skipped"], [])
 
@@ -442,8 +442,24 @@ class EngineTest(unittest.TestCase):
     def test_toss_yahoo_mismatch_skips(self):
         self.assertTrue(self._toss_skip(day_candles(close="100.6")).startswith("토스·야후 가격 차이"))
 
-    def test_toss_missing_minute_skips(self):
-        self.assertEqual(self._toss_skip(day_candles(missing={et(9, 57)})), "토스 1분봉 빠짐")
+    def test_toss_missing_minutes_still_confirm(self):
+        self.make()  # 거래 없는 분은 봉이 없다: 있는 봉의 고가·마지막 종가로 본다
+        self.toss.candles = day_candles(missing={et(9, 30), et(9, 44), et(9, 59)})
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual([e[0] for e in self.broker.entered], ["NVDA"])
+
+    def test_toss_afternoon_breakout_confirms(self):
+        self.make()  # 13:00 봉은 토스 2페이지가 필요하다 (페이지 넘김은 test_toss)
+        self.skill.hits = [hit("NVDA", et(13, 0))]
+        self.at(et(9, 30))
+        self.at(et(13, 0, 5))
+        self.assertEqual([e[0] for e in self.broker.entered], ["NVDA"])
+
+    def test_toss_empty_window_skips(self):
+        empty = {et(9, 55) + timedelta(minutes=i) for i in range(5)}
+        self.assertEqual(self._toss_skip(day_candles(missing=empty)), "토스 1분봉 빠짐")
 
     def test_toss_error_skips(self):
         self.assertIn("down", self._toss_skip(TossError(503, "x", "down")))
