@@ -114,6 +114,10 @@ class AI:
         self._cost = Decimal(0)
         self._cost_day: date | None = None
         self.available = bool(cfg.enabled) and (client is not None or _sdk() is not None)
+        # 꺼진 이유 (시작 알림용). 키 값은 절대 넣지 않는다.
+        self.unavailable_reason = (
+            "" if self.available else "AI 설정 꺼짐" if not cfg.enabled else "anthropic 패키지 없음"
+        )
 
     # ---- 공개 메서드 ----
 
@@ -165,9 +169,20 @@ class AI:
             sdk = _sdk()
             if sdk is None:
                 raise _Fail("anthropic 패키지 없음")
-            # api_key 가 비면 SDK 기본 자격증명 (ANTHROPIC_API_KEY / ant auth login)
-            self._client = sdk.Anthropic(api_key=self.cfg.api_key) if self.cfg.api_key else sdk.Anthropic()
+            # api_key 가 비면 SDK 기본 자격증명 (ANTHROPIC_API_KEY / ant auth login).
+            # 생성은 네트워크를 안 타므로 여기서 실패하면 설정 문제 → 규칙만으로 돈다.
+            try:
+                self._client = sdk.Anthropic(api_key=self.cfg.api_key) if self.cfg.api_key else sdk.Anthropic()
+            except Exception as e:  # noqa: BLE001 — 메시지엔 키가 섞일 수 있어 타입 이름만 쓴다
+                self._disable(f"클라이언트 생성 실패 ({type(e).__name__})")
+                raise _Fail(self.unavailable_reason) from e
         return self._client
+
+    def _disable(self, reason: str):
+        """키 없음·잘못된 키처럼 다시 불러도 안 될 실패: 이후 호출은 AI 없이 (스펙: 스킬 규칙만으로)."""
+        self.available = False
+        self.unavailable_reason = reason
+        log.warning("AI 끔: %s", reason)
 
     def _roll_day(self):
         today = self._now().astimezone(KST).date()
@@ -204,6 +219,12 @@ class AI:
         except _Fail:
             raise
         except Exception as e:  # noqa: BLE001 — 아래에서 SDK 타입별로 이유를 붙인다
+            if sdk is not None and isinstance(e, sdk.AuthenticationError):
+                self._disable("인증 실패 (401): API 키·로그인 확인")
+                raise _Fail(self.unavailable_reason) from e
+            if sdk is not None and isinstance(e, sdk.PermissionDeniedError):
+                self._disable("권한 없음 (403): API 키 권한 확인")
+                raise _Fail(self.unavailable_reason) from e
             raise _Fail(_error_reason(sdk, e)) from e
         self._add_usage(response)
         # refusal 이면 content 를 읽지 않는다 (fallback 체인 전체가 거절한 경우)

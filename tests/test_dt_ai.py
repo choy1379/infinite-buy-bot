@@ -34,12 +34,19 @@ def fake_sdk():
     class RateLimitError(APIStatusError):
         pass
 
+    class AuthenticationError(APIStatusError):
+        pass
+
+    class PermissionDeniedError(APIStatusError):
+        pass
+
     class Anthropic:
         def __init__(self, **kw):
             m.created.append(kw)
 
     m.APIError, m.APIConnectionError, m.APITimeoutError = APIError, APIConnectionError, APITimeoutError
     m.APIStatusError, m.RateLimitError, m.Anthropic = APIStatusError, RateLimitError, Anthropic
+    m.AuthenticationError, m.PermissionDeniedError = AuthenticationError, PermissionDeniedError
     m.created = []
     return m
 
@@ -110,6 +117,41 @@ class AITest(unittest.TestCase):
             d = AI(CFG, client=c).decide({})
         self.assertFalse(d.go)
         self.assertTrue(d.reason.startswith("AI 응답 없음:"))
+
+    def test_auth_error_disables_ai(self):
+        for exc, code in ((self.sdk.AuthenticationError("bad sk-secret", 401), "401"),
+                          (self.sdk.PermissionDeniedError("no sk-secret", 403), "403")):
+            c = FakeClient(exc)
+            ai = AI(AIConfig(True, "claude-opus-5-5", "sk-secret"), client=c)
+            self.assertTrue(ai.available)
+            self.assertEqual(ai.unavailable_reason, "")
+            with self.assertLogs("laoer.daytrade.ai", "WARNING"):
+                d = ai.decide({})
+            self.assertFalse(d.go)
+            self.assertIs(ai.available, False)
+            self.assertIn(code, ai.unavailable_reason)
+            self.assertNotIn("sk-secret", ai.unavailable_reason + d.reason)
+            # 이후 호출은 API 를 부르지 않는다
+            self.assertFalse(ai.decide({}).go)
+            self.assertEqual(ai.review({}), "")
+            self.assertEqual(ai.propose({}), [])
+            self.assertEqual(len(c.calls), 1)
+
+    def test_client_construction_failure_disables_ai(self):
+        def boom(**kw):
+            raise TypeError("no credentials")
+
+        self.sdk.Anthropic = boom
+        ai = AI(CFG)
+        with self.assertLogs("laoer.daytrade.ai", "WARNING"):
+            self.assertFalse(ai.decide({}).go)
+        self.assertIs(ai.available, False)
+        self.assertIn("클라이언트 생성 실패", ai.unavailable_reason)
+
+    def test_unavailable_reason_initial(self):
+        self.assertEqual(AI(AIConfig(False, "claude-opus-5-5", "")).unavailable_reason, "AI 설정 꺼짐")
+        with mock.patch.dict(sys.modules, {"anthropic": None}):
+            self.assertEqual(AI(CFG).unavailable_reason, "anthropic 패키지 없음")
 
     def test_decide_refusal_skips(self):
         # refusal 이면 content 를 읽지 않는다 (여기 text 가 go 여도 skip)
