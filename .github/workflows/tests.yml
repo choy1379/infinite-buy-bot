@@ -1,0 +1,25 @@
+name: tests
+
+# main 에 올라오는 커밋과 PR 마다 테스트. 서버 PC 의 자동 배포(auto-deploy.ps1)는 이 검사가 성공한 커밋만 가져간다.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: windows-latest   # 서버 PC 와 같은 Windows (스킬 스크립트를 py 런처로 부름)
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: 시간대 데이터 (Windows 에는 IANA 시간대가 없음)
+        run: python -m pip install --quiet tzdata
+      - name: 테스트
+        run: py -3 -m unittest discover -s tests
