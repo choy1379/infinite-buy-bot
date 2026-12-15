@@ -55,6 +55,22 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(len(notes), 1)
         self.assertEqual(lg.loss_limit(D("50")), D("50"))
 
+    def test_half_mode_further_drop_repauses(self):
+        lg = self.ledger()
+        lg.record_exit({"date": "2026-12-15"}, D("-940"))  # equity 3500
+        lg.on_new_session("2026-12-22", lambda s: 5)
+        self.assertEqual(lg.half_start_equity, D("3500"))
+        self.assertEqual(lg.record_exit({"date": "2026-12-23"}, D("-20")), [])  # 3480 > 3278
+        self.assertEqual(lg.mode, "half")
+        notes = lg.record_exit({"date": "2026-12-24"}, D("-210"))  # 3270 < 3278
+        self.assertEqual(lg.mode, "paused")
+        self.assertEqual(lg.paused_until, "2026-12-24")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("3,270.00", notes[0])
+        lg.on_new_session("2026-12-31", lambda s: 5)
+        self.assertEqual(lg.half_start_equity, D("3270"))
+        self.assertEqual(self.ledger().half_start_equity, D("3270"))
+
     def test_state_survives_reload(self):
         lg = self.ledger()
         lg.record_exit({"date": "2026-12-15"}, D("-889"))

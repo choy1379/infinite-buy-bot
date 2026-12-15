@@ -37,6 +37,7 @@ class Ledger:
         self.paused_until: str | None = None
         self.params: dict = {}
         self.params_prev: dict | None = None
+        self.half_start_equity: Decimal | None = None
         self._load()
 
     @property
@@ -58,6 +59,8 @@ class Ledger:
         self.paused_until = d.get("paused_until")
         self.params = d.get("params", {})
         self.params_prev = d.get("params_prev")
+        h = d.get("half_start_equity")
+        self.half_start_equity = Decimal(h) if h is not None else None
 
     def save(self) -> None:
         data = self._read_all()  # 다른 장부 키를 보존
@@ -68,6 +71,7 @@ class Ledger:
             "paused_until": self.paused_until,
             "params": self.params,
             "params_prev": self.params_prev,
+            "half_start_equity": None if self.half_start_equity is None else str(self.half_start_equity),
         }
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
@@ -88,7 +92,16 @@ class Ledger:
             notes.append(f"[단타] 장부 {_usd(eq)} — 정지선 {_usd(line)} 아래라 {self.pause_days}거래일 쉽니다")
         elif self.mode == "half" and eq >= line:
             self.mode = "active"
+            self.half_start_equity = None
             notes.append(f"[단타] 장부 회복 {_usd(eq)} — 원래 한도로 복귀")
+        elif self.mode == "half" and self.half_start_equity is not None \
+                and eq < self.half_start_equity - self.budget * 5 / 100:
+            floor = self.half_start_equity - self.budget * 5 / 100
+            self.mode = "paused"
+            self.paused_until = trade.get("date") or date.today().isoformat()
+            self.half_start_equity = None
+            notes.append(f"[단타] 재개 뒤 장부 {_usd(eq)} — 재개 시점보다 5% 넘게 빠져({_usd(floor)} 아래) "
+                         f"{self.pause_days}거래일 다시 쉽니다")
         self.save()
         return notes
 
@@ -99,6 +112,7 @@ class Ledger:
             return []
         self.mode = "half"
         self.paused_until = None
+        self.half_start_equity = self.equity()
         self.save()
         return ["[단타] 쉬는 기간 끝 — 1회 손실 한도 절반($25)으로 재개 "
                 f"(장부 {_usd(self.equity())}, 정지선 {_usd(self.stop_line)})"]
