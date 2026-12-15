@@ -378,6 +378,9 @@ class DaytradePayloadTest(unittest.TestCase):
                                               "tossClose": "181.00", "tossOrHigh": "180.00", "stopRule": "or-mid",
                                               "target": "2R", "minVolX": "0", "volX": None}}])
         eng = json.loads((sd / "daytrade_engine.json").read_text(encoding="utf-8"))
+        eng["paper"]["day"]["watch"] = {"at": "2026-12-16T15:35:10+00:00", "bar": "10:30", "note": "secret note", "items": [
+            {"symbol": "AMD", "pctOver": "-0.42", "volX": "1.10", "needVolX": "1.5", "breakout": False, "volumeOk": False,
+             "close": "163.20"}]}
         eng["paper"]["day"]["skipped"] = [{"symbol": "AMD", "at": "2026-12-16T15:10:00+00:00",
                                            "reason": "risk BLOCK: loss $63.20 > max $50.00; 12 shares"}]
         (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
@@ -387,6 +390,9 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual((t["basis"]["pctOver"], t["basis"]["tossPctOver"]), ("0.51", "0.56"))
         self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK"}])
         self.assertEqual(log["recaps"], [])  # journal 이 아직 없으면 빈 복기
+        self.assertEqual(log["watch"], {"at": "10:35", "bar": "10:30", "note": None, "items": [  # 모르는 note·가격은 뺌
+            {"symbol": "AMD", "pctOver": "-0.42", "volX": "1.10", "needVolX": "1.5", "breakout": False, "volumeOk": False,
+             "error": None}]})
         self.assertIsNone(log["position"])
         eng = json.loads((sd / "daytrade_engine.json").read_text(encoding="utf-8"))
         eng["paper"]["position"] = {"symbol": "TSLA", "qty": 5, "entry": "400.10", "stop": "398.00", "target": "404.30",
@@ -408,7 +414,7 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual((log["recaps"][0]["date"], log["recaps"][0]["totalR"]), ("2026-12-16", "2.00"))
         (sd / "daytrade" / "journal.jsonl").unlink()  # 아래 journal 공개본 검사는 빈 journal 에서 시작
         text = json.dumps(log)
-        for secret in ("181.2", "184.6", "179.5", "57.12", "17", "4497", "63.2", "180.1"):
+        for secret in ("181.2", "184.6", "179.5", "57.12", "17", "4497", "63.2", "180.1", "163.2"):
             self.assertNotIn(secret, text)
 
         pub = FakePublisher()

@@ -1124,6 +1124,36 @@ class FinalFixTest(unittest.TestCase):
         self.assertEqual(self.skill.daily_calls, 2)
         self.assertEqual(self.eng.state["day"]["watchlist"], ["NVDA", "AMD", "AAPL", "TECL"])
 
+    def test_watch_status_after_scan(self):
+        self.make()
+        self.toss.candles = day_candles(or_high="100", close="99.5")
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        w = self.eng.state["day"]["watch"]
+        self.assertEqual((w["bar"], w["note"]), ("09:55", None))
+        self.assertEqual([i["symbol"] for i in w["items"]], ["NVDA", "AMD"])  # TECL·보유 AAPL 은 뺌
+        self.assertEqual(w["items"][0], {"symbol": "NVDA", "pctOver": "-0.50", "volX": "1.00", "needVolX": None,
+                                         "breakout": False, "volumeOk": True})
+        self.toss.candles = TossError(503, "x", "down")  # 실패해도 매매는 그대로, 종목만 오류 표시
+        self.skill.hits = [hit("NVDA", et(10, 5))]
+        self.at(et(10, 5, 5))
+        self.assertEqual(self.broker.entered, [])  # 토스 1분봉 실패라 진입 안 함 (기존 규칙)
+        self.assertEqual(self.eng.state["day"]["watch"]["items"], [{"symbol": "NVDA", "error": "fetch"}])  # 첫 오류에서 멈춤
+        self.toss.candles = None
+        self.ai.go["NVDA"] = Decision(False, "아님")
+        self.ai.on_decide = lambda: self.clock.sleep(60)  # 후보 판단이 길어 봉 종료 뒤 60초 넘으면 감시 현황은 시작 안 함
+        self.skill.hits = [hit("NVDA", et(10, 10))]
+        self.at(et(10, 10, 5))
+        self.assertEqual(self.eng.state["day"]["watch"]["items"], [])
+
+    def test_watch_status_holding(self):
+        self.make()
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.eng.state["day"]["watch"]["note"], "holding")
+
     def test_slow_orb_scan_skips_bar(self):
         self.make()
         self.skill.on_orb = lambda: self.clock.sleep(70)

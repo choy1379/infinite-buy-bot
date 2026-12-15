@@ -1465,6 +1465,10 @@
                      basis: { bar: '10:05', pctOver: '0.51', tossPctOver: '0.53', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: null } },
                    { date: '2026-12-15', symbol: 'AMD', opened: '10:20', closed: '15:55', reason: 'flat', r: '-0.31', basis: null }],
           skipped: [{ symbol: 'TSLA', at: '10:10', reason: '토스 돌파 아님: 5분 종가 401.2 ≤ 레인지 고가 401.5' }],
+          watch: { at: '10:35', bar: '10:30', note: null, items: [
+            { symbol: 'AMD', pctOver: '-0.42', volX: '1.10', needVolX: '1.5', breakout: false, volumeOk: false },
+            { symbol: 'AAPL', pctOver: '0.18', volX: '0.90', needVolX: '1.5', breakout: true, volumeOk: false },
+            { symbol: 'META', pctOver: '-1.05', volX: '2.10', needVolX: '1.5', breakout: false, volumeOk: true }] },
           recaps: [{ date: '2026-12-16', trades: 1, wins: 1, losses: 0, totalR: '2.00', list: [{ symbol: 'NVDA', entry: '10:05', exit: '목표가', r: '2.00' }],
                      notes: [], skipped: 3, topReasons: [{ reason: '토스 돌파 아님', n: 2 }, { reason: 'risk BLOCK', n: 1 }] },
                    { date: '2026-12-15', trades: 1, wins: 0, losses: 1, totalR: '-0.31', list: [{ symbol: 'AMD', entry: '10:20', exit: '마감 정리', r: '-0.31' }],
@@ -1803,6 +1807,20 @@
     const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${L.skipped.length}건</small></h2>${L.skipped.length
       ? `<div class="table-wrap"><table><tbody>${L.skipped.map(k => `<tr><td class="mono">${esc(k.at || '')}</td><td>${esc(k.symbol || '')}</td><td class="muted" style="font-size:0.85rem">${esc(k.reason)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
+    // 감시 현황 (봇이 5분 봉마다 남김, % 와 배수만): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
+    const W = L && L.watch, wnote = { holding: '보유 중이라 새 후보는 보지 않아요', paused: '신규 진입을 멈춘 상태예요 (손실 한도 등)',
+      max_trades: '오늘 진입 횟수를 다 써서 감시를 끝냈어요', no_watchlist: '오늘 감시 목록이 비었어요' };
+    const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
+      it.breakout ? '' : `레인지 고가 돌파까지 +${esc((-num(it.pctOver)).toFixed(2))}%`,
+      it.volumeOk ? '' : `거래량 ${esc(it.needVolX)}배 이상 필요`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
+    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.at ? `마지막 확인 ${esc(W.at)} (${esc(W.bar || '?')} 봉) · 뉴욕` : ''}</small></h2>${!W
+      ? '<p class="muted" style="margin:0">아직 확인 전이에요 (장중 09:50부터 5분 봉마다)</p>'
+      : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${W.items.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>종목</th><th class="num">레인지 고가 대비</th><th class="num">거래량</th><th>남은 조건</th></tr></thead><tbody>
+          ${W.items.map(it => `<tr><td>${esc(it.symbol)}</td><td class="num mono ${it.error ? '' : sign(it.pctOver)}">${it.error || it.pctOver == null ? '' : (num(it.pctOver) > 0 ? '+' : '') + esc(it.pctOver) + '%'}</td>
+            <td class="num mono">${it.volX == null ? '' : esc(it.volX) + '배'}${it.needVolX ? ` <small class="muted">/ ${esc(it.needVolX)}배</small>` : ''}</td><td style="font-size:0.85rem">${wneed(it)}</td></tr>`).join('')}
+          </tbody></table></div>
+        <p class="muted" style="margin:6px 0 0;font-size:0.78rem">토스 1분봉으로 낸 근사치예요. 진입은 5분 봉마다 스캐너·토스 재확인·위험 점검으로 정해요.</p>` : (W.note ? '' : '<p class="muted" style="margin:0">지켜볼 종목 없음</p>')}`}</section>`;
     // 날짜별 복기 (봇이 journal 로 규칙 기반 계산, 금액 없음)
     const rc = (L && L.recaps) || [];
     const recapCard = !L ? '' : `<section class="card"><h2>일일 복기 <small class="muted">뉴욕 날짜 · 시각은 뉴욕</small></h2>${rc.length ? rc.map(d => `
@@ -1825,6 +1843,7 @@
       </section>
       <section class="card"><h2>보유</h2>${L.position ? `<div><strong>${esc(L.position.symbol)}</strong> <span class="muted mono">${esc(L.position.opened || '?')} 진입</span></div>
         <div class="muted" style="font-size:0.85rem">${pbasis(L.position.basis)}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      ${watchCard}
       <section class="card"><h2>최근 거래</h2>${L.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th>진입 → 청산</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
           ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.opened || '?')} → ${esc(t.closed || '?')}</td>
@@ -1857,6 +1876,7 @@
           <div><dt>손절</dt><dd class="mono down">${usd(p.stop)}</dd></div>
           <div><dt>목표</dt><dd class="mono up">${usd(p.target)}</dd></div></dl>
         <div class="muted" style="font-size:0.85rem;margin-top:6px">${p.basis ? `근거 ${basis(p.basis)}` : '근거 기록 없음'}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      ${watchCard}
       <section class="card"><h2>최근 거래</h2>${v.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th class="num">수량</th><th class="num">진입 → 청산</th><th class="num">손익</th><th>사유</th></tr></thead><tbody>
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>

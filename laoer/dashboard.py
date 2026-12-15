@@ -149,6 +149,9 @@ def _ny_hm(iso) -> str | None:
         return None
 
 
+WATCH_NOTES = ("holding", "paused", "max_trades", "no_watchlist")
+
+
 def daytrade_public(state_dir, dt) -> dict | None:
     """비밀번호 없이 읽는 단타 기록 (복기용). 금액·수량·장부는 빼고 종목·시각(뉴욕)·사유·R 배수·근거(%)만. 저장소가 공개라 누구나 본다."""
     v = daytrade_view(state_dir, dt)
@@ -178,6 +181,15 @@ def daytrade_public(state_dir, dt) -> dict | None:
             out["tossPctOver"] = None
         return out
 
+    def watch(w):  # 감시 현황: 허용한 키·값만 (가격·수량 없음, % 와 배수만)
+        if not isinstance(w, dict):
+            return None
+        keys = ("symbol", "pctOver", "volX", "needVolX", "breakout", "volumeOk", "error")
+        return {"at": _ny_hm(w.get("at")), "bar": w.get("bar"),
+                "note": w.get("note") if w.get("note") in WATCH_NOTES else None,
+                "items": [{**{k: it.get(k) for k in keys}, "error": it.get("error") if it.get("error") in ("fetch", "no_data") else None}
+                          for it in (w.get("items") or []) if isinstance(it, dict)]}
+
     pos = v.get("position")
     return {
         "paper": v["paper"], "status": v["status"], "date": v["date"],
@@ -190,6 +202,8 @@ def daytrade_public(state_dir, dt) -> dict | None:
         "skipped": [{"symbol": s.get("symbol"), "at": _ny_hm(s.get("at")),
                      "reason": public_text(s.get("reason"))}
                     for s in (day.get("skipped") or [])[-40:]],
+        # 감시 현황 (5분 봉마다 엔진이 남김): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
+        "watch": watch(day.get("watch")),
         # 날짜별 복기 (journal 로 규칙 기반 계산, 금액·수량 없음): journal 이 덧붙기만 하니 날마다 쌓인다
         "recaps": dt_journal.recaps(dt_journal.public(dt_journal.read(Path(state_dir) / "daytrade" / "journal.jsonl")), paper=bool(dt.dry_run)),
     }

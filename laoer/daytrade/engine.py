@@ -56,6 +56,8 @@ SESSIONS_KEEP = 60
 TARGET_LOOKUP_EVERY = timedelta(minutes=1)  # 목표 주문 ID 가 없을 때 미체결 목록에서 다시 찾는 간격
 WATCHLIST_RETRY = 300.0                # 장 전 감시 목록 만들기가 실패하면 이 초 뒤 다시
 MAX_WAIT = 1800.0
+WATCH_MAX = 8                          # 감시 현황 카드 종목 수 (종목마다 토스 1분봉 1회, 진입 판단 뒤에만)
+WATCH_BUDGET = timedelta(seconds=60)   # 봉 종료 뒤 이 시간이 지나면 감시 현황 계산을 멈춘다 (다음 봉 스캔 보호)
 TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
 
@@ -91,6 +93,32 @@ def entry_basis(h, plan, toss: tuple[Decimal, Decimal] | None, params: dict) -> 
     if toss:
         b["tossOrHigh"], b["tossClose"] = str(toss[0]), str(toss[1])
     return b
+
+
+def watch_item(symbol: str, candles: list[dict], w, bar_end: datetime, min_volume_x) -> dict:
+    """감시 현황 한 종목 (토스 1분봉, 표시용 근사): 마지막 5분봉 종가가 개장 15분 고가보다 몇 % 위/아래인지,
+    그 5분봉 거래량이 개장 15분의 5분봉 평균의 몇 배인지. 가격·수량은 넣지 않는다 (% 와 배수만).
+    매매 판단은 그대로 스킬(야후)·토스 재확인이 한다."""
+    or_end = w.open + timedelta(minutes=15)
+    hi, or_vol, five, vol = [], Decimal(0), [], Decimal(0)
+    for c in candles:
+        t = _t(c["timestamp"])
+        if not (w.open <= t < bar_end):
+            continue
+        if t < or_end:
+            hi.append(Decimal(c["highPrice"]))
+            or_vol += Decimal(c.get("volume") or 0)
+        if bar_end - BAR <= t:
+            five.append((t, Decimal(c["closePrice"])))
+            vol += Decimal(c.get("volume") or 0)
+    if not hi or not five:
+        return {"symbol": symbol, "error": "no_data"}
+    close = max(five)[1]
+    vx = (vol / (or_vol / 3)).quantize(CENT) if or_vol > 0 else None  # 15분 = 5분봉 3개
+    need = Decimal(str(min_volume_x or 0))
+    return {"symbol": symbol, "pctOver": str(((close / max(hi) - 1) * 100).quantize(CENT)),
+            "volX": None if vx is None else str(vx), "needVolX": str(need) if need else None,
+            "breakout": close > max(hi), "volumeOk": not need or (vx is not None and vx >= need)}
 
 
 def _definite_reject(e: TossError) -> bool:
@@ -492,13 +520,13 @@ class DayTrader:
     def _scan_bar(self, w: Window, bar_end: datetime) -> None:
         day = self.state["day"]
         if self.busy() or not self.ledger.can_enter() or day.get("entry_blocked"):
-            return
+            return self._set_watch(bar_end, "holding" if self.busy() else "paused")
         if len(day["entries"]) >= self.dt.max_trades_per_day:  # 스킬 risk 전에 엔진에서도 막는다
-            return
+            return self._set_watch(bar_end, "max_trades")
         wl = self._watchlist(w)
         if not wl:  # orb_hits([]) 는 스킬 기본 목록을 쓰므로 부르지 않는다
             log.info("감시 목록이 비어 스캔 건너뜀")
-            return
+            return self._set_watch(bar_end, "no_watchlist")
         blocked = self.blocked()
         t0 = time.monotonic()
         hits = self.skill.orb_hits(wl)
@@ -516,6 +544,40 @@ class DayTrader:
                 break
             if self._try(h, w) == "stop":
                 break
+        if self.busy():
+            return self._set_watch(bar_end, "holding")
+        self._watch_status(w, bar_end, [s for s in wl if s.upper() not in blocked])
+
+    def _set_watch(self, bar_end: datetime, note: str | None, items: list | None = None) -> None:
+        """단타 탭 '감시 현황' (공개, 금액 없음): 마지막 확인 시각·봉, 못 본 이유(note), 종목별 남은 조건."""
+        try:
+            self.state["day"]["watch"] = {"at": _iso(self.clock()), "bar": to_ny(bar_end - BAR).strftime("%H:%M"),
+                                          "note": note, "items": items or []}
+            self.save()
+        except Exception:  # noqa: BLE001 — 표시용이라 매매 루프로 나가지 않게
+            log.exception("감시 현황 저장 실패")
+
+    def _watch_status(self, w: Window, bar_end: datetime, symbols: list[str]) -> None:
+        """진입 판단이 끝난 뒤에만 부른다. 실패해도 매매에는 영향 없음."""
+        items = []
+        try:
+            mvx = self.params().get("min_volume_x")
+            for sym in symbols[:WATCH_MAX]:
+                if self.clock() - bar_end > WATCH_BUDGET:
+                    break
+                try:
+                    items.append(watch_item(sym, self.toss.candles_1m(sym, since=w.open), w, bar_end, mvx))
+                except TossError as e:  # 한도 초과·장애: 남은 종목은 이번 봉엔 안 본다 (주문용 호출 몫을 남김)
+                    # shortcut: 429 재시도(Retry-After)는 toss._call 안이라 한 호출이 길어질 수 있음, 문제 되면 재시도 없는 조회로
+                    log.info("감시 현황 %s 실패, 이번 봉 중단: %s", sym, e)
+                    items.append({"symbol": sym, "error": "fetch"})
+                    break
+                except (KeyError, TypeError, ValueError, ArithmeticError) as e:
+                    log.info("감시 현황 %s 실패: %s", sym, e)
+                    items.append({"symbol": sym, "error": "fetch"})
+            self._set_watch(bar_end, None, items)
+        except Exception:  # noqa: BLE001 — 표시용이라 매매를 막지 않게
+            log.exception("감시 현황 계산 실패")
 
     def _skip(self, symbol: str, reason: str) -> None:
         self.state["day"]["skipped"].append({"symbol": symbol, "reason": str(reason)[:300],
