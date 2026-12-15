@@ -498,6 +498,45 @@
   @media (prefers-reduced-motion: reduce) {
     .a, .room .sec, .room .led span { animation: none !important; }
   }
+
+  /* 토론룸 (7안): 봇의 규칙 판단 기록을 캐릭터 대사로. 말풍선이 차례로 뜨고 찬반 게이지가 움직이다 결론 도장 */
+  .db { display: grid; gap: 12px; }
+  .db .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.8rem; }
+  .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; padding: 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
+  .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
+  .db-strip small { color: #f2b533; }
+  .db-scene { position: relative; background: var(--room); }
+  .db-scene svg { display: block; width: 100%; height: auto; }
+  .db-scene .s { position: absolute; top: 8.3%; width: 18%; height: 14.6%; display: grid; place-items: center; color: #fff8e7; font-weight: 700; font-size: 0.75rem; }
+  .db-gl { display: flex; justify-content: space-between; font-weight: 700; font-size: 0.8rem; margin-bottom: 4px; }
+  .db-g { position: relative; height: 18px; background: repeating-linear-gradient(90deg, #d8443a 0 10px, #b8302a 10px 12px); box-shadow: 0 0 0 3px var(--frame); margin: 0 3px; }
+  .db-g i { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #3d7bd9 0 10px, #2b5fae 10px 12px); }
+  .db-g::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: #fff8e7; }
+  .db-talk { display: flex; flex-direction: column; gap: 10px; background: var(--soft); padding: 10px 8px; }
+  .db-line { display: flex; gap: 6px; align-items: flex-end; padding-right: 28px; }
+  .db-line.con { padding: 0 0 0 28px; } .db-line.con .db-who { justify-content: flex-end; }
+  .db-line.mod { padding: 0 14px; }
+  .db-line svg { flex: 0 0 auto; width: 30px; height: 42px; }
+  .db-say { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .db-who { display: flex; gap: 6px; align-items: center; font-size: 0.8rem; }
+  .db-tag { color: #fff8e7; font-size: 0.68rem; padding: 0 4px; font-weight: 700; background: #5b6f8f; }
+  .db-tag.pro { background: #3d7bd9; } .db-tag.con { background: #d8443a; } .db-tag.mod { background: #2b3a6b; }
+  .db-b { margin: 2px; padding: 4px 8px; line-height: 1.4; font-size: 0.82rem; color: #1f2a44; background: #eef1f6; box-shadow: 0 0 0 2px #5b6f8f; overflow-wrap: anywhere; }
+  .db-b.pro { background: #e3eefc; box-shadow: 0 0 0 2px #3d7bd9; } .db-b.con { background: #fdebe9; box-shadow: 0 0 0 2px #d8443a; }
+  .db-b.mod { background: #fff8e7; box-shadow: 0 0 0 2px #2b3a6b; }
+  .db-verdict { display: flex; align-items: center; gap: 12px; background: #2b3a6b; color: #fff8e7; padding: 8px 10px; line-height: 1.4; }
+  .db-verdict small { display: block; color: #c9cde6; font-size: 0.72rem; }
+  .db-stamp { flex: 0 0 auto; font-size: 1.1rem; padding: 2px 10px; color: #1f2a44; background: #f2b533; box-shadow: 0 0 0 3px #c98d1c; }
+  .db-stamp.go { background: #8fd18f; box-shadow: 0 0 0 3px #2f9e44; }
+  .db-line, .db-verdict { animation: db-in .3s steps(2) both; animation-delay: calc(var(--i) * 1.4s); }
+  .db-g i { animation: db-show .01s both; animation-delay: calc(var(--i) * 1.4s); }   /* 대사마다 한 겹, 뒤 겹이 위 → 게이지가 움직임 */
+  .db-spk { opacity: 0; animation: db-spk 1.4s linear forwards; animation-delay: calc(var(--i) * 1.4s); }
+  @keyframes db-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes db-show { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes db-spk { 0%, 99% { opacity: 1; } 100% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .db-line, .db-verdict, .db-g i, .db-spk { animation: none !important; }
+  }
 </style>
 </head>
 <body>
@@ -1935,8 +1974,7 @@
     const NEWS = { earnings: '실적 소식', halt: '거래정지 소식', fail: '확인 실패' };
     const newsHit = items.filter(it => NEWS[it.news]), newsSkip = ((L && L.skipped) || []).filter(k => /^뉴스/.test(k.reason || '')).slice(-1)[0];
     const last = pos[pos.length - 1] || (v && v.trades && v.trades[0]);
-    const odds = last && last.basis && last.basis.odds ? String(last.basis.odds) : '';
-    const oddsKo = /toward\s+(the\s+)?target/i.test(odds) ? '목표 쪽' : /toward\s+(the\s+)?stop/i.test(odds) ? '손절 쪽' : /^Close to/i.test(odds) ? '반반' : /^No replay/i.test(odds) ? '재현 없음' : '';
+    const oddsKo = koOdds(last && last.basis && last.basis.odds);
     const p = data.position || {}, ns = data.nextSession, t = num(p.t);
     const lines = [
       [!W ? '장 시작 전 · 대기' : wout ? `오늘 스캔 끝 · ${items.length}종목` : `${items.length}종목 5분봉 훑는 중`, on],
@@ -1957,6 +1995,117 @@
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
       <div class="desks">${DESKS.map((k, i) => `<div class="desk${lines[i][1] ? '' : ' rest'}"><div><b>${k[0]}</b><br><small>${k[1]}</small></div>
         <div class="scr">${deskSvg(k, i, lines[i][1])}</div><p>${esc(lines[i][0])}</p></div>`).join('')}</div></section>`;
+  }
+
+  // trader-timemachine 판정 첫 줄(영문) → 한글
+  const koOdds = o => { o = String(o || ''); return /toward\s+(the\s+)?target/i.test(o) ? '목표 쪽' : /toward\s+(the\s+)?stop/i.test(o) ? '손절 쪽' : /^Close to/i.test(o) ? '반반' : /^No replay/i.test(o) ? '재현 없음' : ''; };
+
+  // ---- 토론룸 (7안): 매수·건너뛰기 판단마다 봇이 이미 남긴 규칙 기록을 역할별 대사로 바꿔 보여줌 (새 계산·AI 호출 없음, 지어낸 의견 없음)
+  // 대사 한 줄 = { role, text, stance: 'pro'|'con'|'neutral' }. 나중에 AI 토론이 같은 모양의 lines 를 주면 화면은 그대로 씀
+  const DB_TIE = '<rect x="4" y="8" width="2" height="4" fill="#f2b533"/>';
+  const DB_ROLES = {   // [이름, 셔츠, 머리, 소품, 무대 x, 말풍선 x, 대화 쪽]
+    mod: ['트레이더', '#2b3a6b', '#1f2a44', '<rect x="8" y="6" width="1" height="3" fill="#1f2a44"/><rect x="8" y="5" width="2" height="2" fill="#5b6f8f"/>', 46, 51, 'mod'],
+    chart: ['차트 분석가', '#3d7bd9', '#3a2214', '<rect x="2" y="4" width="3" height="1" fill="#1f2a44"/><rect x="5" y="4" width="3" height="1" fill="#1f2a44"/><rect x="3" y="4" width="1" height="1" fill="#9fdcef"/><rect x="6" y="4" width="1" height="1" fill="#9fdcef"/>', 4, 10, 'pro'],
+    bull: ['매수 연구원', '#2f9e44', '#8a5a3a', DB_TIE, 18, 24, 'pro'],
+    news: ['뉴스 분석가', '#8e9bb1', '#c98d1c', '<rect x="0" y="9" width="3" height="4" fill="#fff"/><rect x="0" y="10" width="2" height="1" fill="#5b6f8f"/>', 63, 69, 'pro'],
+    bear: ['매도 연구원', '#d8443a', '#1f2a44', DB_TIE, 77, 74, 'con'],
+    risk: ['리스크 관리자', '#6b4226', '#5b6f8f', '<rect x="7" y="9" width="3" height="3" fill="#f2b533"/><rect x="8" y="12" width="1" height="1" fill="#f2b533"/>', 90, 85, 'con'],
+  };
+  const dbFace = ([, shirt, hair, extra]) => `<rect x="1" y="8" width="8" height="6" fill="${shirt}"/><rect x="2" y="1" width="6" height="7" fill="#f1c27d"/><rect x="2" y="0" width="6" height="2" fill="${hair}"/><rect x="1" y="1" width="1" height="3" fill="${hair}"/><rect x="8" y="1" width="1" height="3" fill="${hair}"/><rect x="3" y="4" width="1" height="1" fill="#3a2214"/><rect x="6" y="4" width="1" height="1" fill="#3a2214"/><rect x="4" y="6" width="2" height="1" fill="#c0705a"/>${extra}`;
+  // 공개 사유 분류(':' 앞) → 엔진 _try 단계: 0 차트 계획(trader-exit) · 1 수량(trader-budget) · 2 위험(trader-risk) · 3 토스 재확인 · 4 뉴스 · 5 AI · 6 시간 · 7 주문.
+  // 그 앞 단계는 통과한 것, 뒤 단계는 안 간 것 (단계 순서는 engine.py _try 그대로)
+  const DB_STAGE = [[/^(토스 거절|주문 상태 모름|미체결 취소)/, 7], [/^(exit 실패|스킬 진입 조건 미달)/, 0], [/^(size 실패|수량 0)/, 1], [/^risk/, 2], [/^토스/, 3], [/^뉴스/, 4], [/^AI/, 5], [/^후보 처리 시간 초과/, 6]];
+  const dbStage = r => (DB_STAGE.find(([re]) => re.test(r || '')) || [null, -1])[1];
+  const NEWS_SINCE = '2026-12-16';   // 진입 직전 뉴스 확인(trader-news)이 들어간 첫 뉴욕 거래일
+  // 최근 판단: 공개 journal 의 거래·탈락 후보 + 아직 journal 에 없는 보유(청산 때 거래 줄이 생김). 잠금 해제(v)면 수량·최대 손실·재현 판정을 더함
+  function dbDecisions(L, v) {
+    const J = dtJournal, out = [];
+    const rows = J && Array.isArray(J.rows) ? J.rows.filter(r => r.paper === undefined || r.paper === null || r.paper === J.paper) : [];
+    const one = (list, date, sym) => { const m = (list || []).filter(t => t.symbol === sym && (!date || t.date === date)); return m.length === 1 ? m[0] : null; };
+    rows.forEach(r => {
+      if (r.kind === 'trade') { const t = v && one(v.trades, r.date, r.symbol);
+        out.push({ kind: 'trade', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, stopRule: r.stop_rule,
+          targetR: r.target_r, exitReason: r.exit_reason, pnlR: r.pnl_r, qty: t && t.qty }); }
+      else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, reason: r.reject_reason || '사유 없음' });
+    });
+    plist(L).forEach(q => {
+      if (out.some(d => d.kind === 'trade' && d.date === L.date && d.symbol === q.symbol && d.time === q.opened)) return;   // 막 청산돼 journal 에도 있음
+      const p = v && one(plist(v), null, q.symbol), b = q.basis || null;
+      out.push({ kind: 'open', date: L.date, time: q.opened, symbol: q.symbol, ev: b, odds: p && p.basis && p.basis.odds, stopRule: b && b.stopRule,
+        targetR: b && b.target ? num(String(b.target).replace(/R$/i, '')) : null, qty: p && p.qty,
+        maxLoss: p && num(p.entry) !== null && num(p.stop) !== null && num(p.qty) ? (num(p.entry) - num(p.stop)) * num(p.qty) : null });
+    });
+    const seen = {};
+    return out.sort((a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.date} ${a.time || ''}`)).slice(0, 15)
+      .map(d => { const k = [d.date, d.time, d.symbol, d.kind].join('|'); seen[k] = (seen[k] || 0) + 1; return { ...d, key: `${k}|${seen[k]}` }; });
+  }
+  function dbLines(d) {
+    const out = [], say = (role, stance, text) => out.push({ role, stance, text });
+    const e = d.ev || {}, enter = d.kind !== 'skip', st = enter ? 9 : dbStage(d.reason), past = k => st > k;
+    const sp = x => `${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}%`;
+    say('mod', 'neutral', `안건은 ${d.symbol}${e.bar ? `, 한국 ${kt(d.date, e.bar)} 5분봉` : ''} 돌파 후보예요.`);
+    if (enter && !d.ev) {
+      say('bear', 'neutral', '진입 근거 기록이 없는 포지션이에요 (재시작으로 이어받음). 점검 내용은 말할 수 없어요.');
+      say('mod', 'neutral', '봇은 이 종목을 보유했어요.');
+      return out;
+    }
+    if (num(e.pctOver) !== null) say('chart', 'pro', `5분봉 종가가 레인지 고가보다 ${sp(e.pctOver)} 위로 마감했어요.`);
+    if (num(e.volX) !== null) say('chart', 'pro', `거래량 ${num(e.volX).toFixed(1)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`);
+    const o = enter ? koOdds(d.odds) : '';
+    if (o === '목표 쪽') say('bull', 'pro', '과거 60일 재현(trader-timemachine)은 목표 쪽이에요.');
+    else if (o === '손절 쪽') say('bear', 'con', '과거 60일 재현(trader-timemachine)은 손절 쪽이에요.');
+    else if (o) say('bull', 'neutral', `과거 60일 재현(trader-timemachine)은 ${o}이에요.`);
+    if (past(1)) say('bull', 'pro', d.qty ? `trader-budget 으로 ${qty(d.qty)}주를 맞췄어요.` : 'trader-budget 수량 계산을 통과했어요.');
+    if (past(2)) say('risk', 'pro', `trader-risk 통과: ${d.maxLoss !== null && d.maxLoss !== undefined ? `이 거래 최대 손실 ${usd(d.maxLoss)}, ` : '거래당 손실·'}종목 비중·현금 여유·하루 손실·진입 수 한도 안이에요.`);
+    else if (st === 2) say('risk', 'con', `trader-risk 점검에서 막혔어요 (${d.reason}).`);
+    if (past(3)) say('chart', 'pro', num(e.tossPctOver) !== null ? `토스 1분봉으로도 ${sp(e.tossPctOver)} 돌파가 확인됐어요.` : '토스 1분봉 재확인도 통과했어요.');
+    if (past(4)) say('news', 'neutral', d.date >= NEWS_SINCE ? '최근 24시간 야후 헤드라인에 실적·거래정지 꼬리표가 없어요.' : '이때는 진입 직전 뉴스 확인 단계가 없었어요.');
+    else if (st === 4) say('news', 'con', `${d.reason} → 사지 않아요.`);
+    if (enter) {
+      if (num(d.targetR) !== null) say('bull', 'pro', `맞으면 목표 +${num(d.targetR)}R 이에요.`);
+      if (d.stopRule) say('bear', 'con', `틀리면 손절(${d.stopRule})에서 -1R 이에요.`);
+    } else if (st !== 2 && st !== 4) say('bear', 'con', `건너뛸 사유: ${d.reason}`);
+    say('mod', 'neutral', enter ? '결론은 진입이에요. 규칙 점검을 모두 통과했어요.' : d.reason === '주문 상태 모름' ? '주문은 냈지만 상태를 몰라 건너뜀으로 적었어요. 체결 여부는 토스에서 다시 확인해요.' : `결론은 보류예요. ${d.reason}에서 멈췄어요.`);
+    return out;
+  }
+  let dbPick = null, dbRun = 0;
+  function debateHtml(L, v) {
+    const list = dbDecisions(L, v);
+    if (!list.length) return `<section class="card db" id="dt-debate"><h2>토론룸 <small class="muted">규칙 판단 기록</small></h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
+    const d = list.find(x => x.key === dbPick) || list[0], lines = dbLines(d), enter = d.kind !== 'skip';
+    let p = 0, c = 0;
+    const g = lines.map(l => { p += l.stance === 'pro'; c += l.stance === 'con'; return p + c ? Math.round(p / (p + c) * 100) : 50; });
+    const tag = l => l.role === 'mod' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
+    const svg = (r, w, h) => `<svg width="${w}" height="${h}" viewBox="0 0 10 14" shape-rendering="crispEdges" aria-hidden="true">${dbFace(DB_ROLES[r])}</svg>`;
+    const talk = lines.map((l, i) => { const R = DB_ROLES[l.role], [cls, word] = tag(l), side = R[6] === 'con' ? 'con' : R[6] === 'mod' ? 'mod' : 'pro';
+      const say = `<div class="db-say"><div class="db-who"><b>${R[0]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}</p></div>`;
+      return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + svg(l.role, 30, 42) : svg(l.role, 30, 42) + say}</div>`; }).join('');
+    const bubbles = lines.map((l, i) => { const x = DB_ROLES[l.role][5], y = l.role === 'mod' ? 9 : 13;
+      return `<g class="db-spk" style="--i:${i}"><rect x="${x}" y="${y}" width="7" height="5" fill="#fff"/><rect x="${x + 1}" y="${y + 5}" width="2" height="1" fill="#fff"/><rect x="${x + 1}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/><rect x="${x + 3}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/><rect x="${x + 5}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/></g>`; }).join('');
+    const people = Object.entries(DB_ROLES).map(([r, R]) => `<g transform="translate(${R[4]} ${r === 'mod' ? 16 : 19})">${dbFace(R)}</g>`).join('');
+    const scene = `<div class="db-scene"><svg viewBox="0 0 100 48" shape-rendering="crispEdges" role="img" aria-label="토론룸: 찬성 쪽 차트 분석가·매수 연구원, 가운데 사회자 트레이더, 중립 뉴스 분석가, 반대 쪽 매도 연구원·리스크 관리자가 테이블에 앉은 장면">
+      <rect x="0" y="0" width="100" height="2" fill="#c3cfdc"/><rect x="36" y="3" width="28" height="12" fill="#2b3a6b"/><rect x="37" y="4" width="26" height="10" fill="#fff"/>
+      <rect x="39" y="9" width="2" height="4" fill="#2f9e44"/><rect x="42" y="8" width="2" height="4" fill="#2f9e44"/><rect x="45" y="9" width="2" height="3" fill="#d8443a"/><rect x="48" y="6" width="2" height="4" fill="#2f9e44"/><rect x="51" y="5" width="2" height="4" fill="#2f9e44"/><rect x="54" y="6" width="2" height="2" fill="#d8443a"/><rect x="57" y="5" width="2" height="3" fill="#2f9e44"/><rect x="38" y="7" width="24" height="1" fill="#f2b533"/>
+      <rect x="3" y="4" width="18" height="7" fill="#3d7bd9"/><rect x="79" y="4" width="18" height="7" fill="#d8443a"/><rect x="0" y="30" width="100" height="18" fill="#9aa7bd"/>
+      ${people}<rect x="0" y="33" width="100" height="5" fill="#8a5a3a"/><rect x="0" y="38" width="100" height="2" fill="#6b4226"/><rect x="6" y="40" width="2" height="7" fill="#6b4226"/><rect x="92" y="40" width="2" height="7" fill="#6b4226"/>
+      <rect x="47" y="31" width="6" height="2" fill="#c98d1c"/>${bubbles}</svg>
+      <div class="s" style="left:3%">찬성</div><div class="s" style="left:79%">반대</div></div>`;
+    const why = { target: '목표가', stop: '손절', flat: '마감 정리' };
+    const did = d.kind === 'open' ? '진입, 지금 보유 중' : d.kind === 'trade' ? `진입 → ${why[d.exitReason] || d.exitReason || '청산'}${d.pnlR === null || d.pnlR === undefined ? '' : ` ${num(d.pnlR) > 0 ? '+' : ''}${d.pnlR}R`}` : d.reason === '주문 상태 모름' ? '주문 상태 모름으로 기록 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '건너뜀';
+    const label = x => `${md(x.date)} ${x.time ? kt(x.date, x.time) : ''} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${x.reason})` : x.kind === 'open' ? '진입 (보유 중)' : '진입'}`;
+    const sig = [d.key, dbRun, list.map(x => x.key).join(','), lines.map(l => l.text).join('/'), did].join('#');
+    return `<section class="card db" id="dt-debate" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록">
+      <h2 style="margin:0">토론룸 · 안건 ${esc(d.symbol)}</h2>
+      <div class="ctl"><label for="dbPick">최근 판단</label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
+        <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
+      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 남긴 근거를 역할별로 읽어 줌 · AI 의견 아님</small></div>
+      ${scene}
+      <div><div class="db-gl"><span style="color:#3d7bd9">찬성</span><span class="muted" style="font-weight:400">근거 게이지</span><span style="color:#d8443a">반대</span></div>
+        <div class="db-g" role="img" aria-label="찬반 게이지, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};width:${w}%"></i>`).join('')}</div></div>
+      <div class="db-talk">${talk}</div>
+      <div class="db-verdict" style="--i:${lines.length}"><b class="db-stamp ${enter ? 'go' : ''}">${enter ? '진입' : d.reason === '주문 상태 모름' ? '모름' : '보류'}</b>
+        <div><b>결론 · 찬성 ${p} : 반대 ${c}</b><small>봇이 실제로 한 것: ${esc(did)}</small></div></div>
+    </section>`;
   }
 
   // ---- 단타 탭: 금액이라 secret.daytrade (잠금 해제해야 보임). 단타를 안 켰으면 탭 버튼도 숨김
@@ -2052,6 +2201,7 @@
     el('tabbtn-daytrade').hidden = !data.daytrade;
     if (!data.daytrade) { if (!el('tab-daytrade').hidden) showTab('bot', false); return; }
     const v = secret && secret.daytrade, L = data.daytradeLog;
+    dbOld = document.getElementById('dt-debate');   // 5초마다 다시 그려도 같은 토론이면 돌던 애니메이션을 그대로 둠
     const st = s => ({ active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s] || s);
     const why = { target: '목표가', stop: '손절', flat: '마감 정리' };
     // 금액 없는 공개 기록 (복기용): 근거는 % 로만
@@ -2121,7 +2271,7 @@
           : '<div class="empty"><strong>잠겨 있어요</strong>무한매수 탭에서 비밀번호를 넣으면 보여요</div>';
         return;
       }
-      box.innerHTML = `${officeHtml(L, null, W, wout)}
+      box.innerHTML = `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -2146,7 +2296,7 @@
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
-    box.innerHTML = `${officeHtml(L, v, W, wout)}
+    box.innerHTML = `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
@@ -2177,9 +2327,16 @@
     wireJournal();
   }
 
+  let dbOld = null;
   function wireJournal() {
     const cb = el('dtBad');
     if (cb) cb.onchange = () => { dtOnlyBad = cb.checked; renderDaytrade(); };
+    const nu = el('dt-debate');
+    if (dbOld && nu && dbOld.dataset.sig && dbOld.dataset.sig === nu.dataset.sig) nu.replaceWith(dbOld);
+    dbOld = null;
+    const pick = el('dbPick'), again = el('dbAgain');
+    if (pick) pick.onchange = () => { dbPick = pick.value; renderDaytrade(); };
+    if (again) again.onclick = () => { dbRun++; renderDaytrade(); };
   }
 
   async function load() {
