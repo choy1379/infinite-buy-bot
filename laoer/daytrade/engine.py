@@ -668,7 +668,8 @@ class DayTrader:
         limits = self._limits()
         cash = self.cash()
         try:
-            qty = int(self.skill.size(plan, cash, limits))
+            # 스킬 정의대로 budget = 장부 전체(비중 75%·현금 여유 10%의 기준), cash = 든 포지션을 뺀 현금(상한)
+            qty = int(self.skill.size(plan, cash, limits, budget=self.ledger.equity()))
         except SkillError as e:
             self._skip(sym, f"size 실패: {e}")
             return "next"

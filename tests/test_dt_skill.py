@@ -188,6 +188,8 @@ class TestRealScriptsOffline(Base):
         wide = ExitPlan("TSLA", Decimal("364.18"), Decimal("300.00"), Decimal("500"), Decimal("64.18"),
                         date="2026-10-19", entry_time="10:15 AM")
         self.assertEqual(sk.size(wide, Decimal("5000"), LIMITS), 0)
+        # 다른 종목을 들고 있어 현금 $1,000 만 남음: 계좌 $5,000 의 10% 여유를 빼면 $500 → 1주
+        self.assertEqual(sk.size(self.tsla_plan(), Decimal("1000"), LIMITS, budget=Decimal("5000")), 1)
 
     def test_timemachine_real(self):
         sk = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 49),

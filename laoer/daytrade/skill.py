@@ -15,7 +15,7 @@
 | exit_plan (min_volume_x>0) | entry.py check SYM --min-volume-x X --json [--now] | stdout `{status: waiting/triggered/expired/no-data, trigger:{bar_index, bar_start, price, volume_x}, opening_range}`. 0=triggered, 1=그 밖(JSON 있음) |
 | exit_plan | exit.py plan --symbol S --entry P --or-high H --or-low L --setup orb --date D --time "10:15 AM" --entry-bar K --stop or-mid\\|or-low\\|atr:K --target 2R --json [--now] | stdout plan `{symbol, date, entry, entry_time, entry_bar, opening_range, stop, stop_rule, target, target_r, risk_per_share, reward_risk, flat_by, warnings}`. 1 + stderr `exit.py: <이유>` = 거부 |
 | timemachine | timemachine.py run --symbol S --date D --entry P --stop P --target P --entry-time "10:15 AM" --stop-rule auto\\|or_mid\\|or_low [--until HH:MM] --json [--now] | stdout `{plan, mc:{p_target, p_stop, p_neither, avg_R, pool_from, pool_to}, history:{sessions, triggered, avg_R, trades:[{date, R, outcome}]}, verdict, verdict_notes}`. 1 + stderr = 거부(세션 20개 미만, 진입 봉 없음 등). Yahoo 60d 5분봉 고정 |
-| size | size.py --plan trader/plan.json --config trader/config.json --budget CASH --portfolio "" --json [--now] | stdout `{sizing:{qty, bound_by, limits, refusal, ...}, orders:[bracket], notes}`. 0=주문 있음, 1=거부(JSON 있음, sizing.refusal) 또는 오류(stderr) |
+| size | size.py --plan trader/plan.json --config trader/config.json --budget EQUITY --portfolio trader/size-portfolio.json --json [--now] (budget = 장부 전체, size-portfolio.json 의 cash = 남은 현금 상한) | stdout `{sizing:{qty, bound_by, limits, refusal, ...}, orders:[bracket], notes}`. 0=주문 있음, 1=거부(JSON 있음, sizing.refusal) 또는 오류(stderr) |
 | risk_check | check.py --orders trader/orders.json --config trader/config.json --json --no-write [--now] | stdout `{results:[{verdict:PASS\\|BLOCK, reasons:[...], warnings, max_loss, reward_risk}], pass, block, today:{entries_placed, loss_at_risk}}`. 0=전부 PASS, 1=BLOCK(JSON 있음) 또는 오류(stderr) |
 | news | news.py --tickers S --no-sec --all --hours 24 --dry-run [--now] | 사람이 읽는 글: 가격 줄 + 헤드라인. 0=새 소식, 1=새 소식 없음 (둘 다 stdout 있음). SEC 는 항상 끔 (User-Agent 신원 안 씀) |
 
@@ -27,7 +27,7 @@
 | plan.json | size | exit.py plan 형식: `symbol, side:"buy", date, setup:"orb", entry, stop, target, risk_per_share, entry_time, flat_by` |
 | orders.json | risk_check | `{"orders":[{symbol, side:"buy", qty:"8", type:"market", time_in_force:"day", order_class:"bracket", take_profit_limit_price:"370.04", stop_loss_stop_price:"358.32", plan:{entry, stop, target, risk_per_share, max_loss}}]}` (size.py 가 쓰는 모양) |
 | state/broker.json | check.py | `{"orders":[{at, date:"YYYY-MM-DD"(뉴욕), status:"placed", symbol, side:"buy", kind:"entry", qty, max_loss, stop}]}`. 오늘(date) placed 인 entry 수 = trades/day, max_loss 합 = daily loss, (symbol, side) = 중복 |
-| portfolio.json | check.py (size 는 안 읽게 함) | `{"cash": 5000.0, "positions":[{ticker, shares, lots:[{id, date, shares, cost}]}]}`. 없으면 config.budget 으로 시작한 새 계좌 |
+| portfolio.json | check.py (size 는 size-portfolio.json 을 따로 읽음) | `{"cash": 5000.0, "positions":[{ticker, shares, lots:[{id, date, shares, cost}]}]}`. 없으면 config.budget 으로 시작한 새 계좌 |
 | prices.json | check.py / size.py | `{as_of:"...Z", prices:{SYM: 364.18}, detail:{SYM:{time, fetched, source}}}`. 15분 안 가격이 계획 진입가보다 높으면 그 가격으로 위험을 잰다 |
 """
 
@@ -393,11 +393,15 @@ class Skill:
 
     # -------------------------------------------------- budget / risk
 
-    def size(self, plan: ExitPlan, cash: Decimal, limits: Limits) -> int:
-        self._write_config(limits, budget=cash)
+    def size(self, plan: ExitPlan, cash: Decimal, limits: Limits, budget: Decimal | None = None) -> int:
+        """budget = 계좌(장부) 전체: 종목 비중·현금 여유를 이것으로 잰다 (trader-budget SKILL.md 77~80줄).
+        cash = 지금 쓸 수 있는 현금: 이보다 많이는 안 산다 (스킬은 portfolio.json 의 cash 로 읽음)."""
+        budget = cash if budget is None else budget
+        self._write_config(limits, budget=budget)
         self._write("plan.json", self._plan_doc(plan))
+        pf = self._write("size-portfolio.json", {"cash": _num(cash)})  # 다른 파일: check.py 용 portfolio.json 은 그대로
         doc = self._answer("size", ["--plan", "trader/plan.json", "--config", "trader/config.json",
-                                    "--budget", str(cash), "--portfolio", "", "--json", *self._now_args()])
+                                    "--budget", str(budget), "--portfolio", str(pf), "--json", *self._now_args()])
         if not doc.get("orders"):
             return 0
         return int(doc["sizing"]["qty"])

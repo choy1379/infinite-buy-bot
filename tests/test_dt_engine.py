@@ -220,8 +220,9 @@ class FakeSkill:
     def timemachine(self, plan):
         return "trade it"
 
-    def size(self, plan, cash, limits):
+    def size(self, plan, cash, limits, budget=None):
         self.sizes.append((plan, cash, limits))
+        self.budgets = getattr(self, "budgets", []) + [budget]
         return self.qty
 
     def write_state(self, entries_today, positions, cash, prices):
@@ -1206,6 +1207,9 @@ class FinalFixTest(unittest.TestCase):
         self.assertEqual([(h["symbol"], h["qty"]) for h in held], [("NVDA", 10)])
         self.assertEqual(cash, self.eng.ledger.equity() - D("100.20") * 10 * 1)
         self.assertIn("NVDA", prices)
+        # 스킬 size: 비중·현금 여유는 장부 전체(budget)로, 살 수 있는 상한은 남은 현금(cash)으로
+        self.assertEqual(self.skill.budgets[-1], self.eng.ledger.equity())
+        self.assertEqual(self.skill.sizes[-1][1], cash)
         # 둘 다 따로 감시: AMD 손절, NVDA 는 그대로
         self.toss.prices["AMD"] = D("90")
         self.at(et(10, 5, 15))
