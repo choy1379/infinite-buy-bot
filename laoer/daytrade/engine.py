@@ -1,0 +1,1012 @@
+"""단타 엔진: 하루 흐름 (`DayTrader.tick`), 재시작 정리 (`reconcile`), 상시 루프 (`run_forever`).
+
+tick 한 번 = 할 일을 하고 다음에 깨어날 때까지의 초를 돌려준다 (안에서 자지 않는다; 진입 주문
+2분 대기와 청산 매도 확인은 broker 가 자기 sleep 으로 한다).
+
+순서: 열린 포지션·진입 주문 감시(5초) → 장 일정 → 끝난 날 결과·복기(하루 1번) → 토요일 KST 주간
+조정(주 1번, 세션 밖에서만) → 새 세션 준비(감시 목록도 장 전에) → 5분봉이 닫히면 스캔 →
+후보마다 exit→timemachine→size→risk→토스 1분봉 돌파 재확인→AI→enter→arm_target.
+
+안전 규칙
+- 감시가 먼저다. 스캔·일정·알림 오류가 손절 감시를 막지 않게 단계마다 예외를 따로 잡는다.
+- 포지션은 하나만. 스캔과 AI 판단은 포지션도 미확인 진입 주문도 없을 때만.
+- 단타는 자기 상태에 적힌 `dt-` 포지션만 사고판다. 재시작 때 토스 보유와 안 맞으면 알림만 하고 손대지 않는다.
+- TECL 상태 파일은 읽기만 한다.
+- 엔진 상태는 `state/daytrade_engine.json` (장부 `daytrade.json` 과 따로, 모의/실거래 키를 나눠), 저장은 원자적으로.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import asdict, fields, replace
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Callable
+
+from laoer.bot import KST, keep_awake, parse_sessions
+from laoer.notify import Message
+from laoer.state import State
+from laoer.toss import OPEN_STATUSES, TossError
+
+from . import messages as M
+from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, _fill, client_id
+from .ledger import Ledger, available_cash
+from .schedule import Window, window
+from .skill import Skill, SkillError
+from .tuning import apply_week
+
+log = logging.getLogger(__name__)
+
+ZERO = Decimal(0)
+CENT = Decimal("0.01")
+BAR = timedelta(minutes=5)
+BAR_GRACE = timedelta(seconds=5)       # 봉이 닫히고 야후에 실릴 때까지
+SCAN_LATE = timedelta(seconds=60)      # 봉이 닫히고 이보다 늦게 깨면 그 봉은 건너뛴다 (늦은 진입은 다른 거래)
+CANDIDATE_LATE = timedelta(seconds=120)  # 후보 처리(AI 판단 등)가 봉 종료 뒤 이만큼 지나면 그 봉은 끝
+PREP_BEFORE_OPEN = timedelta(hours=2)  # 새 세션 준비(장부 재개 판단 등) 시작
+ENTER_TRIES = 3                        # 같은 client id 로 (토스가 10분간 중복 제거)
+EXTRA_N = 50                           # 포지션이 닫힌 뒤 늦게 체결된 진입분은 주문 ID 번호를 띄운다
+SESSIONS_KEEP = 60
+TARGET_LOOKUP_EVERY = timedelta(minutes=1)  # 목표 주문 ID 가 없을 때 미체결 목록에서 다시 찾는 간격
+WATCHLIST_RETRY = 300.0                # 장 전 감시 목록 만들기가 실패하면 이 초 뒤 다시
+MAX_WAIT = 1800.0
+TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
+_DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
+
+
+def _iso(t: datetime) -> str:
+    return t.isoformat()
+
+
+def _t(s: str) -> datetime:
+    return datetime.fromisoformat(s)
+
+
+def _secs(until: datetime, now: datetime) -> float:
+    return max(1.0, (until - now).total_seconds())
+
+
+def pos_to_json(p: Position) -> dict:
+    return {k: (str(v) if isinstance(v, Decimal) else v) for k, v in asdict(p).items()}
+
+
+def pos_from_json(d: dict) -> Position:
+    names = {f.name for f in fields(Position)}
+    return Position(**{k: (Decimal(str(v)) if k in _DEC_FIELDS else v) for k, v in d.items() if k in names})
+
+
+def _definite_reject(e: TossError) -> bool:
+    """4xx (408/409/429 제외) = 토스가 확실히 거절. 그 밖(5xx·네트워크 0)은 접수됐을 수도 있다."""
+    return 400 <= e.status < 500 and e.status not in (408, 409, 429)
+
+
+class StartRefused(Exception):
+    """다른 모드(모의/실거래) 상태에 포지션 등이 남아 있어 시작하지 않음."""
+
+
+def _default_state() -> dict:
+    return {"position": None, "pos_flat_by": None, "entry_watch": None, "pending_entry": None, "orphans": [],
+            "day": None, "last_week": None, "universe_week": None, "sessions_seen": []}
+
+
+class DayTrader:
+    def __init__(self, cfg, toss, notifier, skill, ai, ledger: Ledger, broker, clock: Callable[[], datetime] | None = None,
+                 sleep: Callable[[float], None] = time.sleep, *, awake: Callable[[bool], None] = keep_awake):
+        self.cfg = cfg
+        self.dt = cfg.daytrade
+        self.toss = toss
+        self.notifier = notifier
+        self.skill = skill
+        self.ai = ai
+        self.ledger = ledger
+        self.broker = broker
+        self.clock = clock or (lambda: datetime.now(timezone.utc))
+        self.sleep = sleep
+        self.awake = awake
+        self.paper = bool(self.dt.dry_run)
+        self.path = Path(cfg.run.state_dir) / "daytrade_engine.json"
+        self.journal_dir = Path(cfg.run.state_dir) / "daytrade" / "journal"
+        self._error_sent: dict[str, datetime] = {}
+        self._cal: list = []
+        self._cal_at: datetime | None = None
+        self._ai_on = bool(ai.available)
+        self._tp_lookup_at: datetime | None = None
+        self._ai_fail_bar: datetime | None = None
+        self.state = self._load()
+        self.position: Position | None = pos_from_json(self.state["position"]) if self.state["position"] else None
+
+    @classmethod
+    def create(cls, cfg, toss, notifier, *, clock=None, sleep=time.sleep) -> "DayTrader":
+        """설정으로 실제 부품을 만든다 (CLI 용). dry_run 이면 PaperBroker — 토스 주문 API 를 부르지 않는다."""
+        from .ai import AI
+
+        dt = cfg.daytrade
+        clock = clock or (lambda: datetime.now(timezone.utc))
+        state_dir = Path(cfg.run.state_dir)
+        skill = Skill(state_dir / "daytrade")
+        ledger = Ledger(state_dir / "daytrade.json", dt.budget_usd, dt.dry_run,
+                        stop_equity_pct=dt.stop_equity_pct, pause_days=dt.pause_days)
+        broker = (PaperBroker if dt.dry_run else DtBroker)(toss, clock, sleep)
+        return cls(cfg, toss, notifier, skill, AI(dt.ai, now=clock), ledger, broker, clock, sleep)
+
+    # ------------------------------------------------------------------ 상태 파일
+
+    def _load(self) -> dict:
+        st = _default_state()
+        if self.path.exists():
+            st.update(json.loads(self.path.read_text(encoding="utf-8")).get(self.ledger.key) or {})
+        return st
+
+    def other_mode_problem(self) -> str | None:
+        """다른 모드(모의↔실거래) 상태에 포지션·확인 중인 주문·불일치 기록이 있으면 그 설명."""
+        if not self.path.exists():
+            return None
+        other = "live" if self.ledger.key == "paper" else "paper"
+        st = json.loads(self.path.read_text(encoding="utf-8")).get(other) or {}
+        what = []
+        if st.get("position"):
+            what.append(f"포지션 {st['position'].get('symbol')}")
+        if st.get("entry_watch"):
+            what.append(f"확인 중인 매수 주문 {st['entry_watch'].get('symbol')}")
+        if st.get("pending_entry"):
+            what.append(f"결과 모르는 진입 {st['pending_entry'].get('symbol')}")
+        if st.get("orphans"):
+            what.append(f"수량 불일치 기록 {', '.join(str(o.get('symbol')) for o in st['orphans'])}")
+        if not what:
+            return None
+        return f"{'실거래' if other == 'live' else '모의'} 상태에 {' · '.join(what)} 이(가) 남아 있습니다"
+
+    def refuse_if_other_mode(self) -> None:
+        """시작 때 한 번: 다른 모드에 살아 있는 포지션이 있으면 알리고 StartRefused (모드를 바꿔 숨기지 않게)."""
+        problem = self.other_mode_problem()
+        if not problem:
+            return
+        mode = "모의" if self.paper else "실거래"
+        msg = Message(f"[단타] 시작 거부 ({mode}) — {problem}", [
+            "모드를 바꾸면 그쪽 포지션의 손절 감시가 멈춥니다.",
+            "dry_run 을 원래대로 돌려 정리하거나, 토스 앱에서 확인·정리한 뒤 state/daytrade_engine.json 의 그 항목을 지우세요."],
+            "error")
+        log.error("%s", msg.title)
+        try:
+            self._send(msg)
+        finally:
+            raise StartRefused(msg.title)
+
+    def save(self) -> None:
+        self.state["position"] = pos_to_json(self.position) if self.position else None
+        data = json.loads(self.path.read_text(encoding="utf-8")) if self.path.exists() else {}
+        data[self.ledger.key] = self.state
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(self.path.name + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, self.path)
+
+    # ------------------------------------------------------------------ 알림
+
+    def _send(self, msg: Message) -> None:
+        self.notifier.send(msg)
+
+    def _throttled(self, key: str) -> bool:
+        """같은 key 는 1시간에 한 번. 보낼 차례면 True."""
+        now = self.clock()
+        last = self._error_sent.get(key)
+        if last and now - last < timedelta(hours=1):
+            return False
+        self._error_sent[key] = now
+        return True
+
+    def _notify_error(self, err: Exception, what: str = "") -> None:
+        key = re.sub(r" \(requestId=[^)]*\)", "", f"{what}{err}")[:200]
+        log.error("단타 오류: %s", key)
+        if self._throttled(key):
+            self._send(Message("[단타] 오류", [key, "다음 확인 때 다시 시도합니다."], "error"))
+
+    def _warn_once(self, key: str, msg: Message) -> None:
+        log.warning("%s %s", msg.title, " / ".join(msg.lines))
+        if self._throttled(key):
+            self._send(msg)
+
+    def _check_ai(self) -> None:
+        if self._ai_on and not self.ai.available:
+            self._ai_on = False
+            self._send(Message(f"[단타] AI 꺼짐 ({self.ai.unavailable_reason}) — 스킬 규칙만으로 계속합니다", [], "warn"))
+
+    def announce_start(self) -> Message:
+        mode = "모의" if self.paper else "실거래"
+        ai = "AI 켜짐" if self.ai.available else f"AI 꺼짐 ({self.ai.unavailable_reason})"
+        p = self.params()
+        lines = [f"장부 {M.usd(self.ledger.equity())} (예산 {M.usd(self.dt.budget_usd)}) · 상태 {self.ledger.mode}",
+                 f"stop={p['stop']} target={p['target']} min_volume_x={p['min_volume_x']}", ai]
+        if self.position:
+            lines.append(f"보유 {self.position.symbol} {self.position.qty}주 감시 중")
+        msg = Message(f"[단타] 시작 · {mode}", lines, "info")
+        self._send(msg)
+        return msg
+
+    def status(self) -> Message:
+        p = self.position
+        day = self.state.get("day") or {}
+        return M.state_msg(paper=self.paper, equity=self.ledger.equity(), mode=self.ledger.mode, params=self.params(),
+                           position=pos_to_json(p) if p else None, ai_on=self.ai.available,
+                           ai_reason=self.ai.unavailable_reason, entries_today=len(day.get("entries") or []),
+                           max_trades=self.dt.max_trades_per_day, entry_blocked=bool(day.get("entry_blocked")))
+
+    # ------------------------------------------------------------------ 설정·현금
+
+    def params(self) -> dict:
+        return {"stop": self.dt.stop, "target": self.dt.target, "min_volume_x": self.dt.min_volume_x,
+                **self.ledger.params}
+
+    def _limits(self):
+        return replace(self.dt.limits(), max_loss_per_trade=self.ledger.loss_limit(self.dt.max_loss_per_trade))
+
+    def _tecl_reserve(self) -> tuple[Decimal, Decimal]:
+        """(TECL 사이클 잔여 예산, 이미 걸린 TECL 매수 주문 금액). TECL 상태는 읽기만."""
+        cycle = State(Path(self.cfg.run.state_dir) / "state.json").cycle
+        left = ZERO
+        if cycle:
+            h = self.toss.holding(self.cfg.symbol)
+            qty, avg = (h.qty, h.avg) if h else (ZERO, ZERO)
+            left = max(ZERO, Decimal(str(cycle.get("seed") or 0)) - qty * avg)
+        open_buy = ZERO
+        for o in self.toss.open_orders(self.cfg.symbol):
+            if str(o.get("side") or "").upper() == "BUY":
+                try:
+                    open_buy += Decimal(str(o.get("price") or 0)) * Decimal(str(o.get("quantity") or o.get("qty") or 0))
+                except ArithmeticError:
+                    pass
+        return left, open_buy
+
+    def cash(self) -> Decimal:
+        equity = self.ledger.equity()
+        if self.paper:
+            return available_cash(equity, ZERO, ZERO, ZERO, True)
+        left, open_buy = self._tecl_reserve()
+        return available_cash(equity, self.toss.buying_power("USD"), left, open_buy, False)
+
+    def blocked(self) -> set[str]:
+        """TECL + 단타 포지션이 아닌 토스 보유 종목 (사용자가 직접 든 것)."""
+        mine = self.position.symbol.upper() if self.position else None
+        out = {self.cfg.symbol.upper()}
+        for it in self.toss.holdings_all().get("items") or []:
+            sym = str(it.get("symbol") or "").upper()
+            if sym and sym != mine:
+                out.add(sym)
+        return out
+
+    # ------------------------------------------------------------------ 일정
+
+    def _sessions(self) -> list:
+        now = self.clock()
+        if self._cal_at is None or now - self._cal_at > timedelta(minutes=20) or \
+                not any(s.end > now for s in self._cal):
+            self._cal = parse_sessions(self.toss.market_calendar_us())
+            self._cal_at = now
+        return self._cal
+
+    def _remember_sessions(self, sessions, now: datetime) -> None:
+        seen = set(self.state.get("sessions_seen") or [])
+        new = {s.date for s in sessions if s.start <= now} - seen
+        if new:
+            self.state["sessions_seen"] = sorted(seen | new)[-SESSIONS_KEEP:]
+            self.save()
+
+    def _days_since_fn(self, today: str) -> Callable[[str], int]:
+        """paused_until(정지 시작일) 다음부터 오늘 전까지 쉰 정규장 수 (본 적 있는 세션 날짜로 센다)."""
+        seen = set(self.state.get("sessions_seen") or [])
+        return lambda start: sum(1 for d in seen if start < d < today)
+
+    # ------------------------------------------------------------------ tick
+
+    def busy(self) -> bool:
+        return self.position is not None or self.state.get("entry_watch") is not None \
+            or self.state.get("pending_entry") is not None
+
+    def tick(self) -> float:
+        """할 일을 하고 다음에 깨어날 때까지의 초를 돌려준다."""
+        self._stage(self._check_ai)
+        if self.busy():
+            self._stage(self._watch)
+            if self.busy():
+                return float(self.dt.watch_sec)
+        wait = self._stage(self._flat_step)
+        if self.busy():
+            return float(self.dt.watch_sec)
+        return min(MAX_WAIT, wait if wait is not None else 300.0)
+
+    def _stage(self, fn, *args):
+        try:
+            return fn(*args)
+        except SkillError as e:  # 야후 429·빈 데이터 등: 예상된 실패
+            log.warning("단타 %s 실패: %s", getattr(fn, "__name__", fn), e)
+            self._notify_error(e)
+            return None
+        except Exception as e:  # noqa: BLE001 — 한 단계의 오류가 감시·다음 tick 을 막지 않게
+            log.exception("단타 %s 실패", getattr(fn, "__name__", fn))
+            self._notify_error(e)
+            return None
+
+    def _flat_step(self) -> float:
+        now = self.clock()
+        sessions = self._sessions()
+        self._remember_sessions(sessions, now)
+        day = self.state.get("day")
+        if day and not day.get("reviewed") and now >= _t(day["close"]):
+            self._close_day()
+        if self._no_session_in_progress(sessions, now):
+            self._stage(self._maybe_week)
+        s = next((s for s in sessions if s.end > now), None)
+        if s is None:
+            return MAX_WAIT
+        if now < s.start - PREP_BEFORE_OPEN:
+            return _secs(s.start - PREP_BEFORE_OPEN, now)
+        w = window(s)
+        if (self.state.get("day") or {}).get("date") != w.date:
+            self._new_day(w)
+        prepped = self._prep_watchlist(w, now)
+        wait = self._session_step(self.clock(), w)  # 목록 만들기가 몇 분 걸렸을 수 있다
+        return wait if prepped else min(wait, WATCHLIST_RETRY)
+
+    def _no_session_in_progress(self, sessions, now: datetime) -> bool:
+        """주간 조정은 세션 밖에서만: 어떤 세션의 (개장 − 준비) ~ 마감 사이도 아니고, 끝난 날 복기도 끝났을 때."""
+        day = self.state.get("day")
+        if day and not day.get("reviewed"):
+            return False
+        return not any(s.start - PREP_BEFORE_OPEN <= now < s.end for s in sessions)
+
+    def _prep_watchlist(self, w: Window, now: datetime) -> bool:
+        """장 전 준비: 그날 감시 목록을 스캔 시작 전에 만든다 (scan daily 는 몇 분 걸림). 실패하면 다음 tick 에 다시,
+        끝내 없으면 첫 스캔 때 만든다. 만들 필요가 없거나 다 됐으면 True."""
+        day = self.state["day"]
+        if day.get("watchlist") is not None or now >= w.entry_end or day.get("entry_blocked") \
+                or not self.ledger.can_enter():
+            return True
+        t0 = time.monotonic()
+        wl = self._stage(self._watchlist, w)
+        if wl is None:
+            return False
+        log.info("감시 목록 %d종목 준비 (%.0f초)", len(wl), time.monotonic() - t0)
+        return True
+
+    def _session_step(self, now: datetime, w: Window) -> float:
+        after_close = w.close + timedelta(minutes=1)
+        if now >= w.entry_end or not self.ledger.can_enter():
+            return _secs(after_close, now)
+        if now < w.scan_start:
+            return _secs(w.scan_start + BAR_GRACE, now)
+        bar_end = w.open + ((now - w.open) // BAR) * BAR
+        last = self.state["day"].get("last_bar")
+        if bar_end >= w.scan_start and (last is None or bar_end > _t(last)):
+            if now < bar_end + BAR_GRACE:
+                return _secs(bar_end + BAR_GRACE, now)
+            self.state["day"]["last_bar"] = _iso(bar_end)
+            self.save()
+            if now - bar_end <= SCAN_LATE:
+                self._scan_bar(w, bar_end)
+            else:
+                log.info("%s 봉은 %d초 늦어 건너뜀", bar_end.strftime("%H:%M"), (now - bar_end).total_seconds())
+        # 스캔(AI 판단 포함)이 오래 걸렸을 수 있으니 시계를 다시 읽는다 — 다음 봉을 늦게 깨 건너뛰지 않게
+        return _secs(min(bar_end + BAR + BAR_GRACE, w.entry_end), self.clock())
+
+    # ------------------------------------------------------------------ 하루 시작·끝
+
+    def _new_day(self, w: Window) -> None:
+        notes = self.ledger.on_new_session(w.date, self._days_since_fn(w.date))
+        self.state["day"] = {"date": w.date, "close": _iso(w.close), "flat_by": _iso(w.flat_by), "entries": [],
+                             "skipped": [], "watchlist": None, "universe_tried": False, "last_bar": None,
+                             "reviewed": False}
+        self.save()
+        for n in notes:
+            self._send(Message(n, [], "info"))
+
+    def _close_day(self) -> None:
+        day = self.state["day"]
+        date = day["date"]
+        trades = [t for t in self.ledger.trades if t.get("date") == date]
+        review = ""
+        if self.ai.available:
+            skipped = []
+            for s in day.get("skipped") or []:
+                after = None
+                try:
+                    after = str(self.toss.price(s["symbol"]))
+                except Exception:  # noqa: BLE001 — 복기용 참고값일 뿐
+                    pass
+                skipped.append({**s, "price_after_close": after})
+            review = self.ai.review({"date": date, "trades": trades, "entries": day.get("entries") or [],
+                                     "skipped": skipped, "equity": str(self.ledger.equity()),
+                                     "mode": self.ledger.mode, "params": self.params(), "paper": self.paper})
+            if review:
+                self._write_journal(date, review)
+        day["reviewed"] = True
+        self.save()
+        self._send(M.day_msg(date, trades, self.ledger.equity(), review, self.ai.cost_usd_today,
+                             ai_on=self.ai.available, mode=self.ledger.mode, paper=self.paper))
+
+    def _write_journal(self, date: str, text: str) -> None:
+        self.journal_dir.mkdir(parents=True, exist_ok=True)
+        path = self.journal_dir / f"{date}.md"
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(f"# 단타 복기 {date}\n\n{text}\n", encoding="utf-8")
+        os.replace(tmp, path)
+
+    def _maybe_week(self) -> None:
+        k = self.clock().astimezone(KST)
+        if k.weekday() != 5:  # 토요일 KST
+            return
+        y, wk, _ = k.isocalendar()
+        key = f"{y}-W{wk:02d}"
+        if self.state.get("last_week") == key:
+            return
+        self.state["last_week"] = key  # 먼저 적어 둔다: 도중에 죽어도 같은 주에 두 번 돌지 않게
+        self.save()
+        trades = self.ledger.trades[-40:]
+        day = self.state.get("day") or {}
+        symbols = sorted({str(t.get("symbol")) for t in trades if t.get("symbol")} | set(day.get("watchlist") or []))[:10]
+        reviews = []
+        if self.journal_dir.exists():
+            for p in sorted(self.journal_dir.glob("*.md"))[-5:]:
+                reviews.append(p.read_text(encoding="utf-8")[:1500])
+        week = {"week": key, "params": self.params(), "trades": trades, "equity": str(self.ledger.equity()),
+                "mode": self.ledger.mode, "reviews": reviews}
+        defaults = {"stop": self.dt.stop, "target": self.dt.target, "min_volume_x": self.dt.min_volume_x}
+        notes = apply_week(self.ledger, self.ai, lambda p: self.skill.replay_rule(p, symbols), week, defaults,
+                           week_key=key)
+        self._send(M.week_msg(notes))
+
+    # ------------------------------------------------------------------ 스캔·진입
+
+    def _watchlist(self, w: Window) -> list[str]:
+        day = self.state["day"]
+        if day.get("watchlist") is not None:
+            return day["watchlist"]
+        y, wk, _ = _t(w.date + "T00:00:00").isocalendar()
+        key = f"{y}-W{wk:02d}"
+        if self.state.get("universe_week") != key and not day.get("universe_tried"):
+            day["universe_tried"] = True  # 하루 한 번만 시도 (실패해도 예전 universe 로 계속)
+            self.save()
+            try:
+                self.skill.refresh_universe()
+                self.state["universe_week"] = key
+                self.save()
+            except SkillError as e:
+                self._notify_error(e, "universe 갱신 실패: ")
+        wl = [s.upper() for s in self.skill.daily_watchlist()]
+        day["watchlist"] = wl
+        self.save()
+        return wl
+
+    def _scan_bar(self, w: Window, bar_end: datetime) -> None:
+        day = self.state["day"]
+        if self.busy() or not self.ledger.can_enter() or day.get("entry_blocked"):
+            return
+        if len(day["entries"]) >= self.dt.max_trades_per_day:  # 스킬 risk 전에 엔진에서도 막는다
+            return
+        wl = self._watchlist(w)
+        if not wl:  # orb_hits([]) 는 스킬 기본 목록을 쓰므로 부르지 않는다
+            log.info("감시 목록이 비어 스캔 건너뜀")
+            return
+        blocked = self.blocked()
+        t0 = time.monotonic()
+        hits = self.skill.orb_hits(wl)
+        log.info("orb 스캔 %d종목 %.1f초", len(wl), time.monotonic() - t0)
+        if self.clock() - bar_end > SCAN_LATE:  # 스캔이 늦게 끝났다: 그 봉의 진입은 이미 다른 거래
+            log.info("%s 봉 스캔이 늦게 끝나(%d초) 후보 건너뜀", bar_end.strftime("%H:%M"),
+                     (self.clock() - bar_end).total_seconds())
+            return
+        cands = [h for h in hits if h.bar_end == bar_end and h.symbol.upper() not in blocked]
+        log.info("%s 봉: hit %d, 후보 %s", bar_end.strftime("%H:%M"), len(hits), [h.symbol for h in cands])
+        for h in cands:
+            now = self.clock()
+            if now >= w.entry_end or now - bar_end > CANDIDATE_LATE:
+                log.info("후보 처리 시간 초과 — 남은 후보 %s 건너뜀", h.symbol)
+                break
+            if self._try(h, w) == "stop":
+                break
+
+    def _skip(self, symbol: str, reason: str) -> None:
+        self.state["day"]["skipped"].append({"symbol": symbol, "reason": str(reason)[:300],
+                                             "at": _iso(self.clock())})
+        self.save()
+
+    def _record_entry(self, symbol: str, qty: int, plan, status: str) -> None:
+        self.state["day"]["entries"].append({
+            "symbol": symbol, "qty": int(qty), "max_loss": str(plan.risk_per_share * qty), "stop": str(plan.stop),
+            "date": self.state["day"]["date"], "at": _iso(self.clock()), "status": status})
+        self.save()
+
+    def _try(self, h, w: Window) -> str:
+        """후보 하나. "next" = 다음 후보로, "stop" = 이 봉은 끝."""
+        sym = h.symbol.upper()
+        p = self.params()
+        try:
+            plan = self.skill.exit_plan(h, p["stop"], p["target"], float(p["min_volume_x"]))
+        except SkillError as e:
+            self._skip(sym, f"exit 실패: {e}")
+            return "next"
+        if plan is None:
+            return "next"
+        limit = (h.close * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
+        plan = replace(plan, entry=limit)  # 위험은 실제 지정가 기준
+        try:
+            verdict = self.skill.timemachine(plan)
+        except SkillError as e:
+            verdict = f"timemachine 실패: {e}"[:300]
+        limits = self._limits()
+        cash = self.cash()
+        try:
+            qty = int(self.skill.size(plan, cash, limits))
+        except SkillError as e:
+            self._skip(sym, f"size 실패: {e}")
+            return "next"
+        if qty <= 0:
+            self._skip(sym, "수량 0")
+            return "next"
+        entries = self.state["day"]["entries"]
+        prices = {}
+        try:
+            prices[sym] = self.toss.price(sym)
+        except Exception:  # noqa: BLE001 — 없으면 계획가로 잰다
+            pass
+        try:
+            self.skill.write_state(entries, [], cash, prices)
+            ok, reasons = self.skill.risk_check(plan, qty, limits)
+        except SkillError as e:
+            self._skip(sym, f"risk 실패: {e}")
+            return "next"
+        if not ok:
+            log.info("%s risk BLOCK: %s", sym, reasons)
+            self._skip(sym, "risk BLOCK: " + "; ".join(reasons))
+            return "next"
+        why = self._toss_breakout(h, w)
+        if why:
+            log.info("%s 토스 재확인 실패: %s", sym, why)
+            self._skip(sym, why)
+            return "next"
+        reason = None
+        if self.ai.available:
+            try:
+                news = self.skill.news(sym)
+            except SkillError:
+                news = ""
+            ctx = {"symbol": sym, "bar_end": _iso(h.bar_end), "bar_close": str(h.close),
+                   "opening_range": {"high": str(h.range_high), "low": str(h.range_low)},
+                   "plan": {"entry": str(plan.entry), "stop": str(plan.stop), "target": str(plan.target),
+                            "risk_per_share": str(plan.risk_per_share), "qty": qty,
+                            "max_loss": str(plan.risk_per_share * qty)},
+                   "timemachine": verdict, "news": news[:4000], "params": p,
+                   "today": {"entries": len(entries), "equity": str(self.ledger.equity())}}
+            d = self.ai.decide(ctx)
+            self._check_ai()
+            if not d.go:
+                self._skip(sym, f"AI: {d.reason}")
+                if not str(d.reason).startswith("AI 응답 없음"):
+                    self._send(M.skip_msg(sym, d.reason))
+                elif self._ai_fail_bar != h.bar_end:  # AI 가 안 될 때는 봉마다 한 번만
+                    self._ai_fail_bar = h.bar_end
+                    self._send(M.skip_msg(sym, d.reason))
+                return "next"
+            reason = d.reason
+        now = self.clock()  # 토스 재확인·AI 가 오래 걸렸으면 늦은 진입이 되지 않게 다시 본다
+        if now >= w.entry_end or now - h.bar_end > CANDIDATE_LATE:
+            self._skip(sym, "후보 처리 시간 초과")
+            return "stop"
+        return self._enter(sym, qty, plan, w, reason)
+
+    def _toss_breakout(self, h, w: Window) -> str | None:
+        """야후로 잡은 돌파를 토스 정규장 1분봉으로 다시 본다. None = 확인, 아니면 건너뛸 이유.
+        거래 없는 분은 봉이 없으니 있는 봉으로 고가·종가를 낸다. 창에 봉이 하나도 없거나 오류면 사지 않는다."""
+        or_end = w.open + timedelta(minutes=15)
+        try:
+            rng, five = [], []
+            for c in self.toss.candles_1m(h.symbol.upper(), since=w.open):
+                t = _t(c["timestamp"])
+                if w.open <= t < or_end:
+                    rng.append(Decimal(c["highPrice"]))
+                if h.bar_end - BAR <= t < h.bar_end:
+                    five.append((t, Decimal(c["closePrice"])))
+            if not rng or not five:
+                return "토스 1분봉 빠짐"
+            range_high = max(rng)
+            close5 = max(five)[1]
+        except (TossError, KeyError, TypeError, ValueError, ArithmeticError) as e:
+            return f"토스 1분봉 실패: {e}"[:300]
+        if close5 <= range_high:
+            return f"토스 돌파 아님: 5분 종가 {close5} ≤ 레인지 고가 {range_high}"
+        if abs(close5 - h.close) / h.close > TOSS_YAHOO_GAP:
+            return f"토스·야후 가격 차이: 토스 {close5} · 야후 {h.close}"
+        return None
+
+    def _enter(self, sym: str, qty: int, plan, w: Window, reason: str | None) -> str:
+        n = len(self.state["day"]["entries"]) + 1
+        date = self.state["day"]["date"]
+        before = self._held_qty(sym)  # 주문 상태를 모를 때 보유 증가분으로 확인
+        # 진입 대기(최대 2분) 중에 프로세스가 죽어도 재시작 때 찾도록 주문 전에 적어 둔다. 결과를 알면 지운다.
+        self.state["pending_entry"] = {"cid": client_id(date, sym, n, "buy"), "symbol": sym, "n": n, "date": date,
+                                       "qty": int(qty), "limit": str(plan.entry), "stop": str(plan.stop),
+                                       "target": str(plan.target), "flat_by": _iso(w.flat_by), "before": before,
+                                       "at": _iso(self.clock())}
+        self.save()
+        out = self._enter_order(sym, qty, plan, w, reason, n, date, before)
+        self.state["pending_entry"] = None  # 예외면 남겨 둔다: 다음 감시(_settle_pending)가 토스에서 찾는다
+        self.save()
+        return out
+
+    def _enter_order(self, sym: str, qty: int, plan, w: Window, reason: str | None, n: int, date: str,
+                     before: int | None) -> str:
+        pos = None
+        ambiguous: TossError | None = None
+        for attempt in range(ENTER_TRIES):
+            try:
+                pos = self.broker.enter(sym, qty, plan.entry, self.dt.entry_timeout_sec, date, n)
+                break
+            except BrokerError as e:
+                self._record_entry(sym, qty, plan, "unknown")
+                if not e.order_id:
+                    self._notify_error(e, f"{sym} 진입 확인 실패: ")
+                    return "stop"
+                self.state["entry_watch"] = {"order_id": e.order_id, "symbol": sym, "n": n, "date": date,
+                                             "stop": str(plan.stop), "target": str(plan.target),
+                                             "flat_by": _iso(w.flat_by), "qty_known": 0, "amount_known": "0",
+                                             "adopted": False}
+                self.state["pending_entry"] = None
+                self.save()
+                self._send(Message(f"[단타] {sym} 진입 주문 확인 실패 — 체결분을 계속 확인합니다", [str(e)[:200]], "warn"))
+                self._watch_entry_order()
+                return "stop"
+            except TossError as e:
+                if attempt == 0 and _definite_reject(e):  # 첫 시도의 확정 거절만 '안 들어감'으로 본다
+                    self._skip(sym, f"토스 거절: {e}")
+                    self._send(Message(f"[단타] 토스 주문 거절 {sym} — 다음 후보", [str(e)[:200]], "warn"))
+                    return "next"
+                ambiguous = e
+                log.warning("%s 진입 주문 오류 (%d/%d): %s", sym, attempt + 1, ENTER_TRIES, e)
+                if _definite_reject(e):  # 재시도에서 거절: 앞 시도가 접수됐을 수 있다
+                    break
+            except Exception as e:  # noqa: BLE001 — 예상 못 한 오류: 접수됐을 수 있으니 토스에서 찾는다
+                log.exception("%s 진입 주문 중 오류", sym)
+                ambiguous = e
+                break
+        if pos is None and ambiguous is not None:
+            self._record_entry(sym, qty, plan, "unknown")  # 접수됐을 수도 있으니 거래 수에 넣는다
+            self._skip(sym, f"주문 상태 모름: {ambiguous}")
+            self._resolve_ambiguous(sym, plan, w.flat_by, n, date, before, ambiguous, qty)
+            return "stop"
+        self._record_entry(sym, qty, plan, "filled" if pos else "unfilled")
+        if pos is None:
+            self._skip(sym, "미체결 취소")
+            return "stop"
+        self.state["pending_entry"] = None
+        self._open(replace(pos, stop=plan.stop, target=plan.target), w.flat_by)
+        self._arm()
+        self._send(M.entry_msg(sym, self.position.qty, self.position.entry, plan.stop, plan.target,
+                               (self.position.entry - plan.stop) * self.position.qty, reason, self.paper))
+        return "stop"
+
+    def _held_qty(self, sym: str) -> int | None:
+        try:
+            h = self.toss.holding(sym)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s 보유 조회 실패: %s", sym, e)
+            return None
+        return int(h.qty) if h else 0
+
+    @staticmethod
+    def _same_order(r: dict, side: str, qty, price) -> bool:
+        if str(r.get("side") or "").upper() != side or str(r.get("orderType") or "LIMIT").upper() != "LIMIT":
+            return False
+        try:
+            return Decimal(str(r.get("quantity"))) == Decimal(qty) and Decimal(str(r.get("price"))) == Decimal(price)
+        except ArithmeticError:
+            return False
+
+    def _block_today(self, date: str) -> None:
+        day = self.state.get("day")
+        if day and day.get("date") == date:
+            day["entry_blocked"] = True
+        self.save()
+
+    def _resolve_ambiguous(self, sym: str, plan, flat_by: datetime, n: int, date: str, before: int | None,
+                           err, qty: int) -> None:
+        """접수 여부를 모르는 매수: 미체결 목록(clientOrderId) → 보유 증가분 순으로 찾는다. 못 찾으면 알림 + 오늘 진입 중단."""
+        cid = client_id(date, sym, n, "buy")
+        lookup_failed = False
+        try:
+            rows = self.toss.open_orders(sym)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s 미체결 조회 실패: %s", sym, e)
+            rows, lookup_failed = [], True
+        oid = next((str(r.get("orderId")) for r in rows if r.get("clientOrderId") == cid and r.get("orderId")), None)
+        if oid is None:  # 목록에 clientOrderId 가 없으면: 같은 종목·수량·지정가의 열린 매수
+            oid = next((str(r["orderId"]) for r in rows if r.get("orderId") and self._same_order(r, "BUY", qty, plan.entry)),
+                       None)
+        if oid:
+            self.state["entry_watch"] = {"order_id": oid, "symbol": sym, "n": n, "date": date,
+                                         "stop": str(plan.stop), "target": str(plan.target),
+                                         "flat_by": _iso(flat_by), "qty_known": 0, "amount_known": "0",
+                                         "adopted": False}
+            self.state["pending_entry"] = None
+            self.save()
+            self._send(Message(f"[단타] {sym} 매수 주문 확인 ({oid}) — 체결분을 계속 확인합니다", [str(err)[:200]], "warn"))
+            self._watch_entry_order()
+            return
+        after = self._held_qty(sym)
+        if before is not None and after is not None and after > before:
+            new = after - before
+            self.state["pending_entry"] = None
+            self._open(Position(sym, new, plan.entry, plan.stop, plan.target, None, _iso(self.clock()), None, n,
+                                date=date), flat_by)
+            self._arm()
+            lines = [f"주문 응답은 못 받음 ({str(err)[:150]})", f"진입가는 지정가 {M.usd(plan.entry)} 로 가정",
+                     f"손절 {M.usd(plan.stop)} · 목표 {M.usd(plan.target)}"]
+            if lookup_failed:  # 남은 매수 주문을 못 봤다: 더 체결될 수 있으니 오늘은 더 안 들어간다
+                self._block_today(date)
+                lines += ["매수 주문이 아직 남아 있을 수 있음, 토스 앱 확인", "오늘은 더 진입하지 않습니다."]
+            self._send(Message(f"[단타] {sym} 보유 {new}주 확인 — 단타 포지션으로 감시합니다", lines, "warn"))
+            return
+        self.state["pending_entry"] = None
+        self._block_today(date)
+        self._send(Message(f"[단타] 매수 주문 확인 불가 {sym}: 토스 앱 확인",
+                           [str(err)[:200], "오늘은 더 진입하지 않습니다."], "error"))
+
+    def _open(self, pos: Position, flat_by: datetime) -> None:
+        self.position = pos
+        self.state["pos_flat_by"] = _iso(flat_by)
+        self.save()
+        self.awake(True)
+
+    def _arm(self) -> None:
+        """목표 지정가 매도. 네트워크 오류는 같은 -tp ID 로 재시도(토스 중복 제거), 그래도 모르면 미체결 목록에서 찾는다.
+        끝내 없으면 목표 주문 없이 둔다: 가격 감시가 목표가에서 팔고, flatten 도 묶인 수량이 없다."""
+        pos = self.position
+        err: Exception | None = None
+        for attempt in range(ENTER_TRIES):
+            try:
+                self.position = self.broker.arm_target(pos)
+                self.save()
+                return
+            except TossError as e:
+                err = e
+                log.warning("%s 목표 주문 오류 (%d/%d): %s", pos.symbol, attempt + 1, ENTER_TRIES, e)
+                if _definite_reject(e):
+                    break
+            except Exception as e:  # noqa: BLE001
+                err = e
+                break
+        if not (isinstance(err, TossError) and _definite_reject(err)):
+            oid = self._find_target(pos)
+            if oid:
+                pos.target_order_id = oid
+                self.save()
+                return
+        self.save()
+        self._notify_error(err, f"{pos.symbol} 목표 주문 실패 (가격 감시로 대신): ")
+
+    def _find_target(self, pos: Position) -> str | None:
+        cid = client_id(pos.date or pos.opened[:10], pos.symbol, pos.n, "tp")
+        try:
+            rows = self.toss.open_orders(pos.symbol)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s 미체결 조회 실패: %s", pos.symbol, e)
+            return None
+        want_qty = pos.qty - pos.exit_qty
+        for r in rows:
+            if str(r.get("side") or "").upper() != "SELL" or not r.get("orderId"):
+                continue
+            if r.get("clientOrderId") == cid:
+                return str(r["orderId"])
+            if self._same_order(r, "SELL", want_qty, pos.target):
+                return str(r["orderId"])
+        return None
+
+    # ------------------------------------------------------------------ 감시
+
+    def _watch(self) -> None:
+        if self.state.get("pending_entry"):
+            self._settle_pending()
+        if self.state.get("entry_watch"):
+            self._watch_entry_order()
+        pos = self.position
+        if pos is None:
+            return
+        flat_by = _t(self.state["pos_flat_by"])
+        self._relook_target(pos, flat_by)
+        try:
+            res = self.broker.check(pos, flat_by)
+        except (BrokerError, TossError) as e:
+            self._notify_error(e, f"{pos.symbol} 청산 실패: ")
+            return
+        finally:
+            self.save()  # check/flatten 은 pos 를 제자리에서 바꾼다 — 어떤 예외든 저장
+        if getattr(self.broker, "stale", False):
+            self._warn_once(f"stale:{pos.symbol}", Message(
+                f"[단타] {pos.symbol} 가격을 60초 넘게 못 받음 — 손절 감시가 멈춰 있습니다", [], "warn"))
+        if res:
+            self._close(*res)
+
+    def _relook_target(self, pos: Position, flat_by: datetime) -> None:
+        """목표 주문 ID 가 없는 실거래 포지션: 1분에 한 번 미체결 목록에서 이 포지션의 목표 주문을 다시 찾는다
+        (접수됐는데 응답을 못 받은 주문이 수량을 묶어 손절을 막지 않게)."""
+        now = self.clock()
+        if self.paper or pos.target_order_id or pos.exit_order_id or now >= flat_by:
+            return
+        if self._tp_lookup_at and now - self._tp_lookup_at < TARGET_LOOKUP_EVERY:
+            return
+        self._tp_lookup_at = now
+        oid = self._find_target(pos)
+        if oid:
+            pos.target_order_id = oid
+            self.save()
+            log.warning("%s 목표 주문 %s 를 미체결 목록에서 찾아 다시 연결", pos.symbol, oid)
+
+    def _settle_pending(self) -> None:
+        """결과를 모르는 진입(주문 대기 중 프로세스가 죽음): 미체결 목록(clientOrderId) → 보유 증가분 순으로 찾아
+        감시에 들이거나, 못 찾으면 알림 + 그날 진입 중단."""
+        pe = self.state["pending_entry"]
+        sym, date = pe["symbol"], pe["date"]
+        pos, ew = self.position, self.state.get("entry_watch")
+        if (pos and pos.symbol == sym and _date(pos) == date) or (ew and ew.get("symbol") == sym and ew.get("date") == date):
+            self.state["pending_entry"] = None  # 결과는 이미 상태에 있다 (지우기 직전에 멈췄던 것)
+            self.save()
+            return
+        day = self.state.get("day")
+        if day and day.get("date") == date and len(day.get("entries") or []) < int(pe["n"]):
+            # 같은 n 을 다시 쓰면 같은 주문 ID 라 토스가 옛 주문을 돌려준다 → 거래 수에 넣어 둔다
+            day["entries"].append({"symbol": sym, "qty": int(pe["qty"]),
+                                   "max_loss": str((Decimal(pe["limit"]) - Decimal(pe["stop"])) * int(pe["qty"])),
+                                   "stop": pe["stop"], "date": date, "at": pe.get("at") or _iso(self.clock()),
+                                   "status": "unknown"})
+        if self.paper:
+            self.state["pending_entry"] = None
+            self.save()
+            self._send(Message(f"[단타] {sym} 모의 진입 결과를 모름 (진입 중 멈춤) — 버립니다", [], "warn"))
+            return
+        self.save()
+        self._send(Message(f"[단타] {sym} 진입 주문 결과를 모름 (진입 대기 중 멈춤) — 토스에서 찾습니다",
+                           [f"주문 ID {pe['cid']} · {pe['qty']}주 지정가 {M.usd(pe['limit'])}"], "warn"))
+        plan = SimpleNamespace(entry=Decimal(pe["limit"]), stop=Decimal(pe["stop"]), target=Decimal(pe["target"]))
+        self._resolve_ambiguous(sym, plan, _t(pe["flat_by"]), int(pe["n"]), date, pe.get("before"),
+                                "진입 대기 중 프로세스가 멈춤", int(pe["qty"]))
+        self.state["pending_entry"] = None
+        self.save()
+
+    def _watch_entry_order(self) -> None:
+        """확정 못 한 진입 주문: 체결분을 포지션으로 들이고, 열려 있으면 취소, 닫히면 목표 주문."""
+        ew = self.state["entry_watch"]
+        try:
+            od = self.toss.get_order(ew["order_id"])
+        except Exception as e:  # noqa: BLE001
+            self._notify_error(e, f"{ew['symbol']} 진입 주문 조회 실패: ")
+            return
+        filled, amount = _fill(od)
+        new = filled - int(ew["qty_known"])
+        if new > 0:
+            add = amount - Decimal(ew["amount_known"])
+            fee = _fees(od) - Decimal(ew.get("fees_known") or "0")
+            adopted_before = bool(ew.get("adopted"))
+            ew["qty_known"], ew["amount_known"], ew["adopted"] = filled, str(amount), True
+            ew["fees_known"] = str(_fees(od))
+            self.save()  # 알림·포지션 생성 전에 반영: 도중에 죽어도 같은 체결을 두 번 들이지 않게
+            pos = self.position
+            if pos and pos.entry_order_id == ew["order_id"]:
+                total = pos.qty + new
+                pos.entry = (pos.entry * pos.qty + add) / total
+                pos.qty = total
+                pos.fees += fee
+                self.save()
+            else:
+                n = ew["n"] + (EXTRA_N if adopted_before else 0)
+                pos = Position(ew["symbol"], new, add / new, Decimal(ew["stop"]), Decimal(ew["target"]), None,
+                               _iso(self.clock()), ew["order_id"], n, date=ew["date"], fees=fee)
+                self._open(pos, _t(ew["flat_by"]))
+                self._send(Message(f"[단타] {pos.symbol} 체결 {new}주 확인 — 감시 시작",
+                                   [f"@ {M.usd(pos.entry)} · 손절 {M.usd(pos.stop)} · 목표 {M.usd(pos.target)}"], "warn"))
+        if od.get("status") in OPEN_STATUSES:
+            try:
+                self.toss.cancel_order(ew["order_id"])
+            except Exception as e:  # noqa: BLE001 — 다음 확인 때 다시
+                log.warning("진입 주문 %s 취소 실패: %s", ew["order_id"], e)
+            return
+        self.state["entry_watch"] = None
+        self.save()
+        pos = self.position
+        if pos and pos.target_order_id is None and pos.exit_qty == 0 and pos.exit_order_id is None \
+                and self.clock() < _t(self.state["pos_flat_by"]):
+            self._arm()
+
+    def _close(self, reason: str, price: Decimal) -> None:
+        pos = self.position
+        price = Decimal(str(price))
+        gross = (price - pos.entry) * pos.qty
+        if self.paper:  # 모의: 매수·매도 금액에 paper_fee_pct(한쪽 %) 씩
+            fees = (pos.entry + price) * pos.qty * Decimal(str(self.dt.paper_fee_pct)) / 100
+        else:  # 실거래: 토스 체결의 수수료+세금 (매수·매도 모두)
+            fees = pos.fees
+        fees = fees.quantize(CENT)
+        pnl = (gross - fees).quantize(CENT)
+        trade = {"date": pos.date or self.state["day"]["date"], "symbol": pos.symbol, "qty": int(pos.qty),
+                 "entry": str(pos.entry.quantize(CENT)), "exit": str(price.quantize(CENT)), "stop": str(pos.stop),
+                 "target": str(pos.target), "reason": reason, "opened": pos.opened, "closed": _iso(self.clock()),
+                 "n": pos.n, "paper": self.paper, "gross": str(gross.quantize(CENT)), "fees": str(fees)}
+        notes = self.ledger.record_exit(trade, pnl)
+        self.position = None
+        self.state["pos_flat_by"] = None
+        self.save()
+        self.awake(False)
+        self._send(M.exit_msg(pos.symbol, reason, pnl, self.ledger.equity(), pos.qty, price, self.paper, fees=fees))
+        for n in notes:
+            self._send(Message(n, [], "warn"))
+
+    # ------------------------------------------------------------------ 재시작
+
+    def reconcile(self) -> None:
+        """시작 때 한 번: 상태의 포지션을 토스 보유와 맞춘다. 맞으면 감시 재개(청산 시각이 지났으면 다음 tick 에 바로 매도),
+        안 맞으면 알림만 하고 손대지 않는다 (포지션을 orphans 로 옮겨 사고팔지 않음)."""
+        if self.state.get("pending_entry"):
+            self._settle_pending()
+        pos = self.position
+        if self.state.get("entry_watch"):
+            ew = self.state["entry_watch"]
+            self._send(Message(f"[단타] 재시작: {ew['symbol']} 진입 주문 확인을 이어갑니다", [], "warn"))
+        if pos is None:
+            return
+        remaining = pos.qty - pos.exit_qty
+        if not self.paper and not self.state.get("entry_watch"):
+            try:
+                h = self.toss.holding(pos.symbol)
+                held = int(h.qty) if h else 0
+                unrecorded = 0
+                for oid in (pos.target_order_id, pos.exit_order_id):
+                    if oid:
+                        unrecorded += _fill(self.toss.get_order(oid))[0]
+            except Exception as e:  # noqa: BLE001 — 확인 못 하면 감시는 이어간다 (손절이 우선)
+                self._notify_error(e, f"재시작 확인 실패 ({pos.symbol} 감시는 계속): ")
+                held = unrecorded = None
+            if held is not None and held != remaining - unrecorded:
+                self.state["orphans"].append({**pos_to_json(pos), "flat_by": self.state.get("pos_flat_by"),
+                                              "held": held, "at": _iso(self.clock())})
+                self.position = None
+                self.state["pos_flat_by"] = None
+                self.save()
+                lines = [f"상태 {remaining - unrecorded}주, 토스 보유 {held}주",
+                         "토스 앱에서 직접 확인·정리하세요. 이 종목은 단타 대상에서 빠집니다."]
+                if pos.target_order_id:
+                    lines.append(f"목표 지정가 매도 주문 {pos.target_order_id} 가 토스에 남아 있을 수 있음 — 직접 취소하세요")
+                self._send(Message(f"[단타] 재시작: {pos.symbol} 수량 불일치 — 손대지 않습니다", lines, "warn"))
+                return
+        flat = self.clock() >= _t(self.state["pos_flat_by"])
+        what = "청산 시각이 지나 바로 매도합니다" if flat else "감시 재개"
+        self._send(Message(f"[단타] 재시작: {pos.symbol} {remaining}주 {what}",
+                           [f"손절 {M.usd(pos.stop)} · 목표 {M.usd(pos.target)}"], "warn"))
+        self.awake(True)
+
+    # ------------------------------------------------------------------ 루프
+
+    def run_forever(self) -> None:
+        self.refuse_if_other_mode()  # StartRefused: 다른 모드에 살아 있는 포지션 — 감시를 숨기지 않게 시작 안 함
+        self._stage(self.reconcile)
+        self._stage(self.announce_start)
+        try:
+            while True:
+                self.awake(True)
+                try:
+                    wait = self.tick()
+                except Exception as e:  # noqa: BLE001 — tick 은 단계별로 잡지만 마지막 안전망
+                    log.exception("단타 tick 실패")
+                    self._notify_error(e)
+                    wait = 60.0
+                finally:
+                    self.awake(self.busy())  # 포지션을 들고 있는 동안만 절전 막음
+                wait = min(max(wait, 1.0), MAX_WAIT)
+                log.debug("단타 다음 확인까지 %.0f초", wait)
+                self.sleep(wait)
+        except KeyboardInterrupt:
+            log.info("단타 사용자 중지")
+            self._send(Message("[단타] 종료", ["사용자가 단타 봇을 멈췄습니다."] +
+                               ([f"{self.position.symbol} 포지션이 남아 있습니다 — 다시 켜면 감시를 이어갑니다."]
+                                if self.position else []), "warn"))

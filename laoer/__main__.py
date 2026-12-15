@@ -1,10 +1,11 @@
-"""CLI: python -m laoer {run|live|market|plan|order|report|status|dashboard|notify|notify-test|kakao-login}"""
+"""CLI: python -m laoer {run|daytrade|live|market|plan|order|report|status|dashboard|notify|notify-test|kakao-login}"""
 
 from __future__ import annotations
 
 import argparse
 import json
 import logging
+import os
 import sys
 import urllib.parse
 from decimal import Decimal
@@ -33,7 +34,7 @@ from .toss import TossClient, TossError
 log = logging.getLogger("laoer")
 
 
-def setup_logging(state_dir: Path, verbose: bool) -> None:
+def setup_logging(state_dir: Path, verbose: bool, logname: str = "bot.log") -> None:
     state_dir.mkdir(parents=True, exist_ok=True)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
     root = logging.getLogger()
@@ -41,7 +42,7 @@ def setup_logging(state_dir: Path, verbose: bool) -> None:
     console = logging.StreamHandler()
     console.setFormatter(fmt)
     root.addHandler(console)
-    file = RotatingFileHandler(state_dir / "bot.log", maxBytes=1_000_000, backupCount=5, encoding="utf-8")
+    file = RotatingFileHandler(state_dir / logname, maxBytes=1_000_000, backupCount=5, encoding="utf-8")
     file.setFormatter(fmt)
     root.addHandler(file)
 
@@ -86,6 +87,123 @@ def build_bot(cfg: Config) -> Bot:
         d = cfg.dashboard
         bot.dashboard = Dashboard(GitHubPublisher(d.github_token, d.repo, d.branch), d.password, d.heartbeat_minutes, d.account_minutes, d.alive_minutes)
     return bot
+
+
+def pid_alive(pid: int) -> bool:
+    """그 pid 의 프로세스가 살아 있는지. (Windows 의 os.kill(pid, 0) 은 프로세스를 죽이므로 쓰지 않는다)"""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        h = k.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(code))) and code.value == 259  # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def pid_cmdline(pid: int) -> str | None:
+    """프로세스 명령줄 (못 알아내면 None)."""
+    try:
+        if sys.platform == "win32":
+            import subprocess
+
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
+                capture_output=True, text=True, timeout=20, errors="replace",
+            )
+            return r.stdout.strip() or None if r.returncode == 0 else None
+        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace") or None
+    except Exception:
+        return None
+
+
+def live_daytrade_pid(pidfile: Path) -> int | None:
+    """daytrade.pid 가 가리키는 살아 있는 프로세스 pid (없거나 죽었거나 나 자신/부모(py 런처)면 None)."""
+    try:
+        pid = int(pidfile.read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if pid in (os.getpid(), os.getppid()):
+        return None
+    if not pid_alive(pid):
+        return None
+    cmd = pid_cmdline(pid)
+    if cmd is not None and "daytrade" not in cmd:  # 다른 프로세스가 pid 를 재사용한 경우
+        return None
+    return pid
+
+
+def cmd_daytrade(cfg: Config, args) -> int:
+    from .daytrade.engine import DayTrader, StartRefused
+    from .daytrade.tuning import revert
+
+    dt = cfg.daytrade
+    if dt is None and args.status:
+        print("[daytrade] 설정이 없습니다 (config.example.toml 참고)")
+        return 2
+    if dt is None or not (dt.enabled or args.status):
+        print("단타가 꺼져 있습니다. config.toml 에 [daytrade] enabled = true 를 넣으세요. (기본은 꺼짐·모의)")
+        return 2
+    if args.once and not dt.dry_run:
+        print("--once 는 모의(dry_run = true)에서만 씁니다. 실거래 설정에서는 실제 주문이 나갈 수 있어 실행하지 않습니다.")
+        return 2
+    pidfile = cfg.run.state_dir / "daytrade.pid"
+    live = live_daytrade_pid(pidfile)
+    if args.revert and live:
+        print(f"단타 프로세스(PID {live})가 돌고 있어 되돌리지 않습니다. 먼저 stop-daytrade.cmd 로 멈추세요.")
+        return 1
+    if not (args.status or args.revert) and live:
+        print(f"단타가 이미 실행 중입니다 (PID {live}). 중복 실행하지 않습니다.")
+        return 1
+    toss = TossClient(
+        cfg.toss.client_id,
+        cfg.toss.client_secret,
+        base_url=cfg.toss.base_url,
+        token_path=cfg.run.state_dir / "toss_token.json",
+        account_seq=cfg.toss.account_seq,
+    )
+    eng = DayTrader.create(cfg, toss, build_notifier(cfg))
+    if args.revert:
+        print(revert(eng.ledger))
+    elif args.status:
+        print(eng.status().text())
+    elif args.once:
+        try:
+            eng.refuse_if_other_mode()
+        except StartRefused as e:
+            print(e)
+            return 1
+        eng.reconcile()
+        wait = eng.tick()
+        print(eng.status().text())
+        print(f"다음 확인까지 {wait:.0f}초 (--once 라서 여기서 종료)")
+    else:
+        pidfile.write_text(str(os.getpid()))
+        try:
+            eng.run_forever()
+        except StartRefused as e:  # 다른 모드에 포지션: 알림은 엔진이 보냈다
+            print(e)
+            return 1
+        finally:
+            try:
+                if pidfile.read_text().strip() == str(os.getpid()):
+                    pidfile.unlink()
+            except OSError:
+                pass
+    return 0
 
 
 def start_live(cfg: Config, bot: Bot, *, port: int | None = None, serve: bool = True) -> LiveServer | None:
@@ -215,6 +333,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--level", choices=["info", "success", "warn", "error"], default="info")
     p = sub.add_parser("attrib", help="어제 SOXL vs TECL 차이 원인(비중 80%%까지 종목 기여도)을 보여주고 대시보드용으로 저장")
     p.add_argument("--notify", action="store_true", help="알림으로도 보냄")
+    p = sub.add_parser("daytrade", help="미장 단타 봇 (TECL 봇과 별도 프로세스, 기본은 모의). 인자 없이 쓰면 상시 실행")
+    p.add_argument("--status", action="store_true", help="상태만 보여줌 (주문 없음)")
+    p.add_argument("--revert", action="store_true", help="주간 자기조정을 직전 설정으로 되돌림 (단타가 멈춘 상태에서만)")
+    p.add_argument("--once", action="store_true", help="시작 정리 + 한 번 확인 + 상태 출력 후 종료 (모의 리허설용, dry_run = true 일 때만)")
+    p.add_argument("--enabled-check", action="store_true", help=argparse.SUPPRESS)  # start.cmd 용: 켜져 있으면 0, 아니면 1
     sub.add_parser("kakao-login", help="카카오 '나에게 보내기' 토큰 발급")
     sub.add_parser("market", help="'시장' 탭 선물 시세가 받아지는지 확인 (설정 불필요)")
     p = sub.add_parser("realized", help="봇 밖에서 판 종목의 실현 손익을 기록하고 보여줌")
@@ -236,8 +359,21 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(args.config, require_toss=args.cmd not in ("notify", "notify-test", "kakao-login", "attrib"))
     except ConfigError as e:
         print(f"설정 오류: {e}", file=sys.stderr)
-        return 2
-    setup_logging(cfg.run.state_dir, args.verbose)
+        return 1 if getattr(args, "enabled_check", False) else 2
+    if args.cmd == "daytrade" and args.enabled_check:  # start.cmd 가 단타도 켤지 묻는다 (로그·토스 호출 없음)
+        on = cfg.daytrade is not None and cfg.daytrade.enabled and not cfg.daytrade_error
+        return 0 if on else 1
+    setup_logging(cfg.run.state_dir, args.verbose, "daytrade.log" if args.cmd == "daytrade" else "bot.log")
+
+    if args.cmd == "daytrade":
+        if getattr(cfg, "daytrade_error", None):
+            print(f"설정 오류: {cfg.daytrade_error}", file=sys.stderr)
+            return 2
+        try:
+            return cmd_daytrade(cfg, args)
+        except TossError as e:
+            print(f"토스증권 API 오류: {e}", file=sys.stderr)
+            return 1
 
     if args.cmd == "kakao-login":
         return cmd_kakao_login(cfg)

@@ -6,10 +6,12 @@ import threading
 import unittest
 import urllib.parse
 import urllib.request
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from laoer import toss
 from laoer.toss import TossClient, TossError
 
 
@@ -185,6 +187,31 @@ class TossClientTest(unittest.TestCase):
         self.assertEqual(c.price("TECL"), D("101.25"))
         self.assertEqual(self.fake.tokens_issued, 2)
 
+    def test_candles_follow_next_before_until_since(self):
+        kst = timezone(timedelta(hours=9))
+
+        def page(start, n, nxt):  # start 부터 거꾸로 n 분
+            return {"result": {"nextBefore": nxt, "candles": [
+                {"timestamp": (start - timedelta(minutes=i)).isoformat(timespec="milliseconds")} for i in range(n)]}}
+
+        p1 = page(datetime(2026, 12, 16, 3, 0, tzinfo=kst), 200, "b1")   # 13:00 ET 부터 09:41 ET 까지
+        p2 = page(datetime(2026, 12, 15, 23, 40, tzinfo=kst), 200, "b2")  # 09:40 ET 부터 (개장 포함)
+        seen = []
+
+        def fake_call(method, path, *, params=None, retry=True):
+            seen.append(params.get("before"))
+            return [p1, p2, page(datetime(2026, 12, 15, 20, 20, tzinfo=kst), 200, "b3")][len(seen) - 1]
+
+        c = TossClient("i", "s")
+        c._call = fake_call
+        open_ = datetime(2026, 12, 15, 23, 30, tzinfo=kst)  # 09:30 ET
+        rows = c.candles_1m("NVDA", since=open_)
+        self.assertEqual(seen, [None, "b1"])
+        self.assertEqual(len(rows), 400)
+        seen.clear()
+        self.assertEqual(len(c.candles_1m("NVDA")), 200)  # since 없으면 한 페이지
+        self.assertEqual(seen, [None])
+
     def test_orderbook_request(self):
         r = self.client().orderbook("TECL")
         self.assertEqual(r["asks"][0], {"price": "101.30", "volume": "120"})
@@ -224,6 +251,30 @@ class TossClientTest(unittest.TestCase):
                 "price": "108.99",
             },
         )
+
+    def test_place_order_market_body(self):
+        c = self.client()
+        oid = c.place_order(symbol="SOXL", side="SELL", tif="DAY", qty=5, price=None, client_order_id="dt-SOXL-x", order_type="MARKET")
+        self.assertEqual(
+            self.fake.orders[oid],
+            {
+                "clientOrderId": "dt-SOXL-x",
+                "symbol": "SOXL",
+                "side": "SELL",
+                "orderType": "MARKET",
+                "timeInForce": "DAY",
+                "quantity": "5",
+            },
+        )
+
+    def test_place_order_limit_requires_price(self):
+        with self.assertRaises(ValueError):
+            self.client().place_order(symbol="SOXL", side="BUY", tif="DAY", qty=1, price=None, client_order_id="dt-x")
+
+    def test_order_type_constants(self):
+        # 문서: orderType 은 LIMIT/MARKET 뿐 (STOP 없음). 조건주문 API 는 있으나 이 클라이언트는 쓰지 않는다.
+        self.assertIs(toss.MARKET_SELL_SUPPORTED, True)
+        self.assertIs(toss.STOP_ORDER_SUPPORTED, False)
 
     def test_api_error_is_parsed(self):
         c = self.client()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
 
@@ -20,7 +20,7 @@ class ConfigError(Exception):
 @dataclass(frozen=True)
 class TossConfig:
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
     account_seq: int | None
     base_url: str
 
@@ -70,6 +70,53 @@ class LiveConfig:
 
 
 @dataclass(frozen=True)
+class AIConfig:
+    enabled: bool
+    model: str
+    api_key: str = field(repr=False)  # 비면 ANTHROPIC_API_KEY, 그것도 없으면 "" (SDK 기본 자격증명)
+
+
+STOP_MENU = ("or-mid", "or-low", "atr:1")
+TARGET_MENU = ("1.5R", "2R", "2.5R", "3R")
+MIN_VOLUME_MENU = (0, 1.5, 2)
+
+
+@dataclass(frozen=True)
+class DaytradeConfig:
+    enabled: bool
+    dry_run: bool
+    budget_usd: Decimal
+    max_loss_per_trade: Decimal
+    max_daily_loss: Decimal
+    max_trades_per_day: int
+    max_order_usd: Decimal
+    max_position_pct: int
+    cash_buffer_pct: int
+    stop: str
+    target: str
+    min_volume_x: float
+    stop_equity_pct: int
+    pause_days: int
+    ai: AIConfig
+    entry_slip_pct: Decimal = Decimal("0.2")
+    entry_timeout_sec: int = 120
+    watch_sec: int = 5
+    paper_fee_pct: Decimal = Decimal("0.1")  # 모의 수수료 (한쪽 %, 매수·매도 각각)
+
+    def limits(self):
+        from .daytrade.skill import Limits  # 지연 import: 순환 방지
+
+        return Limits(
+            max_loss_per_trade=self.max_loss_per_trade,
+            max_daily_loss=self.max_daily_loss,
+            max_trades_per_day=self.max_trades_per_day,
+            max_order_usd=self.max_order_usd,
+            max_position_pct=self.max_position_pct,
+            cash_buffer_pct=self.cash_buffer_pct,
+        )
+
+
+@dataclass(frozen=True)
 class Config:
     toss: TossConfig
     symbol: str
@@ -81,6 +128,8 @@ class Config:
     kakao: KakaoConfig | None
     dashboard: DashboardConfig | None = None
     live: LiveConfig = LiveConfig("0.0.0.0", 8765)
+    daytrade: DaytradeConfig | None = None
+    daytrade_error: str | None = None  # [daytrade] 설정 오류 — daytrade 명령만 멈춘다 (TECL 봇은 그대로)
 
 
 def _val(section: dict, key: str, env: str | None = None, default=None):
@@ -104,6 +153,73 @@ def _hhmm(v) -> tuple[int, int] | None:
     if not m or int(m[1]) > 23 or int(m[2]) > 59:
         raise ConfigError(f"report_not_before_kst 는 HH:MM 형식이어야 합니다: {v!r}")
     return int(m[1]), int(m[2])
+
+
+def _int(v, name: str) -> int:
+    try:
+        return int(v)
+    except (TypeError, ValueError) as e:
+        raise ConfigError(f"[daytrade] {name} 값이 정수가 아닙니다: {v!r}") from e
+
+
+def _load_daytrade(dt: dict) -> DaytradeConfig:
+    if not isinstance(dt, dict):
+        raise ConfigError(f"[daytrade] 는 표(섹션)여야 합니다: {dt!r}")
+    stop = str(dt.get("stop", "or-mid"))
+    if stop not in STOP_MENU:
+        raise ConfigError(f"[daytrade] stop 은 {', '.join(STOP_MENU)} 중 하나여야 합니다: {stop!r}")
+    target = str(dt.get("target", "2R"))
+    if target not in TARGET_MENU:
+        raise ConfigError(f"[daytrade] target 은 {', '.join(TARGET_MENU)} 중 하나여야 합니다: {target!r}")
+    mv = dt.get("min_volume_x", 0)
+    if isinstance(mv, bool) or mv not in MIN_VOLUME_MENU:
+        raise ConfigError(f"[daytrade] min_volume_x 는 0, 1.5, 2 중 하나여야 합니다: {mv!r}")
+    ai = dt.get("ai", {})
+    if not isinstance(ai, dict):
+        raise ConfigError(f"[daytrade] ai 는 표([daytrade.ai])여야 합니다: {ai!r}")
+    cfg = DaytradeConfig(
+        enabled=bool(dt.get("enabled", False)),
+        dry_run=bool(dt.get("dry_run", True)),
+        budget_usd=_dec(dt.get("budget_usd", 4440), "budget_usd"),
+        max_loss_per_trade=_dec(dt.get("max_loss_per_trade", 50), "max_loss_per_trade"),
+        max_daily_loss=_dec(dt.get("max_daily_loss", 150), "max_daily_loss"),
+        max_trades_per_day=_int(dt.get("max_trades_per_day", 3), "max_trades_per_day"),
+        max_order_usd=_dec(dt.get("max_order_usd", 4000), "max_order_usd"),
+        max_position_pct=_int(dt.get("max_position_pct", 75), "max_position_pct"),
+        cash_buffer_pct=_int(dt.get("cash_buffer_pct", 10), "cash_buffer_pct"),
+        stop=stop,
+        target=target,
+        min_volume_x=mv,
+        stop_equity_pct=_int(dt.get("stop_equity_pct", 80), "stop_equity_pct"),
+        pause_days=_int(dt.get("pause_days", 5), "pause_days"),
+        ai=AIConfig(
+            enabled=bool(ai.get("enabled", True)),
+            model=str(ai.get("model") or "claude-opus-5-5"),
+            api_key=str(_val(ai, "api_key", "ANTHROPIC_API_KEY", "")),
+        ),
+        entry_slip_pct=_dec(dt.get("entry_slip_pct", "0.2"), "entry_slip_pct"),
+        entry_timeout_sec=_int(dt.get("entry_timeout_sec", 120), "entry_timeout_sec"),
+        watch_sec=_int(dt.get("watch_sec", 5), "watch_sec"),
+        paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
+    )
+    if cfg.budget_usd <= 0:
+        raise ConfigError("[daytrade] budget_usd 는 0보다 커야 합니다.")
+    if cfg.paper_fee_pct < 0:
+        raise ConfigError("[daytrade] paper_fee_pct 는 0 이상이어야 합니다.")
+    return cfg
+
+
+def _try_daytrade(raw: dict) -> tuple[DaytradeConfig | None, str | None]:
+    """[daytrade] 오타가 TECL 봇 설정 로딩을 막지 않게: (설정, 오류 문구). 오류는 daytrade 명령에서만 낸다."""
+    if "daytrade" not in raw:
+        return None, None
+    try:
+        return _load_daytrade(raw["daytrade"]), None
+    except ConfigError as e:
+        msg = str(e)
+        return None, msg if msg.startswith("[daytrade]") else f"[daytrade] {msg}"
+    except Exception as e:  # noqa: BLE001 — 예상 못 한 형식도 TECL 을 막지 않는다
+        return None, f"[daytrade] 설정을 읽지 못했습니다: {type(e).__name__}: {e}"
 
 
 def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
@@ -205,6 +321,7 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
     if not 0 <= live.port <= 65535:
         raise ConfigError("[live] port 는 0~65535 (0 = 끔)")
 
+    daytrade, daytrade_error = _try_daytrade(raw)
     return Config(
         toss=toss,
         symbol=symbol,
@@ -216,4 +333,6 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
         kakao=kakao,
         dashboard=dashboard,
         live=live,
+        daytrade=daytrade,
+        daytrade_error=daytrade_error,
     )
