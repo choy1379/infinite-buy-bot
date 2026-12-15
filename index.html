@@ -1740,6 +1740,18 @@
 
   // ---- 단타 탭: 금액이라 secret.daytrade (잠금 해제해야 보임). 단타를 안 켰으면 탭 버튼도 숨김
   // journal 집계: 셋업·시간대·돌파 %·거래량 배수·손절 규칙·목표 R 별 표본·승률·평균 R, 누적 R 곡선과 최대 낙폭
+  // 봇 기록의 시각은 뉴욕 기준(거래일 + HH:MM) → 화면은 한국 시각. 서머타임은 브라우저 시간대 정보로 판단
+  function kt(date, t) {
+    const m = /^(\d\d):(\d\d)/.exec(t || ''), d = /^(\d{4})-(\d\d)-(\d\d)/.exec(date || '');
+    if (!m || !d) return t || '';
+    for (const off of [4, 5]) {
+      const u = Date.UTC(+d[1], d[2] - 1, +d[3], +m[1] + off, +m[2]);
+      if (+new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(u) === +m[1])
+        return new Date(u + 9 * 3600e3).toISOString().slice(11, 16);
+    }
+    return t;
+  }
+
   function journalCard() {
     const J = dtJournal;
     if (!J || !Array.isArray(J.rows)) return '';
@@ -1749,13 +1761,13 @@
     const hm = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
     const buckets = {
       '셋업': r => r.setup || '?',
-      '진입 시간대 (뉴욕)': r => { const m = hm(r.entry_time); return m === null ? '모름' : m < 600 ? '~10:00' : m < 630 ? '10:00–10:30' : m < 660 ? '10:30–11:00' : m < 720 ? '11:00–12:00' : '12:00~'; },
+      '진입 시간대 (한국)': r => { const k = kt(r.date, r.entry_time); return hm(k) === null ? '모름' : `${k.slice(0, 2)}시대`; },
       '돌파 초과 %': r => { const v = num(ev(r).pctOver); return v === null ? '모름' : v < 0.25 ? '<0.25%' : v < 0.5 ? '0.25–0.5%' : v < 1 ? '0.5–1%' : '≥1%'; },
       '거래량 배수': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 1 ? '<1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; },
       '손절 규칙': r => r.stop_rule || '?',
       '목표 R': r => r.target_r === null || r.target_r === undefined ? '?' : `${r.target_r}R`,
     };
-    const group = f => { const g = {}; T.forEach(r => { const k = f(r); (g[k] = g[k] || []).push(num(r.pnl_r)); }); const O = ['~10:00', '10:00–10:30', '10:30–11:00', '11:00–12:00', '12:00~', '<0.25%', '0.25–0.5%', '0.5–1%', '≥1%', '<1배', '1–1.5배', '1.5–2배', '≥2배', '모름'];
+    const group = f => { const g = {}; T.forEach(r => { const k = f(r); (g[k] = g[k] || []).push(num(r.pnl_r)); }); const O = ['22시대', '23시대', '00시대', '01시대', '02시대', '03시대', '04시대', '05시대', '<0.25%', '0.25–0.5%', '0.5–1%', '≥1%', '<1배', '1–1.5배', '1.5–2배', '≥2배', '모름'];
       const o = k => O.includes(k) ? O.indexOf(k) : 0;
       return Object.entries(g).sort((a, b) => o(a[0]) - o(b[0]) || a[0].localeCompare(b[0])); };
     const row = (k, rs) => { const n = rs.length, avg = rs.reduce((a, b) => a + b, 0) / n, win = rs.filter(x => x > 0).length / n;
@@ -1771,12 +1783,12 @@
     const list = T.slice().reverse().filter(r => !dtOnlyBad || r.rule_violation).slice(0, 60);
     const url = f => esc(source(BRANCH, f));
     return `<section class="card"><h2>journal 분석 <small class="muted">거래 ${T.length} · 탈락 후보 ${rows.length - T.length}</small></h2>
-      <p class="muted" style="margin:0 0 6px">R 은 수수료 전, 진입가−손절가 = 1R · 시각은 뉴욕 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a></p>
+      <p class="muted" style="margin:0 0 6px">R 은 수수료 전, 진입가−손절가 = 1R · 시각은 한국 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a></p>
       ${T.length ? `<dl class="kv"><div><dt>누적</dt><dd class="mono ${sign(cum)}">${cum >= 0 ? '+' : ''}${cum.toFixed(2)}R</dd></div><div><dt>최대 낙폭</dt><dd class="mono down">${mdd.toFixed(2)}R</dd></div></dl>${curve}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px">${tables}</div>
       <h3 style="margin:12px 0 4px;font-size:0.9rem">거래 <label style="font-weight:normal;margin-left:8px"><input type="checkbox" id="dtBad" ${dtOnlyBad ? 'checked' : ''}> 규칙 위반만</label></h3>
       <div class="table-wrap"><table><thead><tr><th>날짜</th><th>종목</th><th>진입 → 청산</th><th class="num">R</th><th class="num">MAE / MFE</th><th>위반</th></tr></thead><tbody>
-      ${list.map(r => `<tr><td class="mono">${esc(md(r.date))}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(r.entry_time || '?')} → ${esc(r.exit_time || '?')}</td>
+      ${list.map(r => `<tr><td class="mono">${esc(md(r.date))}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(kt(r.date, r.entry_time) || '?')} → ${esc(kt(r.date, r.exit_time) || '?')}</td>
         <td class="num mono ${sign(r.pnl_r)}">${esc(r.pnl_r)}R</td><td class="num mono">${esc(r.mae_r ?? '–')} / ${esc(r.mfe_r ?? '–')}</td><td class="muted" style="font-size:0.85rem">${esc(r.rule_violation || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">없음</td></tr>'}
       </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}</section>`;
   }
@@ -1800,12 +1812,12 @@
     const st = s => ({ active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s] || s);
     const why = { target: '목표가', stop: '손절', flat: '마감 정리' };
     // 금액 없는 공개 기록 (복기용): 근거는 % 로만
-    const pbasis = b => !b ? '근거 기록 없음' : '근거 ' + [`${esc(b.bar)} 봉 종가가 레인지 고가보다 +${esc(b.pctOver)}%`,
+    const pbasis = (b, dt) => !b ? '근거 기록 없음' : '근거 ' + [`${esc(kt(dt, b.bar))} 봉 종가가 레인지 고가보다 +${esc(b.pctOver)}%`,
       b.tossPctOver ? `토스 +${esc(b.tossPctOver)}%` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
     const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${L.skipped.length}건</small></h2>${L.skipped.length
-      ? `<div class="table-wrap"><table><tbody>${L.skipped.map(k => `<tr><td class="mono">${esc(k.at || '')}</td><td>${esc(k.symbol || '')}</td><td class="muted" style="font-size:0.85rem">${esc(k.reason)}</td></tr>`).join('')}</tbody></table></div>`
+      ? `<div class="table-wrap"><table><tbody>${L.skipped.map(k => `<tr><td class="mono">${esc(kt(L.date, k.at))}</td><td>${esc(k.symbol || '')}</td><td class="muted" style="font-size:0.85rem">${esc(k.reason)}</td></tr>`).join('')}</tbody></table></div>`
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
     // 감시 현황 (봇이 5분 봉마다 남김, % 와 배수만): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
     const W = L && L.watch, wnote = { holding: '보유 중이라 새 후보는 보지 않아요', paused: '신규 진입을 멈춘 상태예요 (손실 한도 등)',
@@ -1813,7 +1825,7 @@
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
       it.breakout ? '' : `레인지 고가 돌파까지 +${esc((-num(it.pctOver)).toFixed(2))}%`,
       it.volumeOk ? '' : `거래량 ${esc(it.needVolX)}배 이상 필요`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
-    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.at ? `마지막 확인 ${esc(W.at)} (${esc(W.bar || '?')} 봉) · 뉴욕` : ''}</small></h2>${!W
+    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.at ? `마지막 확인 ${esc(kt(L.date, W.at))} (${esc(kt(L.date, W.bar) || '?')} 봉) · 한국 시각` : ''}</small></h2>${!W
       ? '<p class="muted" style="margin:0">아직 확인 전이에요 (장중 09:50부터 5분 봉마다)</p>'
       : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${W.items.length ? `<div class="table-wrap"><table>
           <thead><tr><th>종목</th><th class="num">레인지 고가 대비</th><th class="num">거래량</th><th>남은 조건</th></tr></thead><tbody>
@@ -1823,10 +1835,10 @@
         <p class="muted" style="margin:6px 0 0;font-size:0.78rem">토스 1분봉으로 낸 근사치예요. 진입은 5분 봉마다 스캐너·토스 재확인·위험 점검으로 정해요.</p>` : (W.note ? '' : '<p class="muted" style="margin:0">지켜볼 종목 없음</p>')}`}</section>`;
     // 날짜별 복기 (봇이 journal 로 규칙 기반 계산, 금액 없음)
     const rc = (L && L.recaps) || [];
-    const recapCard = !L ? '' : `<section class="card"><h2>일일 복기 <small class="muted">뉴욕 날짜 · 시각은 뉴욕</small></h2>${rc.length ? rc.map(d => `
+    const recapCard = !L ? '' : `<section class="card"><h2>일일 복기 <small class="muted">미국 거래일 · 시각은 한국</small></h2>${rc.length ? rc.map(d => `
       <div style="padding:8px 0;border-top:1px solid var(--line)"><div><strong>${md(d.date)}</strong> <span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계 <span class="mono ${sign(d.totalR)}">${num(d.totalR) > 0 ? '+' : ''}${esc(d.totalR)}R</span>`}</span></div>
-        ${d.list.length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}`).join(' · ')}</div>` : ''}
-        ${d.notes.length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
+        ${d.list.length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(kt(d.date, t.entry) || '?')} ${esc(t.exit || '')} ${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}`).join(' · ')}</div>` : ''}
+        ${d.notes.length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n.replace(/\b\d\d:\d\d\b/g, x => kt(d.date, x)))}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
         <div class="muted" style="font-size:0.85rem">탈락 후보 ${d.skipped}건${d.topReasons.length ? ' · ' + d.topReasons.map(k => `${esc(k.reason)} ${k.n}`).join(', ') : ''}</div></div>`).join('')
       : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>`;
     if (!v) {
@@ -1839,23 +1851,23 @@
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
-        <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 뉴욕${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>
+        <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 한국${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>
       </section>
-      <section class="card"><h2>보유</h2>${L.position ? `<div><strong>${esc(L.position.symbol)}</strong> <span class="muted mono">${esc(L.position.opened || '?')} 진입</span></div>
-        <div class="muted" style="font-size:0.85rem">${pbasis(L.position.basis)}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      <section class="card"><h2>보유</h2>${L.position ? `<div><strong>${esc(L.position.symbol)}</strong> <span class="muted mono">${esc(kt(L.date, L.position.opened) || '?')} 진입</span></div>
+        <div class="muted" style="font-size:0.85rem">${pbasis(L.position.basis, L.date)}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}
       <section class="card"><h2>최근 거래</h2>${L.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th>진입 → 청산</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
-          ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.opened || '?')} → ${esc(t.closed || '?')}</td>
+          ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(kt(t.date, t.opened) || '?')} → ${esc(kt(t.date, t.closed) || '?')}</td>
             <td class="num mono ${sign(t.r)}">${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
-            <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis)}</td></tr>`).join('')}
+            <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${skippedCard}${journalCard()}`;
       wireJournal();
       return;
     }
     const ret = num(v.budget) ? num(v.realized) / num(v.budget) : null, p = v.position;
     // 진입 근거 한 줄 (디스코드 진입 알림과 같은 모양). 근거를 남기기 전 거래·재시작으로 이어받은 거래는 없음
-    const basis = b => !b ? '' : [`${esc(b.bar)} 봉 종가 ${usd(b.close)} &gt; 레인지 고가 ${usd(b.orHigh)} (+${esc(b.pctOver)}%)`,
+    const basis = (b, dt) => !b ? '' : [`${esc(kt(dt, b.bar))} 봉 종가 ${usd(b.close)} &gt; 레인지 고가 ${usd(b.orHigh)} (+${esc(b.pctOver)}%)`,
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
@@ -1875,13 +1887,13 @@
           <div><dt>진입</dt><dd class="mono">${usd(p.entry)}</dd></div>
           <div><dt>손절</dt><dd class="mono down">${usd(p.stop)}</dd></div>
           <div><dt>목표</dt><dd class="mono up">${usd(p.target)}</dd></div></dl>
-        <div class="muted" style="font-size:0.85rem;margin-top:6px">${p.basis ? `근거 ${basis(p.basis)}` : '근거 기록 없음'}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+        <div class="muted" style="font-size:0.85rem;margin-top:6px">${p.basis ? `근거 ${basis(p.basis, v.date)}` : '근거 기록 없음'}</div>` : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}
       <section class="card"><h2>최근 거래</h2>${v.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th class="num">수량</th><th class="num">진입 → 청산</th><th class="num">손익</th><th>사유</th></tr></thead><tbody>
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
             <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
-            <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis)}` : '근거 기록 없음'}</td></tr>`).join('')}
+            <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${skippedCard}${journalCard()}`;
     wireJournal();
   }
