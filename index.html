@@ -500,7 +500,9 @@
   }
 
   /* 토론룸 (7안): 봇의 규칙 판단 기록을 캐릭터 대사로. 말풍선이 차례로 뜨고 찬반 게이지가 움직이다 결론 도장 */
-  .db { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }   /* 긴 선택지가 휴대폰 폭을 밀지 않게 */
+  .db { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+  .db-sum { cursor: pointer; list-style-position: inside; }
+  .db-sum small { display: block; margin-top: 2px; }   /* 긴 선택지가 휴대폰 폭을 밀지 않게 */
   .db .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.8rem; }
   .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; padding: 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
   .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
@@ -2126,6 +2128,8 @@
     return out;
   }
   let dbPick = null, dbDay = null, dbRun = 0;
+  const DB_OPEN_KEY = 'db-open';   // 접힌 상태를 브라우저에 기억
+  const dbOpen = () => { try { return localStorage.getItem(DB_OPEN_KEY) !== '0'; } catch (e) { return true; } };
   const DB_DAYS = 10;   // 고를 수 있는 최근 거래일 수
   function debateHtml(L, v) {
     const all = dbDecisions(L, v);
@@ -2158,8 +2162,8 @@
     const result = d.kind === 'trade' ? `결과: ${esc(DB_EXIT[d.exitReason] || d.exitReason || '청산')} <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b>${d.exitTime ? ` · 청산 한국 ${esc(kt(d.date, d.exitTime))}` : ''} · 최대 불리 ${dbR(d.maeR)} / 유리 ${dbR(d.mfeR)}` : '';
     const label = x => `${x.time ? kt(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${x.reason})` : x.kind === 'open' ? '진입 (보유 중)' : `진입 → ${DB_EXIT[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
     const sig = [d.key, dbRun, all.map(x => x.key).join(','), lines.map(l => l.text).join('/'), did].join('#');
-    return `<section class="card db" id="dt-debate" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록">
-      <h2 style="margin:0">토론룸 · 안건 ${esc(d.symbol)}</h2>
+    return `<section class="card" id="dt-debate" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록"><details id="dbFold"${dbOpen() ? ' open' : ''}>
+      <summary class="db-sum"><h2 style="margin:0;display:inline">토론룸 · 안건 ${esc(d.symbol)}</h2> <small class="muted">${esc(dayStat(day))} · 눌러서 접기/펼치기</small></summary><div class="db">
       <div class="ctl"><label for="dbDay">날짜</label><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></div>
       <div class="ctl"><label for="dbPick">판단 <small class="muted">(한국 시각)</small></label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
@@ -2170,7 +2174,7 @@
       <div class="db-talk">${talk}</div>
       <div class="db-verdict" style="--i:${lines.length}"><b class="db-stamp ${enter ? 'go' : ''}">${enter ? '진입' : d.reason === '주문 상태 모름' ? '모름' : '보류'}</b>
         <div><b>결론 · 찬성 ${p} : 반대 ${c}</b><small>봇이 실제로 한 것: ${esc(did)}</small>${result ? `<small>${result}</small>` : ''}</div></div>
-    </section>`;
+    </div></details></section>`;
   }
 
   // ---- 단타 탭: 금액이라 secret.daytrade (잠금 해제해야 보임). 단타를 안 켰으면 탭 버튼도 숨김
@@ -2411,6 +2415,8 @@
     dbOld = null;
     const pick = el('dbPick'), again = el('dbAgain');
     if (pick) pick.onchange = () => { dbPick = pick.value; renderDaytrade(); };
+    const fold = el('dbFold');
+    if (fold) fold.ontoggle = () => { try { localStorage.setItem(DB_OPEN_KEY, fold.open ? '1' : '0'); } catch (e) {} };
     const day = el('dbDay');
     if (day) day.onchange = () => { dbDay = day.value; dbPick = null; renderDaytrade(); };
     if (again) again.onclick = () => { dbRun++; renderDaytrade(); };
