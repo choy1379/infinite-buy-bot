@@ -1,0 +1,101 @@
+"""단타 알림 문구. 제목은 모두 `[단타]` 로 시작한다 (spec "알림 문구" 예시 형식).
+
+AI 가 쓴 글(진입 이유·복기)은 모델 출력이라 길이를 자르고 디스코드 멘션(@everyone, @here, <@id>)을
+무력화한 뒤에만 넣는다.
+"""
+from __future__ import annotations
+
+import re
+from decimal import Decimal
+
+from laoer.notify import Message
+
+REASON_MAX = 200
+REVIEW_MAX = 1500
+EXIT_LABELS = {"target": "목표 도달", "stop": "손절", "flat": "장 마감 전 청산"}
+
+
+def usd(v) -> str:
+    v = Decimal(str(v))
+    return f"-${-v:,.2f}" if v < 0 else f"${v:,.2f}"
+
+
+def signed(v) -> str:
+    v = Decimal(str(v))
+    return f"-${-v:,.2f}" if v < 0 else f"+${v:,.2f}"
+
+
+def clean(text: str, limit: int) -> str:
+    """모델 출력 → 알림에 넣을 수 있는 글: 멘션 무력화(@ 뒤에 폭 없는 공백) + 길이 제한."""
+    t = re.sub(r"@", "@​", str(text or "").strip())
+    if len(t) > limit:
+        t = t[: limit - 1].rstrip() + "…"
+    return t
+
+
+def _mmdd(date: str) -> str:
+    return f"{date[5:7]}/{date[8:10]}" if len(date) >= 10 else date
+
+
+def entry_msg(symbol: str, qty: int, price, stop, target, risk, ai_reason: str | None, paper: bool) -> Message:
+    title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} · 목표 {usd(target)} "
+             f"(위험 {usd(risk)})")
+    lines = [f"AI: {clean(ai_reason, REASON_MAX)}" if ai_reason is not None else "AI 꺼짐 — 스킬 규칙만으로 진입"]
+    if paper:
+        lines.append("모의 실행 (주문 없음)")
+    return Message(title, lines, "info")
+
+
+def skip_msg(symbol: str, reason: str) -> Message:
+    return Message(f"[단타] AI 거름 {symbol} · {clean(reason, REASON_MAX)}", [], "info")
+
+
+def exit_msg(symbol: str, reason: str, pnl, equity, qty: int, price, paper: bool) -> Message:
+    label = EXIT_LABELS.get(reason, reason)
+    lines = [f"{qty}주 @ {usd(price)}"]
+    if paper:
+        lines.append("모의 실행 (주문 없음)")
+    level = "success" if Decimal(str(pnl)) >= 0 else "warn"
+    return Message(f"[단타] 청산 {symbol} {label} {signed(pnl)} · 장부 {usd(equity)}", lines, level)
+
+
+def day_msg(date: str, trades: list[dict], equity, review: str, ai_cost, *, ai_on: bool, mode: str = "active",
+            paper: bool = False) -> Message:
+    pnl = sum((Decimal(str(t.get("pnl", "0"))) for t in trades), Decimal(0))
+    title = f"[단타] 오늘 결과 {_mmdd(date)} · {len(trades)}건 · {signed(pnl)} · 장부 {usd(equity)}"
+    lines = [f"{t.get('symbol')} {EXIT_LABELS.get(t.get('reason'), t.get('reason'))} {signed(t.get('pnl', '0'))}"
+             for t in trades]
+    if mode == "paused":
+        lines.append("정지 중 (자동 재개 대기)")
+    elif mode == "half":
+        lines.append("재개 후 1회 손실 한도 절반")
+    if review:
+        lines.append("복기: " + clean(review, REVIEW_MAX))
+    elif not ai_on:
+        lines.append("복기 없음 (AI 꺼짐)")
+    lines.append(f"AI 비용 오늘 {usd(Decimal(str(ai_cost)).quantize(Decimal('0.01')))}")
+    if paper:
+        lines.append("모의 실행")
+    return Message(title, lines, "info")
+
+
+def week_msg(notes: list[str]) -> Message:
+    lines = [n.removeprefix("[단타] ").strip() for n in notes] or ["바꿀 설정 없음"]
+    return Message("[단타] 주간 조정", lines, "info")
+
+
+def state_msg(*, paper: bool, equity, mode: str, params: dict, position: dict | None, ai_on: bool,
+              ai_reason: str = "", entries_today: int = 0, max_trades: int = 0) -> Message:
+    mode_label = {"active": "정상", "paused": "정지", "half": "재개(한도 절반)"}.get(mode, mode)
+    lines = [
+        f"{'모의' if paper else '실거래'} · 장부 {usd(equity)} · 상태 {mode_label}",
+        f"설정 stop={params.get('stop')} target={params.get('target')} min_volume_x={params.get('min_volume_x')}",
+        f"오늘 진입 {entries_today}/{max_trades}",
+        ("AI 켜짐" if ai_on else f"AI 꺼짐 ({ai_reason or '이유 모름'})"),
+    ]
+    if position:
+        lines.append(f"보유 {position['symbol']} {position['qty']}주 @ {usd(position['entry'])} · "
+                     f"손절 {usd(position['stop'])} · 목표 {usd(position['target'])}")
+    else:
+        lines.append("보유 없음")
+    return Message("[단타] 상태", lines, "info")
