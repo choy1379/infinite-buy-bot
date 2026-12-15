@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@2.40.3/dist/galmuri.css">
 <style>
   /* 레이아웃: 상태 → 핵심 지표(공개) → 잠금 해제(금액) → 날짜별 주문 → 완료 사이클 */
   :root {
@@ -392,6 +393,111 @@
     .acct .row > .rt { grid-column: 3; grid-row: 1 / span 2; align-self: center; }
     .acct .det { grid-column: 2; margin-top: 0; }
   }
+
+  /* ===== 5안 픽셀 오피스: 겉모습만 덮어씀 (위 규칙·기능 그대로). 갈무리 픽셀 폰트, 각진 픽셀 테두리, 트레이딩룸 벽 ===== */
+  :root {
+    --bg: #b7c2d4; --surface: #ffffff; --ink: #1f2a44; --muted: #4b5876; --line: #c3cfdc;
+    --accent: #2b5fae; --on-accent: #ffffff; --soft: #dfe6ee; --track: var(--soft);
+    --tab-off: #c9cde6; --tab-bg: #1f2a44; --tab-on: #f2b533; --frame: #1f2a44; --wall2: #a9b5c9;
+    --ok: #1e7a34; --ok-bg: #d7f2dd; --low: #8a5300; --low-bg: #fff0d0; --bad: #b8302a; --bad-bg: #ffe3e0;
+    --buy: #c8352b; --sell: #2b5fae;
+    --room: #e8edf3; --sky: #9fdcef; --bld: #7cc3db; --bld2: #6fb8d1;
+    --font-body: Galmuri11, "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1b2036; --surface: #2b2f4a; --ink: #fff8e7; --muted: #c9cde6; --line: #3d4470; --soft: #3d4470; --track: #141a2e;
+      --accent: #7db8ff; --on-accent: #0f1a33; --frame: #0b0f1e; --wall2: #20263f; --tab-bg: #0b0f1e; --tab-on: #f2b533;
+      --ok: #8ff0a4; --ok-bg: #1d3a2a; --low: #f2b533; --low-bg: #3a2f12; --bad: #ff8a8e; --bad-bg: #3b1c24; --buy: #ff8a8e; --sell: #7db8ff;
+      --room: #2b2f4a; --sky: #24345e; --bld: #16213f; --bld2: #1c2a4f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1b2036; --surface: #2b2f4a; --ink: #fff8e7; --muted: #c9cde6; --line: #3d4470; --soft: #3d4470; --track: #141a2e;
+    --accent: #7db8ff; --on-accent: #0f1a33; --frame: #0b0f1e; --wall2: #20263f; --tab-bg: #0b0f1e; --tab-on: #f2b533;
+    --ok: #8ff0a4; --ok-bg: #1d3a2a; --low: #f2b533; --low-bg: #3a2f12; --bad: #ff8a8e; --bad-bg: #3b1c24; --buy: #ff8a8e; --sell: #7db8ff;
+    --room: #2b2f4a; --sky: #24345e; --bld: #16213f; --bld2: #1c2a4f;
+  }
+  *, *::before, *::after { border-radius: 0 !important; }
+  body { background: repeating-linear-gradient(90deg, var(--bg) 0 46px, var(--wall2) 46px 48px); letter-spacing: 0; }
+  h1, h2, .mono, .stat .value { letter-spacing: 0; }
+  .src, footer, .ticker { color: var(--ink); }
+  .card, .stat, .day, .empty, .heat, .desk, .room, #stk {
+    box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame);
+  }
+  main { gap: 20px; }
+  button { box-shadow: inset -3px -3px 0 rgb(0 0 0 / .28); }
+  button.ghost, button.theme { box-shadow: 0 0 0 2px var(--frame), inset -2px -2px 0 rgb(0 0 0 / .15); }
+  .tabs { background: var(--tab-bg); padding: 4px; box-shadow: none; }
+  .tabs button { box-shadow: none; color: var(--tab-off); }
+  .tabs button[aria-selected="true"] { background: var(--tab-on); color: #1f2a44; box-shadow: inset -3px -3px 0 #c98d1c; }
+  .pill { font-weight: 700; }
+  .bar, .gauge { height: 12px; background: var(--frame); padding: 2px; }
+  .bar > span { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, color-mix(in srgb, var(--accent), #000 25%) 6px 8px); }
+  .bar.half > span { background: repeating-linear-gradient(90deg, #f2b533 0 6px, #c98d1c 6px 8px); }
+  .stat.hero .bar > span { background: repeating-linear-gradient(90deg, #8fd18f 0 6px, #2f9e44 6px 8px); }
+  .gauge { margin: 0 0 6px; } .gauge span { display: block; height: 100%; background: repeating-linear-gradient(90deg, #f2b533 0 6px, #c98d1c 6px 8px); }
+  .gap .rk .pair { grid-template-columns: 3.4em minmax(0, 1fr) 3.4em; } .gap .rk .k { white-space: nowrap; }   /* 갈무리는 글자가 넓음 */
+  .gauge + .gl { display: flex; justify-content: space-between; font-size: 0.72rem; margin: -4px 0 8px; }
+
+  /* 창밖 도시가 보이는 트레이딩룸 (장식, 내용은 아래 화면에 그대로 있음) */
+  .room { position: relative; height: 150px; background: var(--room); overflow: hidden; margin: 4px; }
+  .room::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 8px; background: var(--line); }
+  .room::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 16px; background: repeating-linear-gradient(90deg, var(--line) 0 46px, var(--soft) 46px 48px); }
+  .room .win { position: absolute; left: 5%; top: 30px; width: min(40%, 300px); height: 56px; background: var(--sky); box-shadow: 0 0 0 4px #5b6f8f; overflow: hidden; }
+  .room .win i { position: absolute; bottom: 0; background: var(--bld); }
+  .room .win i:nth-child(even) { background: var(--bld2); }
+  .room .win::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; background: #5b6f8f; }
+  .room .clock { position: absolute; left: calc(5% + min(40%, 300px) + 26px); top: 30px; width: 48px; height: 48px; background: #fff; box-shadow: 0 0 0 4px #2b3a6b; }
+  .room .clock svg { display: block; }
+  .room .shelf { position: absolute; right: 4%; top: 32px; width: 96px; display: grid; gap: 4px; }
+  .room .shelf > div:first-child, .room .shelf > div:last-child { height: 8px; background: #8a5a3a; }
+  .room .books { display: flex; gap: 4px; align-items: end; padding: 0 4px; height: 20px; }
+  .room .books i { width: 9px; }
+  .room .led { position: absolute; left: 0; right: 0; bottom: 16px; height: 24px; background: #0f1a33; overflow: hidden; display: flex; align-items: center; }
+  .room .led span { white-space: nowrap; display: inline-block; color: #8ff0a4; font-weight: 700; font-size: 12px; animation: px-led var(--dur, 30s) linear infinite; }
+  .room .sec { transform-box: view-box; transform-origin: 5.5px 5.5px; animation: px-spin 8s steps(8) infinite; }
+
+  /* 스킬마다 책상 하나: 캐릭터가 모니터 앞에서 일함, 아래 줄은 봇 데이터 */
+  .office { display: grid; gap: 14px; }
+  .office .sign { display: inline-block; justify-self: start; background: #2b3a6b; color: #fff8e7; padding: 2px 10px; margin: 4px 0 0 4px; font-size: 0.95rem;
+    box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
+  .office .hud { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 4px; font-size: 0.8rem; }
+  .office .hp { flex: 1 1 150px; position: relative; height: 22px; background: #141a2e; box-shadow: 0 0 0 3px #141a2e; }
+  .office .hp > span { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #e04a3a 0 10px, #b8302a 10px 12px); }
+  .office .hp > b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff8e7; text-shadow: 2px 2px 0 #141a2e; }
+  .office .coins { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+  .office .coins i { width: 14px; height: 14px; background: #3d4470; box-shadow: 0 0 0 2px #141a2e; }
+  .office .coins i.on { background: #f2b533; }
+  .desks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 0 4px; }
+  @media (min-width: 760px) { .desks { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); } }
+  @media (min-width: 1100px) { .desks { grid-template-columns: repeat(9, minmax(0, 1fr)); } }   /* 넓은 화면은 책상 9개 한 줄 */
+  .desk { background: var(--surface); padding: 8px 4px; display: flex; flex-direction: column; gap: 4px; text-align: center; line-height: 1.3; min-width: 0; }
+  .desk b { font-size: 0.8rem; } .desk small { font-size: 0.68rem; color: var(--muted); }
+  .desk .scr { background: var(--soft); padding-top: 4px; box-shadow: inset 0 -4px 0 var(--line); }
+  .desk svg { display: block; margin: 0 auto; width: 96px; max-width: 100%; height: auto; }
+  .desk p { margin: 0; font-size: 0.72rem; min-height: 2.6em; overflow-wrap: anywhere; }
+  .desk.rest { opacity: .78; }
+  .px-bob { animation: px-bob .8s steps(1) infinite; }
+  .px-scanv { animation: px-scanv 1.6s steps(3) infinite alternate; }
+  .px-blink { animation: px-blink 1s steps(1) infinite; }
+  .px-drop { animation: px-drop 1s steps(5) infinite; }
+  .px-stamp { animation: px-stamp .7s steps(1) infinite; }
+  .px-fly { animation: px-fly 1.2s steps(4) infinite; }
+  .px-zz { animation: px-zz 1.6s steps(4) infinite; }
+  .px-bob, .px-scanv, .px-blink, .px-drop, .px-stamp, .px-fly, .px-zz { animation-delay: var(--d, 0s); }
+  @keyframes px-bob { 0%, 49% { transform: translateY(0); } 50%, 100% { transform: translateY(-1px); } }
+  @keyframes px-scanv { from { transform: translateY(0); } to { transform: translateY(6px); } }
+  @keyframes px-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: .25; } }
+  @keyframes px-drop { 0% { transform: translateY(0); opacity: 1; } 80% { transform: translateY(6px); opacity: 1; } 100% { transform: translateY(6px); opacity: 0; } }
+  @keyframes px-stamp { 0%, 49% { transform: translateY(-3px); } 50%, 100% { transform: translateY(2px); } }
+  @keyframes px-fly { 0% { transform: translate(0, 0); opacity: 1; } 100% { transform: translate(6px, -8px); opacity: 0; } }
+  @keyframes px-zz { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-2px); opacity: 0; } }
+  @keyframes px-spin { to { transform: rotate(360deg); } }
+  @keyframes px-led { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .a, .room .sec, .room .led span { animation: none !important; }
+  }
 </style>
 </head>
 <body>
@@ -400,6 +506,14 @@
     <h1>TECL 무한매수<small id="subtitle">라오어 무한매수법 · 토스증권 자동매매</small></h1>
     <div class="topr"><div class="status" id="status"><span class="pill idle">불러오는 중</span></div>
       <button type="button" class="ghost theme" id="theme-btn" aria-label="화면 밝기 바꾸기"></button></div>
+  </div>
+
+  <!-- 트레이딩룸 장식: 창밖 도시, 한국 시각 벽시계, 시세 전광판 (같은 내용은 아래 화면에 있음) -->
+  <div class="room" aria-hidden="true">
+    <div class="win"><i style="left:7%;width:15%;height:60%"></i><i style="left:26%;width:20%;height:40%"></i><i style="left:52%;width:12%;height:80%"></i><i style="left:68%;width:26%;height:50%"></i></div>
+    <div class="clock"><svg width="48" height="48" viewBox="0 0 11 11" shape-rendering="crispEdges"><rect x="5" y="0.5" width="1" height="1" fill="#2b3a6b"/><rect x="9.5" y="5" width="1" height="1" fill="#2b3a6b"/><rect x="5" y="9.5" width="1" height="1" fill="#2b3a6b"/><rect x="0.5" y="5" width="1" height="1" fill="#2b3a6b"/><rect id="clk-h" x="5" y="2.5" width="1" height="3.5" fill="#2b3a6b"/><g class="sec"><rect x="5" y="1.5" width="1" height="4" fill="#d8443a"/></g></svg></div>
+    <div class="shelf"><div></div><div class="books"><i style="height:16px;background:#d8443a"></i><i style="height:20px;background:#3d7bd9"></i><i style="height:13px;background:#f2b533"></i><i style="height:18px;background:#2f9e44"></i><i style="height:15px;background:#b48cd9"></i></div><div></div></div>
+    <div class="led"><span id="led"></span></div>
   </div>
 
   <div class="tabrow">
@@ -1346,6 +1460,7 @@
     if (!one || track.dataset.html === one) return;
     track.dataset.html = one;
     track.innerHTML = `<div class="run">${one}</div><div class="run" aria-hidden="true" inert>${one}</div>`;
+    updateLed();
     const sec = Math.max(12, track.firstChild.offsetWidth / 50);   // 초당 약 50px
     if (Math.abs(sec - (parseFloat(track.style.getPropertyValue('--dur')) || 0)) > 2) track.style.setProperty('--dur', `${sec.toFixed(0)}s`);   // 값만 조금 바뀔 땐 속도 그대로 (위치 튐 방지)
   }
@@ -1760,6 +1875,88 @@
     if (!data) return;
     el('subtitle').textContent = `라오어 ${data.splits}분할 · 토스증권`;
     renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade();
+    updateLed(); tickClock();
+  }
+
+  // ---- 트레이딩룸 장식: 전광판은 공개 데이터(T값·감시 종목 %)와 선물 시세 줄, 벽시계 짧은 바늘은 한국 시각
+  function updateLed() {
+    const box = el('led');
+    if (!box || !data) return;
+    const p = data.position || {}, W = data.daytradeLog && data.daytradeLog.watch, parts = [];
+    if (num(p.t) !== null) parts.push(`${data.symbol} T ${num(p.t).toFixed(2)}/${data.splits}`);
+    if (p.hasPosition && num(p.plRate) !== null) parts.push(`${data.symbol} ${pct(p.plRate)}`);
+    ((W && W.items) || []).forEach(it => { const v = num(it.pctOver); if (it.error || v === null) return;
+      parts.push(`${it.symbol} ${it.spent ? '돌파함' : v > 0 ? `타점 +${v.toFixed(2)}%` : `타점까지 ${(-v).toFixed(2)}%`}`); });
+    const run = el('track') && el('track').firstChild;
+    if (run) parts.push(run.textContent.replace(/\s+/g, ' ').trim());
+    const one = `${(parts.length ? parts : ['TECL 무한매수 · 단타 트레이딩룸']).join(' · ')} · `;
+    if (box.dataset.t === one) return;
+    box.dataset.t = one;
+    box.textContent = one + one;   // 두 번 이어 붙여 -50% 이동으로 끊김 없이 흐름
+    box.style.setProperty('--dur', `${Math.max(12, box.offsetWidth / 2 / 40).toFixed(0)}s`);
+  }
+  function tickClock() {
+    const d = new Date(Date.now() + 9 * 3600e3), h = el('clk-h');
+    if (h) h.setAttribute('transform', `rotate(${((d.getUTCHours() % 12) * 30 + d.getUTCMinutes() / 2).toFixed(0)} 5.5 5.5)`);
+  }
+  setInterval(tickClock, 60000);
+
+  // 단타 탭 위 트레이딩룸: daytrader 스킬마다 책상 하나 + 무한매수. 상태 줄은 봇 데이터 (공개본 L, 잠금 해제 v)
+  const DESK_ACT = (skin, d) => `<g class="a px-bob" style="--d:${d}s"><rect x="12" y="11" width="3" height="1" fill="${skin}"/></g><rect x="13" y="12" width="3" height="1" fill="#9aa0a6"/>`;
+  const DESKS = [   // [이름, 스킬, 얼굴, 머리, 화면, 손동작(없으면 타자)]
+    ['차트 스캐너', 'scanner', '#e08a6a', '#2b3a6b', '<rect x="19" y="4" width="9" height="1" fill="#5b6f8f"/><rect x="19" y="6" width="9" height="1" fill="#5b6f8f"/><rect x="19" y="8" width="9" height="1" fill="#5b6f8f"/><rect x="19" y="10" width="9" height="1" fill="#5b6f8f"/><g class="a px-scanv"><rect x="19" y="4" width="9" height="1" fill="#8ff0a4"/></g>'],
+    ['진입 타이머', 'entry', '#7cc3db', '#d8443a', '<rect x="20" y="6" width="1" height="3" fill="#8ff0a4"/><rect x="22" y="5" width="1" height="3" fill="#8ff0a4"/><rect x="24" y="7" width="1" height="2" fill="#ff8a8e"/><g class="a px-blink"><rect x="19" y="5" width="9" height="1" fill="#f2b533"/><rect x="26" y="4" width="1" height="6" fill="#f2b533"/></g>'],
+    ['청산 설계', 'exit', '#f2b533', '#2f9e44', '<rect x="19" y="4" width="9" height="1" fill="#8ff0a4"/><rect x="19" y="9" width="9" height="1" fill="#ff8a8e"/><rect x="20" y="7" width="2" height="1" fill="#e9eef6"/><rect x="23" y="6" width="2" height="1" fill="#e9eef6"/><g class="a px-blink"><rect x="26" y="6" width="1" height="2" fill="#f2b533"/></g>'],
+    ['타임머신', 'timemachine', '#b48cd9', '#2b3a6b', '<rect x="19" y="4" width="1" height="1" fill="#7db8ff"/><rect x="22" y="6" width="1" height="1" fill="#7db8ff"/><rect x="25" y="8" width="1" height="1" fill="#7db8ff"/><g class="a px-blink"><rect x="20" y="5" width="1" height="1" fill="#f2b533"/><rect x="25" y="8" width="1" height="1" fill="#f2b533"/><rect x="23" y="4" width="1" height="1" fill="#f2b533"/></g>'],
+    ['예산 관리', 'budget', '#8fd18f', '#2b3a6b', '<rect x="19" y="8" width="2" height="2" fill="#f2b533"/><rect x="22" y="6" width="2" height="4" fill="#f2b533"/><rect x="25" y="5" width="2" height="5" fill="#f2b533"/>',
+      d => `<rect x="13" y="11" width="3" height="2" fill="#c98d1c"/><g class="a px-drop" style="--d:${d}s"><rect x="13" y="5" width="3" height="1" fill="#f2b533"/></g>`],
+    ['리스크 관리', 'risk', '#e8546a', '#2b2f4a', '<g class="a px-blink"><rect x="21" y="4" width="5" height="4" fill="#8ff0a4"/><rect x="22" y="8" width="3" height="1" fill="#8ff0a4"/><rect x="23" y="9" width="1" height="1" fill="#8ff0a4"/></g>',
+      d => `<rect x="12" y="12" width="5" height="1" fill="#fff"/><g class="a px-stamp" style="--d:${d}s"><rect x="13" y="7" width="3" height="2" fill="#2b3a6b"/><rect x="13" y="9" width="3" height="1" fill="#d8443a"/></g>`],
+    ['주문 데스크', 'broker', '#f0a35e', '#3d7bd9', '<rect x="19" y="5" width="9" height="1" fill="#7db8ff"/><rect x="19" y="7" width="6" height="1" fill="#7db8ff"/>',
+      d => `<rect x="12" y="11" width="4" height="2" fill="#e9eef6"/><g class="a px-fly" style="--d:${d}s"><rect x="12" y="8" width="3" height="2" fill="#fff"/><rect x="13" y="9" width="1" height="1" fill="#3d7bd9"/></g>${DESK_ACT('#f0a35e', d)}`],
+    ['뉴스 감시', 'news', '#ffd39b', '#5b6f8f', '<rect x="18" y="3" width="11" height="8" fill="#e9eef6"/><rect x="19" y="4" width="9" height="1" fill="#2b3a6b"/><rect x="19" y="6" width="7" height="1" fill="#9aa0a6"/><rect x="19" y="8" width="8" height="1" fill="#9aa0a6"/><g class="a px-blink"><rect x="27" y="4" width="1" height="1" fill="#d8443a"/></g>'],
+    ['무한매수', 'TECL 실거래', '#5fc2b0', '#f2b533', '<rect x="19" y="9" width="2" height="1" fill="#5fc2b0"/><rect x="21" y="8" width="2" height="2" fill="#5fc2b0"/><rect x="23" y="7" width="2" height="3" fill="#5fc2b0"/><g class="a px-blink"><rect x="25" y="5" width="2" height="5" fill="#8ff0a4"/></g>'],
+  ];
+  const ZZ = d => `<rect x="8" y="8" width="2" height="1" fill="#1f2a44"/><g class="a px-zz" style="--d:${d}s"><rect x="12" y="0" width="3" height="1" fill="#2b3a6b"/><rect x="14" y="1" width="1" height="1" fill="#2b3a6b"/><rect x="13" y="2" width="1" height="1" fill="#2b3a6b"/><rect x="12" y="3" width="3" height="1" fill="#2b3a6b"/></g>`;
+  function deskSvg([name, , skin, hair, screen, act], i, busy) {
+    const d = (-i * 0.19).toFixed(2);
+    return `<svg width="96" height="60" viewBox="0 0 32 20" shape-rendering="crispEdges" aria-hidden="true">
+      <rect x="0" y="13" width="32" height="2" fill="#8a5a3a"/><rect x="2" y="15" width="1" height="4" fill="#2b3a6b"/><rect x="29" y="15" width="1" height="4" fill="#2b3a6b"/>
+      <rect x="1" y="7" width="2" height="11" fill="#5b6f8f"/><rect x="1" y="17" width="7" height="1" fill="#5b6f8f"/>
+      <rect x="3" y="5" width="9" height="9" fill="${skin}"/><rect x="3" y="3" width="9" height="3" fill="${hair}"/>
+      ${busy ? '<rect x="9" y="7" width="1" height="2" fill="#fff"/><rect x="10" y="7" width="1" height="2" fill="#1f2a44"/>' : ''}
+      <rect x="17" y="2" width="13" height="10" fill="#2b2f4a"/><rect x="22" y="12" width="3" height="1" fill="#2b2f4a"/><rect x="18" y="3" width="11" height="8" fill="#0f1a33"/>
+      ${screen.replace(/class="a /g, `style="--d:${d}s" class="a `)}${busy ? (act ? act(d) : DESK_ACT(skin, d)) : ZZ(d)}</svg>`;
+  }
+  // 상태 줄: [글, 일하는 중?] 9개. 금액은 잠금 해제(v)일 때만
+  function officeHtml(L, v, W, wout) {
+    const s = v || L, items = (W && W.items) || [], pos = plist(v || L), on = !!(W && !wout);
+    const live = items.filter(it => !it.error && !it.spent && num(it.pctOver) !== null).sort((a, b) => num(b.pctOver) - num(a.pctOver));
+    const NEWS = { earnings: '실적 소식', halt: '거래정지 소식', fail: '확인 실패' };
+    const newsHit = items.filter(it => NEWS[it.news]), newsSkip = ((L && L.skipped) || []).filter(k => /^뉴스/.test(k.reason || '')).slice(-1)[0];
+    const last = pos[pos.length - 1] || (v && v.trades && v.trades[0]);
+    const odds = last && last.basis && last.basis.odds ? String(last.basis.odds) : '';
+    const oddsKo = /toward\s+(the\s+)?target/i.test(odds) ? '목표 쪽' : /toward\s+(the\s+)?stop/i.test(odds) ? '손절 쪽' : /^Close to/i.test(odds) ? '반반' : /^No replay/i.test(odds) ? '재현 없음' : '';
+    const p = data.position || {}, ns = data.nextSession, t = num(p.t);
+    const lines = [
+      [!W ? '장 시작 전 · 대기' : wout ? `오늘 스캔 끝 · ${items.length}종목` : `${items.length}종목 5분봉 훑는 중`, on],
+      [wout ? '오늘 진입 시간 끝' : s.status === 'paused' ? '신규 진입 멈춤' : live[0] ? (num(live[0].pctOver) > 0 ? `${live[0].symbol} 타점 돌파` : `${live[0].symbol} 타점까지 ${(-num(live[0].pctOver)).toFixed(2)}%`) : '노릴 종목 없음', on && !!live[0]],
+      [pos.length ? `${pos.map(q => q.symbol).join('·')} 손절·목표 지킴` : '보유 없음 · 대기', pos.length > 0],
+      [oddsKo && last ? `${last.symbol} 과거 재현 ${oddsKo}` : '후보마다 60일 재현', on],
+      [v ? (pos.length && last && last.qty ? `${last.symbol} ${qty(last.qty)}주로 맞춤` : `장부 ${usd(v.equity)}`) : `진입 ${s.entries}/${s.maxTrades}회`, on || pos.length > 0],
+      [v ? `손익 ${usd(v.todayPnl)} / 한도 -${usd(v.maxDailyLoss)}` : { active: '한도 안 · 정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s.status] || String(s.status || ''), s.status !== 'paused' && on],
+      [`오늘 ${s.paper ? '모의 ' : ''}진입 ${s.entries}건`, pos.length > 0],
+      [newsHit[0] ? `${newsHit[0].symbol} ${NEWS[newsHit[0].news]} → 안 삼` : newsSkip ? `${newsSkip.symbol || ''} ${newsSkip.reason}` : on ? '진입 직전 야후 24시간 확인' : '쉬는 중', on || !!newsHit[0]],
+      [t === null ? '보유 없음 · 다음 장 대기' : `T ${t.toFixed(2)}/${data.splits}${ns ? ` · 주문 ${kst(ns.orderAt).split(' ').pop()}` : ''}`, true],
+    ];
+    const n = lines.filter(x => x[1]).length, max = num(s.maxTrades) || 0;
+    const hp = v && num(v.maxDailyLoss) ? Math.max(0, Math.min(1, (num(v.maxDailyLoss) + Math.min(0, num(v.todayPnl) || 0)) / num(v.maxDailyLoss))) : null;
+    return `<section class="office" aria-label="트레이딩룸 상태">
+      <h2 class="sign">트레이딩룸 · ${n}명 근무 중</h2>
+      <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
+        <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
+      <div class="desks">${DESKS.map((k, i) => `<div class="desk${lines[i][1] ? '' : ' rest'}"><div><b>${k[0]}</b><br><small>${k[1]}</small></div>
+        <div class="scr">${deskSvg(k, i, lines[i][1])}</div><p>${esc(lines[i][0])}</p></div>`).join('')}</div></section>`;
   }
 
   // ---- 단타 탭: 금액이라 secret.daytrade (잠금 해제해야 보임). 단타를 안 켰으면 탭 버튼도 숨김
@@ -1924,7 +2121,7 @@
           : '<div class="empty"><strong>잠겨 있어요</strong>무한매수 탭에서 비밀번호를 넣으면 보여요</div>';
         return;
       }
-      box.innerHTML = `
+      box.innerHTML = `${officeHtml(L, null, W, wout)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -1949,7 +2146,7 @@
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
-    box.innerHTML = `
+    box.innerHTML = `${officeHtml(L, v, W, wout)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
@@ -1968,6 +2165,7 @@
           <div><dt>현재가</dt><dd class="mono">${now ? `${usd(now)} <small class="${sign(rel(now, p.entry))}">진입 대비 ${pct(rel(now, p.entry))}</small> <small class="muted">${esc(kst(p.last_at))}</small>` : '<span class="muted">아직 못 받음</span>'}</dd></div>
           <div><dt>손절</dt><dd class="mono down">${usd(p.stop)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.stop, now || p.entry))}</small></dd></div>
           <div><dt>목표</dt><dd class="mono up">${usd(p.target)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.target, now || p.entry))}</small></dd></div></dl>
+          ${now && num(p.target) > num(p.stop) ? (f => `<div class="gauge" role="img" aria-label="손절과 목표 사이 ${f}% 위치"><span style="width:${f}%"></span></div><div class="gl"><span class="down">손절</span><span class="up">목표</span></div>`)(Math.round(Math.max(0, Math.min(1, (num(now) - num(p.stop)) / (num(p.target) - num(p.stop)))) * 100)) : ''}
         <div class="muted" style="font-size:0.85rem;margin:0 0 10px">${p.basis ? `근거 ${basis(p.basis, v.date)}` : '근거 기록 없음'}</div>`; }).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}
       <section class="card"><h2>최근 거래</h2>${v.trades.length ? `<div class="table-wrap"><table>
