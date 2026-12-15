@@ -107,7 +107,7 @@ def week_msg(notes: list[str]) -> Message:
     return Message("[단타] 주간 규칙 제안", lines, "info")
 
 
-def state_msg(*, paper: bool, equity, mode: str, params: dict, position: dict | None, ai_on: bool,
+def state_msg(*, paper: bool, equity, mode: str, params: dict, positions: list[dict], ai_on: bool,
               ai_reason: str = "", entries_today: int = 0, max_trades: int = 0,
               entry_blocked: bool = False) -> Message:
     mode_label = {"active": "정상", "paused": "정지", "half": "재개(한도 절반)"}.get(mode, mode)
@@ -117,9 +117,9 @@ def state_msg(*, paper: bool, equity, mode: str, params: dict, position: dict | 
         f"오늘 진입 {entries_today}/{max_trades}" + (" · 진입 중단 (매수 주문 확인 불가, 토스 앱 확인)" if entry_blocked else ""),
         ("AI 켜짐" if ai_on else f"AI 꺼짐 ({ai_reason or '이유 모름'})"),
     ]
-    if position:
+    for position in positions:
         lines.append(f"보유 {position['symbol']} {position['qty']}주 @ {usd(position['entry'])} · "
                      f"손절 {usd(position['stop'])} · 목표 {usd(position['target'])}")
-    else:
+    if not positions:
         lines.append("보유 없음")
     return Message("[단타] 상태", lines, "info")

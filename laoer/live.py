@@ -8,6 +8,7 @@ GitHub Pages 페이지는 봇이 몇 시간마다 올리는 파일만 볼 수 �
   /api/market      -> '시장' 탭 선물 시세 + 가정 탭 종목가(네이버/야후/토스, 10초 캐시, laoer/market.py)
   /api/account     -> 계좌 전체 보유(대시보드 비밀번호로 암호화한 상태로만, 30초 캐시)
   /api/daytrade    -> 단타 탭 공개 기록(보유 근거·건너뛴 후보·복기, 금액·수량 없음, 5초 캐시)
+                      + secret: 보유 현재가·진입·손절·목표 (대시보드 비밀번호로 암호화, 비밀번호 없으면 안 붙음)
 를 제공한다. 페이지는 /api/orderbook 이 응답하면 '실시간 호가' 칸을 보여준다.
 GitHub Pages 페이지도 이 PC의 브라우저에서는 http://localhost:8765/api/orderbook 을 부를 수 있게
 /api/* 에 CORS(+ Chrome 사설망 접근 preflight) 헤더를 붙인다.

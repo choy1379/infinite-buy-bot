@@ -66,6 +66,7 @@ class Position:
     last: str | None = None       # 마지막으로 받은 가격·그 시각 (대시보드 보유 카드용, 매매엔 안 씀)
     last_at: str | None = None
     basis: dict | None = None     # 진입 근거 (판단에 쓴 값, 거래 기록·알림·대시보드용). 재시작으로 이어받은 건 없음
+    flat_by: str | None = None    # 이 포지션을 다 팔 시각 (ISO). 여러 종목을 같이 들어서 포지션마다
 
 
 def client_id(date: str, symbol: str, n: int, leg: str) -> str:
@@ -118,8 +119,8 @@ class _Base:
         self.toss = toss
         self.clock = clock
         self.sleep = sleep
-        self.stale = False          # 가격 조회 실패가 STALE_SEC 이상 이어짐
-        self._fail_since: datetime | None = None
+        self.stale = False          # 방금 조회한 종목의 가격 조회 실패가 STALE_SEC 이상 이어짐
+        self._fail_since: dict[str, datetime] = {}  # 종목별 (여러 종목을 같이 감시)
         self.last_price: Decimal | None = None  # 마지막으로 받은 가격 (엔진이 MAE·MFE 에 씀)
 
     last_price: Decimal | None = None
@@ -129,12 +130,12 @@ class _Base:
             p = self.toss.price(symbol)
         except Exception as err:  # 네트워크·API 오류 모두: 감시는 계속
             now = self.clock()
-            if self._fail_since is None:
-                self._fail_since = now
-            self.stale = (now - self._fail_since).total_seconds() >= STALE_SEC
+            since = self._fail_since.setdefault(symbol, now)
+            self.stale = (now - since).total_seconds() >= STALE_SEC
             log.warning("%s 가격 조회 실패: %s", symbol, err)
             return None
-        self._fail_since, self.stale = None, False
+        self._fail_since.pop(symbol, None)
+        self.stale = False
         self.last_price, self.last_at = p, self.clock().isoformat()
         return p
 

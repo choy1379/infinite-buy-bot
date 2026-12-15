@@ -10,7 +10,7 @@ from pathlib import Path
 from dataclasses import replace
 from types import SimpleNamespace
 
-from laoer.dashboard import Dashboard, GitHubPublisher, build_payload, daytrade_view, decrypt, encrypt
+from laoer.dashboard import Dashboard, GitHubPublisher, build_payload, daytrade_view, decrypt, encrypt, live_daytrade_fetcher
 from tests import test_bot as tb
 
 PAGE = Path(__file__).resolve().parents[1] / "index.html"
@@ -341,12 +341,12 @@ class DaytradeViewTest(unittest.TestCase):
         self.assertEqual([t["symbol"] for t in v["trades"]], ["NVDA", "AMD"])  # 최근 것 먼저
         self.assertEqual(v["trades"][0]["basis"]["orHigh"], "180.10")
         self.assertIsNone(v["trades"][1]["basis"])  # 근거를 남기기 전 거래
-        self.assertEqual(v["position"]["symbol"], "TSLA")
-        self.assertNotIn("target_order_id", v["position"])
+        self.assertEqual([(p["symbol"], p["qty"]) for p in v["positions"]], [("TSLA", 5)])  # 예전 상태 파일(position 하나)도 읽음
+        self.assertNotIn("target_order_id", v["positions"][0])
 
     def test_no_files_and_disabled(self):
         v = daytrade_view(self.dir, DT)
-        self.assertEqual((v["equity"], v["entries"], v["trades"], v["position"]), ("4440", 0, [], None))
+        self.assertEqual((v["equity"], v["entries"], v["trades"], v["positions"]), ("4440", 0, [], []))
         self.assertIsNone(daytrade_view(self.dir, None))
         self.assertIsNone(daytrade_view(self.dir, SimpleNamespace(**{**vars(DT), "enabled": False})))
 
@@ -400,7 +400,7 @@ class DaytradePayloadTest(unittest.TestCase):
                                          "volumeOk": False, "error": None, "spent": True, "bars": []})  # 가격 빼고, 숫자 아닌 % 는 통째로 버림
         self.assertEqual(w["items"][1]["bars"], ["-0.50"] * 24)  # 최근 24개만
         json.dumps(log, allow_nan=False)
-        self.assertIsNone(log["position"])
+        self.assertEqual(log["positions"], [])
         led = sd / "daytrade.json"  # 장부는 첫 청산 전엔 없다: 그래도 감시 현황은 보여야 함
         saved = led.read_bytes()
         led.unlink()
@@ -411,13 +411,26 @@ class DaytradePayloadTest(unittest.TestCase):
                                     "opened": "2026-12-16T15:40:00+00:00",
                                     "basis": {"bar": "10:35", "close": "400.05", "orHigh": "399.17", "pctOver": "0.22",
                                               "tossClose": "400.00", "tossOrHigh": "399.00", "stopRule": "or-mid", "target": "2R"}}
+        eng["paper"]["positions"] = [eng["paper"].pop("position"),
+                                     {"symbol": "SHOP", "qty": 17, "exit_qty": 0, "entry": "171.13", "stop": "168.24", "target": "175.89",
+                                      "opened": "2026-12-16T16:05:00+00:00", "last": "172.40"}]
         (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
         log = build_payload(bot, password="pw-12345678")["daytradeLog"]
-        self.assertEqual((log["position"]["symbol"], log["position"]["opened"], log["position"]["basis"]["pctOver"],
-                          log["position"]["basis"]["tossPctOver"]), ("TSLA", "10:40", "0.22", "0.25"))
-        for secret in ("400.1", "398", "404.3", "400.05", "399.17"):
-            self.assertNotIn(secret, json.dumps(log["position"]))
-        eng["paper"]["position"] = None
+        p = log["positions"][0]
+        self.assertEqual((p["symbol"], p["opened"], p["basis"]["pctOver"], p["basis"]["tossPctOver"]), ("TSLA", "10:40", "0.22", "0.25"))
+        self.assertEqual([(q["symbol"], q["opened"], q["basis"]) for q in log["positions"][1:]], [("SHOP", "11:05", None)])
+        for secret in ("400.1", "398", "404.3", "400.05", "399.17", "171.13", "168.24", "175.89", "172.4", "17"):
+            self.assertNotIn(secret, json.dumps(log["positions"]))
+        # 실시간 경로(/api/daytrade): 같은 공개 기록 + 보유 상세는 비밀번호 암호문으로만
+        live = live_daytrade_fetcher(sd, DT, "pw-12345678")()
+        box = live.pop("secret")
+        self.assertEqual(live["positions"], log["positions"])
+        for secret in ("171.13", "168.24", "175.89", "172.4"):
+            self.assertNotIn(secret, json.dumps(live))
+        got = json.loads(decrypt("pw-12345678", box))["daytrade"]["positions"]
+        self.assertEqual([(q["symbol"], q["qty"], q["last"]) for q in got], [("TSLA", 5, None), ("SHOP", 17, "172.40")])
+        self.assertNotIn("secret", live_daytrade_fetcher(sd, DT, "")())  # 비밀번호 없으면 안 붙임
+        eng["paper"]["positions"] = []
         (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
         (sd / "daytrade").mkdir(exist_ok=True)
         (sd / "daytrade" / "journal.jsonl").write_text(json.dumps({"kind": "trade", "paper": True, "date": "2026-12-16", "symbol": "NVDA",

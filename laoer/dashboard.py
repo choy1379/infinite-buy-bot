@@ -89,6 +89,21 @@ def live_account_fetcher(toss, password: str):
     return fetch
 
 
+def live_daytrade_fetcher(state_dir, dt, password: str):
+    """/api/daytrade 용: 공개 단타 기록(금액 없음) + 보유 상세(현재가·진입·손절·목표)를 대시보드 비밀번호로 암호화한 secret.
+    엔진이 watch_sec 마다 적는 현재가를 화면이 짧게 받아 가게 (dashboard.json 은 최대 5분 늦음)."""
+    salt = os.urandom(16)
+
+    def fetch() -> dict | None:
+        pub = daytrade_public(state_dir, dt)
+        if pub is not None and password:
+            body = {"daytrade": daytrade_view(state_dir, dt), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            pub["secret"] = encrypt(password, json.dumps(body, ensure_ascii=False).encode("utf-8"), salt=salt)
+        return pub
+
+    return fetch
+
+
 def _fx_now(toss):
     """지금 원/달러 환율 (보유 종목 원화 실손익용). 실패하면 None."""
     try:
@@ -149,7 +164,7 @@ def _ny_hm(iso) -> str | None:
         return None
 
 
-WATCH_NOTES = ("holding", "paused", "max_trades", "no_watchlist", "late")
+WATCH_NOTES = ("pending", "paused", "max_trades", "no_watchlist", "late")
 
 
 def daytrade_public(state_dir, dt) -> dict | None:
@@ -215,12 +230,12 @@ def daytrade_public(state_dir, dt) -> dict | None:
                            "spent": bool(it.get("spent")), "bars": pcts(it.get("bars"))}
                           for it in (w.get("items") or []) if isinstance(it, dict)]}
 
-    pos = v.get("position")
     return {
         "paper": v["paper"], "status": v["status"], "date": v["date"],
         "entries": v["entries"], "maxTrades": v["maxTrades"],
-        # 보유 중이면 종목·진입 시각(뉴욕)·근거(%) 만 (가격·수량 없음)
-        "position": None if not pos else {"symbol": pos.get("symbol"), "opened": _ny_hm(pos.get("opened")), "basis": basis(pos.get("basis"))},
+        # 보유 종목마다 종목·진입 시각(뉴욕)·근거(%) 만 (가격·수량 없음)
+        "positions": [{"symbol": p.get("symbol"), "opened": _ny_hm(p.get("opened")), "basis": basis(p.get("basis"))}
+                      for p in v["positions"]],
         "trades": [{"date": t.get("date"), "symbol": t.get("symbol"), "opened": _ny_hm(t.get("opened")),
                     "closed": _ny_hm(t.get("closed")), "reason": t.get("reason"), "r": r_mult(t), "basis": basis(t.get("basis"))}
                    for t in (led.get("trades") or [])[-30:][::-1]],
@@ -265,7 +280,8 @@ def daytrade_view(state_dir, dt) -> dict | None:
     day = eng.get("day") or {}
     trades = led.get("trades") or []
     today = [t for t in trades if day and t.get("date") == day.get("date")]
-    pos = eng.get("position")
+    # 엔진 상태: positions 목록 (예전 상태 파일이면 position 하나)
+    positions = eng.get("positions") or ([eng["position"]] if eng.get("position") else [])
     return {
         "paper": bool(dt.dry_run),
         "status": led.get("mode", "active"),  # active | half | paused
@@ -279,7 +295,9 @@ def daytrade_view(state_dir, dt) -> dict | None:
         "maxTrades": dt.max_trades_per_day,
         "maxDailyLoss": _s(dt.max_daily_loss),
         "todayPnl": _s(sum((Decimal(t.get("pnl") or "0") for t in today), Decimal(0))),
-        "position": None if not pos else {k: pos.get(k) for k in ("symbol", "qty", "entry", "stop", "target", "opened", "basis", "last", "last_at")},
+        "positions": [{**{k: p.get(k) for k in ("symbol", "entry", "stop", "target", "opened", "basis", "last", "last_at")},
+                       "qty": int(p.get("qty") or 0) - int(p.get("exit_qty") or 0)}  # 남은 수량
+                      for p in positions if isinstance(p, dict)],
         "trades": [{k: t.get(k) for k in ("date", "symbol", "qty", "entry", "exit", "pnl", "reason", "basis")}
                    for t in trades[-30:][::-1]],
     }
