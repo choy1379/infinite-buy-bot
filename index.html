@@ -325,6 +325,8 @@
   :root .tabs { background: var(--tab-bg); }
   .tabs button { border: 0; margin: 0; border-radius: 9px; padding: 7px 18px; font-weight: 600; color: var(--tab-off); }
   .tabs button[aria-selected="true"] { background: var(--tab-on); color: var(--ink); box-shadow: 0 1px 3px rgb(0 0 0 / 0.08); }
+  #tabbar button { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #tabbar button.dragging { opacity: .55; cursor: grabbing; }
   .cal-cell { border: 0; background: var(--soft); border-radius: 10px; }
   .cal-cell.blank { background: transparent; }
   .heat { background: var(--surface); }
@@ -391,7 +393,7 @@
   </div>
 
   <div class="tabrow">
-  <div class="tabs" role="tablist" aria-label="화면">
+  <div class="tabs" role="tablist" aria-label="화면" id="tabbar">
     <button type="button" role="tab" id="tabbtn-bot" aria-controls="tab-bot" aria-selected="true">무한매수</button>
     <button type="button" role="tab" id="tabbtn-market" aria-controls="tab-market" aria-selected="false">시장</button>
     <button type="button" role="tab" id="tabbtn-daytrade" aria-controls="tab-daytrade" aria-selected="false" hidden>단타</button>
@@ -1181,6 +1183,51 @@
     pollMarket();
   }
   for (const t of TABS) el(`tabbtn-${t}`).addEventListener('click', () => showTab(t, true));
+
+  // ---- 탭 순서: 끌어서 바꾸고 이 브라우저에 저장. PC 는 끌기, 휴대폰은 길게 누른 뒤 옆으로 밀기
+  const ORDER_KEY = 'tecl-dashboard-tab-order', tabBar = el('tabbar');
+  try {
+    const saved = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]').filter(t => TABS.includes(t));
+    for (const t of [...saved, ...TABS.filter(t => !saved.includes(t))]) tabBar.appendChild(el(`tabbtn-${t}`));
+  } catch (e) {}
+  let drag = null, dragged = false;
+  const startDrag = () => {
+    if (!drag) return;
+    drag.on = true; drag.b.classList.add('dragging');
+    try { tabBar.setPointerCapture(drag.id); } catch (e) {}
+  };
+  const endDrag = () => {
+    if (!drag) return;
+    clearTimeout(drag.timer);
+    if (drag.on) {
+      drag.b.classList.remove('dragging');
+      try { localStorage.setItem(ORDER_KEY, JSON.stringify([...tabBar.children].map(b => b.id.replace('tabbtn-', '')))); } catch (e) {}
+      dragged = true; setTimeout(() => { dragged = false; }, 0);  // 끌기 끝의 click 은 탭 전환으로 치지 않음
+    }
+    drag = null;
+  };
+  tabBar.addEventListener('pointerdown', e => {
+    const b = e.target.closest('[role=tab]');
+    if (!b || e.button) return;
+    drag = { b, x: e.clientX, id: e.pointerId, on: false, mouse: e.pointerType === 'mouse' };
+    if (!drag.mouse) drag.timer = setTimeout(startDrag, 350);  // 휴대폰: 길게 눌러야 끌기 (짧게 누르면 그냥 탭 전환)
+  });
+  tabBar.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.on) {
+      const dx = Math.abs(e.clientX - drag.x);
+      if (drag.mouse && dx > 6) startDrag();
+      else if (!drag.mouse && dx > 10) { clearTimeout(drag.timer); drag = null; }  // 길게 누르기 전에 움직이면 끌기 아님
+      if (!drag || !drag.on) return;
+    }
+    e.preventDefault();
+    const after = [...tabBar.children].find(x => x !== drag.b && !x.hidden && e.clientX < x.getBoundingClientRect().left + x.offsetWidth / 2);
+    if (after !== drag.b.nextElementSibling) tabBar.insertBefore(drag.b, after || null);
+  });
+  tabBar.addEventListener('pointerup', endDrag);
+  tabBar.addEventListener('pointercancel', endDrag);
+  tabBar.addEventListener('contextmenu', e => { if (drag) e.preventDefault(); });
+  tabBar.addEventListener('click', e => { if (dragged) { e.stopPropagation(); e.preventDefault(); } }, true);
   el('stats').addEventListener('click', ev => {
     const b = ev.target.closest('button[data-sym]');
     if (b) { heroSym = b.dataset.sym || null; renderStats(); }
