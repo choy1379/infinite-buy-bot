@@ -592,6 +592,10 @@ class DayTrader:
                     self._send(M.skip_msg(sym, d.reason))
                 return "next"
             reason = d.reason
+        now = self.clock()  # 토스 재확인·AI 가 오래 걸렸으면 늦은 진입이 되지 않게 다시 본다
+        if now >= w.entry_end or now - h.bar_end > CANDIDATE_LATE:
+            self._skip(sym, "후보 처리 시간 초과")
+            return "stop"
         return self._enter(sym, qty, plan, w, reason)
 
     def _toss_breakout(self, h, w: Window) -> str | None:

@@ -594,6 +594,15 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.skill.orb_calls, 2)
         self.assertEqual([e[0] for e in self.broker.entered], ["AMD"])
 
+    def test_slow_ai_go_past_candidate_limit_does_not_buy(self):
+        self.make()
+        self.ai.go["NVDA"] = Decision(True, "좋음")
+        self.ai.on_decide = lambda: self.clock.sleep(130)  # 10:00:05 + 130초 > 봉 끝 + 120초
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.broker.entered, [])
+
     def _accept_partial(self, symbol, qty, limit, date, n):
         if "pending" not in self.toss.orders:
             self.toss.orders["pending"] = {"symbol": symbol, "side": "BUY", "qty": qty, "price": limit,
