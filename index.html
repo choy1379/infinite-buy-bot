@@ -500,7 +500,7 @@
   }
 
   /* 토론룸 (7안): 봇의 규칙 판단 기록을 캐릭터 대사로. 말풍선이 차례로 뜨고 찬반 게이지가 움직이다 결론 도장 */
-  .db { display: grid; gap: 12px; }
+  .db { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }   /* 긴 선택지가 휴대폰 폭을 밀지 않게 */
   .db .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.8rem; }
   .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; padding: 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
   .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
@@ -537,6 +537,26 @@
   @media (prefers-reduced-motion: reduce) {
     .db-line, .db-verdict, .db-g i, .db-spk { animation: none !important; }
   }
+
+  /* 아침 신문: 미국장 아침 요약 (GitHub Actions 가 morning-data 브랜치에 올리는 morning.json) */
+  .paper { background: #f4ecd8; color: #2a241a; }
+  .paper .mast { text-align: center; border-bottom: 4px double #2a241a; padding-bottom: 6px; margin-bottom: 10px; }
+  .paper .mast h2 { margin: 0; font-size: 1.35rem; color: #2a241a; }
+  .paper .mast small { display: block; font-size: 0.72rem; color: #5a4e38; }
+  .paper .cols { display: grid; gap: 12px 18px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 760px) { .paper .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .paper h3 { margin: 0 0 4px; font-size: 0.9rem; border-bottom: 2px solid #2a241a; padding-bottom: 2px; }
+  .paper table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  .paper td { padding: 3px 2px; border-bottom: 1px dashed #b9a982; color: #2a241a; }
+  .paper td.n { text-align: right; white-space: nowrap; }
+  .paper .up { color: #b8302a; } .paper .down { color: #1d5fae; }
+  .paper .na { color: #7a6d52; font-size: 0.75rem; }
+  .paper ul { margin: 0; padding-left: 16px; font-size: 0.82rem; line-height: 1.45; }
+  .paper li { margin-bottom: 4px; overflow-wrap: anywhere; }
+  .paper a { color: #2a241a; }
+  .paper .tg { font-size: 0.68rem; background: #2a241a; color: #f4ecd8; padding: 0 4px; margin-left: 4px; }
+  .paper .tonight { background: #b8302a; color: #fff8e7; font-size: 0.68rem; padding: 0 4px; margin-right: 4px; }
+  .paper .src { color: #5a4e38; margin: 8px 0 0; }
 </style>
 </head>
 <body>
@@ -613,6 +633,7 @@
   </div>
 
   <div class="panel" id="tab-market" role="tabpanel" aria-labelledby="tabbtn-market" hidden>
+    <section class="card paper" id="paper" aria-label="미국장 아침 요약"><div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약 · 불러오는 중…</small></div></section>
     <section class="card quotes">
       <div class="qhead"><h2>선물 시세</h2><span class="muted mono" id="mkt-at" style="font-size:0.82rem"></span></div>
       <div id="mkt"><div class="err">불러오는 중…</div></div>
@@ -634,7 +655,7 @@
 <script>
 (function () {
   'use strict';
-  const BRANCH = 'tecl-data';
+  const BRANCH = 'tecl-data', REPO = 'choy1379/infinite-buy-bot';
   const STALE_MIN = 8 * 60;
   const PW_KEY = 'tecl-dashboard-pw';
   const LEG = { first: '첫매수LOC', avg: '평단LOC', star: '별LOC', quarter: '쿼터LOC', target: '목표지정가' };
@@ -665,7 +686,8 @@
     const m = location.hostname.match(/^([^.]+)\.github\.io$/i);
     const repo = location.pathname.split('/').filter(Boolean)[0];
     if (m && repo) return `https://raw.githubusercontent.com/${m[1]}/${repo}/${branch}/${file}`;
-    return file;
+    // 봇 PC 주소(8765·Funnel)는 dashboard.json 만 대신 받아 줌 → journal·alt·아침 요약은 GitHub 에서 직접 (예전엔 404 라 토론룸이 비었음)
+    return file === 'dashboard.json' ? file : `https://raw.githubusercontent.com/${REPO}/${branch}/${file}`;
   }
 
   // ---- '다른 종목이었다면': 이번 사이클에 TECL 보유·평단이 바뀐 날마다 같은 금액을 그 종목 그날 종가로 샀다고(판 날은 같은 비율로 팔았다고) 가정
@@ -1910,10 +1932,34 @@
       day('2026-11-02', 3.1, 2.4, semi(-0.4), tech(-0.4, 0.8, 0.5))];
   }
 
+  // ---- 아침 신문: 미국장 아침 요약. 봇과 무관하게 GitHub Actions 가 평일 한국 6:40·19:05 무렵 morning.json 을 올림. 없는 값은 '확인 못함'
+  let morning = null;
+  const NEWS_TAG = { earnings: '실적', analyst: '애널리스트', deal: '거래', halt: '거래정지', regulatory: '규제', macro: '거시', capital: '자금', legal: '소송', guidance: '가이던스', management: '경영진' };
+  function renderPaper() {
+    const box = el('paper');
+    if (!box) return;
+    const M = morning, NA = '<span class="na">확인 못함</span>', now = Date.now();
+    if (!M) { box.innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">아직 아침 요약이 없어요 (평일 한국 6:40·19:05 무렵 올라와요)</p>'; return; }
+    const val = q => num(q.close) === null ? NA : q.symbol === '^TNX' ? `${num(q.close).toFixed(2)}%` : num(q.close).toLocaleString('en-US', { maximumFractionDigits: 2 });
+    const chg = q => { if (num(q.pct) === null) return '';
+      if (q.symbol === '^TNX') { const bp = (num(q.close) - num(q.prev)) * 100; return `<span class="${sign(bp)}">${bp >= 0 ? '+' : ''}${bp.toFixed(0)}bp</span>`; }
+      return `<span class="${sign(q.pct)}">${num(q.pct) >= 0 ? '+' : ''}${num(q.pct).toFixed(2)}%</span>`; };
+    const tbl = list => Array.isArray(list) && list.length ? `<table><tbody>${list.map(q => `<tr><td>${esc(q.name)} <small class="na">${esc(q.symbol)}</small></td><td class="n mono">${val(q)}</td><td class="n mono">${chg(q)}</td></tr>`).join('')}</tbody></table>` : NA;
+    const news = Array.isArray(M.news) && M.news.length ? `<ul>${M.news.map(n => `<li>${/^https:\/\//.test(n.link || '') ? `<a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a>` : esc(n.title)}${(Array.isArray(n.tags) ? n.tags : []).map(t => `<span class="tg">${esc(NEWS_TAG[t] || t)}</span>`).join('')} <small class="na">${n.time ? esc(kst(n.time)) : ''}</small></li>`).join('')}</ul>` : NA;
+    const cal = !Array.isArray(M.calendar) ? NA : !M.calendar.length ? '<span class="na">3일 안 중요 일정 없음</span>' : `<ul>${M.calendar.map(e => { const t = Date.parse(e.at), soon = t > now - 3600e3 && t < now + 24 * 3600e3;
+      return `<li>${soon ? '<span class="tonight">오늘 밤</span>' : ''}<span class="mono">${esc(kst(e.at))}</span> ${esc(e.title)} <span aria-label="중요도 ${e.impact === 'High' ? '높음' : '중간'}">${e.impact === 'High' ? '★★' : '★'}</span>${e.forecast || e.previous ? ` <small class="na">예상 ${esc(e.forecast || '–')} · 이전 ${esc(e.previous || '–')}</small>` : ''}</li>`; }).join('')}</ul>`;
+    const old = now - Date.parse(M.at) > 72 * 3600e3;   // 주말엔 안 돌아서 월요일 아침이면 48시간 지남
+    box.innerHTML = `<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약 · ${M.session ? `뉴욕 ${esc(md(M.session))} 장 마감 기준` : '장 날짜 확인 못함'} · 한국 ${esc(kst(M.at))} 받음${old ? ' · <b>오래된 요약</b>' : ''}</small></div>
+      <div class="cols"><div><h3>지수</h3>${tbl(M.indices)}</div><div><h3>반도체 주요 종목</h3>${tbl(M.semis)}</div>
+        <div><h3>배경 뉴스 <small class="na">최근 24시간 원문 제목</small></h3>${news}${M.newsNote ? `<p class="na" style="margin:4px 0 0">${esc(M.newsNote)}</p>` : ''}</div>
+        <div><h3>경제 일정 <small class="na">미국 · 한국 시각 · 3일</small></h3>${cal}</div></div>
+      <p class="src">${esc(M.sources || '')} · 시각은 한국</p>`;
+  }
+
   function render() {
     if (!data) return;
     el('subtitle').textContent = `라오어 ${data.splits}분할 · 토스증권`;
-    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade();
+    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); renderPaper();
     updateLed(); tickClock();
   }
 
@@ -2025,7 +2071,7 @@
     rows.forEach(r => {
       if (r.kind === 'trade') { const t = v && one(v.trades, r.date, r.symbol);
         out.push({ kind: 'trade', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, stopRule: r.stop_rule,
-          targetR: r.target_r, exitReason: r.exit_reason, pnlR: r.pnl_r, qty: t && t.qty }); }
+          targetR: r.target_r, exitReason: r.exit_reason, exitTime: r.exit_time, pnlR: r.pnl_r, maeR: r.mae_r, mfeR: r.mfe_r, bad: r.rule_violation, qty: t && t.qty }); }
       else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, reason: r.reject_reason || '사유 없음' });
     });
     plist(L).forEach(q => {
@@ -2036,9 +2082,14 @@
         maxLoss: p && num(p.entry) !== null && num(p.stop) !== null && num(p.qty) ? (num(p.entry) - num(p.stop)) * num(p.qty) : null });
     });
     const seen = {};
-    return out.sort((a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.date} ${a.time || ''}`)).slice(0, 15)
+    return out.sort((a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.date} ${a.time || ''}`))
       .map(d => { const k = [d.date, d.time, d.symbol, d.kind].join('|'); seen[k] = (seen[k] || 0) + 1; return { ...d, key: `${k}|${seen[k]}` }; });
   }
+  // trader-timemachine 판정 첫 줄의 숫자: 'at 1.65R the target has to come first in 38 % ...; it did in 30 % (target first 17.5 % vs stop first 41.8 %)'
+  const dbOddsNum = o => { const m = /at ([\d.]+)R the target has to come first in ([\d.]+) %.*?it did in ([\d.]+) %(?:.*?target first ([\d.]+) % vs stop first ([\d.]+) %)?/i.exec(o || '');
+    return m && { r: m[1], need: m[2], did: m[3], tgt: m[4], stp: m[5] }; };
+  const DB_EXIT = { target: '목표가', stop: '손절', flat: '장마감 정리' };
+  const dbR = x => num(x) === null ? '?' : `${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}R`;
   function dbLines(d) {
     const out = [], say = (role, stance, text) => out.push({ role, stance, text });
     const e = d.ev || {}, enter = d.kind !== 'skip', st = enter ? 9 : dbStage(d.reason), past = k => st > k;
@@ -2047,39 +2098,52 @@
     if (enter && !d.ev) {
       say('bear', 'neutral', '진입 근거 기록이 없는 포지션이에요 (재시작으로 이어받음). 점검 내용은 말할 수 없어요.');
       say('mod', 'neutral', '봇은 이 종목을 보유했어요.');
-      return out;
+    } else {
+      if (num(e.pctOver) !== null) say('chart', 'pro', `5분봉 종가가 레인지 고가보다 ${sp(e.pctOver)} 위로 마감했어요.`);
+      if (num(e.volX) !== null) say('chart', 'pro', `거래량 ${num(e.volX).toFixed(1)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`);
+      const o = enter ? koOdds(d.odds) : '', on = enter ? dbOddsNum(d.odds) : null;
+      const onum = on ? ` 한쪽에 닿은 재현 중 목표 먼저 ${on.did}% (${on.r}R 손익분기 ${on.need}%${on.tgt ? `, 전체 중 목표 먼저 ${on.tgt}% · 손절 먼저 ${on.stp}%` : ''}).` : '';
+      if (o === '목표 쪽') say('bull', 'pro', `과거 60일 재현(trader-timemachine)은 목표 쪽이에요.${onum}`);
+      else if (o === '손절 쪽') say('bear', 'con', `과거 60일 재현(trader-timemachine)은 손절 쪽이에요.${onum}`);
+      else if (o) say('bull', 'neutral', `과거 60일 재현(trader-timemachine)은 ${o}이에요.${onum}`);
+      if (past(1)) say('bull', 'pro', d.qty ? `trader-budget 으로 ${qty(d.qty)}주를 맞췄어요.` : 'trader-budget 수량 계산을 통과했어요.');
+      if (past(2)) say('risk', 'pro', `trader-risk 통과: ${d.maxLoss !== null && d.maxLoss !== undefined ? `이 거래 최대 손실 ${usd(d.maxLoss)}, ` : '거래당 손실·'}종목 비중·현금 여유·하루 손실·진입 수 한도 안이에요.`);
+      else if (st === 2) say('risk', 'con', `trader-risk 점검에서 막혔어요 (${d.reason}).`);
+      if (past(3)) say('chart', 'pro', num(e.tossPctOver) !== null ? `토스 1분봉으로도 ${sp(e.tossPctOver)} 돌파가 확인됐어요.` : '토스 1분봉 재확인도 통과했어요.');
+      if (past(4)) say('news', 'neutral', d.date >= NEWS_SINCE ? '최근 24시간 야후 헤드라인에 실적·거래정지 꼬리표가 없어요.' : '이때는 진입 직전 뉴스 확인 단계가 없었어요.');
+      else if (st === 4) say('news', 'con', `${d.reason} → 사지 않아요.`);
+      if (enter) {
+        if (num(d.targetR) !== null) say('bull', 'pro', `맞으면 목표 +${num(d.targetR)}R 이에요.`);
+        if (d.stopRule) say('bear', 'con', `틀리면 손절(${d.stopRule})에서 -1R 이에요.`);
+      } else if (st !== 2 && st !== 4) say('bear', 'con', `건너뛸 사유: ${d.reason}`);
+      say('mod', 'neutral', enter ? '결론은 진입이에요. 규칙 점검을 모두 통과했어요.' : d.reason === '주문 상태 모름' ? '주문은 냈지만 상태를 몰라 건너뜀으로 적었어요. 체결 여부는 토스에서 다시 확인해요.' : `결론은 보류예요. ${d.reason}에서 멈췄어요.`);
     }
-    if (num(e.pctOver) !== null) say('chart', 'pro', `5분봉 종가가 레인지 고가보다 ${sp(e.pctOver)} 위로 마감했어요.`);
-    if (num(e.volX) !== null) say('chart', 'pro', `거래량 ${num(e.volX).toFixed(1)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`);
-    const o = enter ? koOdds(d.odds) : '';
-    if (o === '목표 쪽') say('bull', 'pro', '과거 60일 재현(trader-timemachine)은 목표 쪽이에요.');
-    else if (o === '손절 쪽') say('bear', 'con', '과거 60일 재현(trader-timemachine)은 손절 쪽이에요.');
-    else if (o) say('bull', 'neutral', `과거 60일 재현(trader-timemachine)은 ${o}이에요.`);
-    if (past(1)) say('bull', 'pro', d.qty ? `trader-budget 으로 ${qty(d.qty)}주를 맞췄어요.` : 'trader-budget 수량 계산을 통과했어요.');
-    if (past(2)) say('risk', 'pro', `trader-risk 통과: ${d.maxLoss !== null && d.maxLoss !== undefined ? `이 거래 최대 손실 ${usd(d.maxLoss)}, ` : '거래당 손실·'}종목 비중·현금 여유·하루 손실·진입 수 한도 안이에요.`);
-    else if (st === 2) say('risk', 'con', `trader-risk 점검에서 막혔어요 (${d.reason}).`);
-    if (past(3)) say('chart', 'pro', num(e.tossPctOver) !== null ? `토스 1분봉으로도 ${sp(e.tossPctOver)} 돌파가 확인됐어요.` : '토스 1분봉 재확인도 통과했어요.');
-    if (past(4)) say('news', 'neutral', d.date >= NEWS_SINCE ? '최근 24시간 야후 헤드라인에 실적·거래정지 꼬리표가 없어요.' : '이때는 진입 직전 뉴스 확인 단계가 없었어요.');
-    else if (st === 4) say('news', 'con', `${d.reason} → 사지 않아요.`);
-    if (enter) {
-      if (num(d.targetR) !== null) say('bull', 'pro', `맞으면 목표 +${num(d.targetR)}R 이에요.`);
-      if (d.stopRule) say('bear', 'con', `틀리면 손절(${d.stopRule})에서 -1R 이에요.`);
-    } else if (st !== 2 && st !== 4) say('bear', 'con', `건너뛸 사유: ${d.reason}`);
-    say('mod', 'neutral', enter ? '결론은 진입이에요. 규칙 점검을 모두 통과했어요.' : d.reason === '주문 상태 모름' ? '주문은 냈지만 상태를 몰라 건너뜀으로 적었어요. 체결 여부는 토스에서 다시 확인해요.' : `결론은 보류예요. ${d.reason}에서 멈췄어요.`);
+    // 복기 (청산 뒤 journal 값 그대로, 찬반에는 안 셈)
+    if (d.kind === 'trade') {
+      say('mod', 'neutral', `복기: ${d.exitTime ? `한국 ${kt(d.date, d.exitTime)} ` : ''}${DB_EXIT[d.exitReason] || d.exitReason || '청산'}, ${dbR(d.pnlR)}. 보유 중 최대 불리 ${dbR(d.maeR)} · 최대 유리 ${dbR(d.mfeR)}.`);
+      if (d.bad) say('risk', 'neutral', `규칙 위반 기록: ${d.bad}`);
+    }
     return out;
   }
-  let dbPick = null, dbRun = 0;
+  let dbPick = null, dbDay = null, dbRun = 0;
+  const DB_DAYS = 10;   // 고를 수 있는 최근 거래일 수
   function debateHtml(L, v) {
-    const list = dbDecisions(L, v);
-    if (!list.length) return `<section class="card db" id="dt-debate"><h2>토론룸 <small class="muted">규칙 판단 기록</small></h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
-    const d = list.find(x => x.key === dbPick) || list[0], lines = dbLines(d), enter = d.kind !== 'skip';
+    const all = dbDecisions(L, v);
+    if (!all.length) return `<section class="card db" id="dt-debate"><h2>토론룸</h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
+    const days = [...new Set(all.map(x => x.date))].slice(0, DB_DAYS), day = days.includes(dbDay) ? dbDay : days[0];
+    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = dbLines(d), enter = d.kind !== 'skip';
+    const dayStat = dt => { const xs = all.filter(x => x.date === dt), tr = xs.filter(x => x.kind === 'trade'), op = xs.filter(x => x.kind === 'open').length;
+      const R = tr.reduce((a, x) => a + (num(x.pnlR) || 0), 0), w = tr.filter(x => num(x.pnlR) > 0).length;
+      return `진입 ${tr.length + op}${op ? `(보유 ${op})` : ''} · 건너뜀 ${xs.filter(x => x.kind === 'skip').length}${tr.length ? ` · ${w}승 ${tr.length - w}패 · 합계 ${dbR(R)}` : ''}`; };
+    // 뉴욕 거래일 하루 = 한국 그날 밤 ~ 다음 날 아침
+    const dayLabel = dt => `뉴욕 ${md(dt)} 장 (한국 ${md(new Date(Date.parse(dt) + 864e5).toISOString().slice(0, 10))} 아침) · ${dayStat(dt)}`;
     let p = 0, c = 0;
     const g = lines.map(l => { p += l.stance === 'pro'; c += l.stance === 'con'; return p + c ? Math.round(p / (p + c) * 100) : 50; });
     const tag = l => l.role === 'mod' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
-    const svg = (r, w, h) => `<svg width="${w}" height="${h}" viewBox="0 0 10 14" shape-rendering="crispEdges" aria-hidden="true">${dbFace(DB_ROLES[r])}</svg>`;
+    const svg = r => `<svg width="30" height="42" viewBox="0 0 10 14" shape-rendering="crispEdges" aria-hidden="true">${dbFace(DB_ROLES[r])}</svg>`;
     const talk = lines.map((l, i) => { const R = DB_ROLES[l.role], [cls, word] = tag(l), side = R[6] === 'con' ? 'con' : R[6] === 'mod' ? 'mod' : 'pro';
       const say = `<div class="db-say"><div class="db-who"><b>${R[0]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}</p></div>`;
-      return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + svg(l.role, 30, 42) : svg(l.role, 30, 42) + say}</div>`; }).join('');
+      return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + svg(l.role) : svg(l.role) + say}</div>`; }).join('');
     const bubbles = lines.map((l, i) => { const x = DB_ROLES[l.role][5], y = l.role === 'mod' ? 9 : 13;
       return `<g class="db-spk" style="--i:${i}"><rect x="${x}" y="${y}" width="7" height="5" fill="#fff"/><rect x="${x + 1}" y="${y + 5}" width="2" height="1" fill="#fff"/><rect x="${x + 1}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/><rect x="${x + 3}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/><rect x="${x + 5}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/></g>`; }).join('');
     const people = Object.entries(DB_ROLES).map(([r, R]) => `<g transform="translate(${R[4]} ${r === 'mod' ? 16 : 19})">${dbFace(R)}</g>`).join('');
@@ -2090,13 +2154,14 @@
       ${people}<rect x="0" y="33" width="100" height="5" fill="#8a5a3a"/><rect x="0" y="38" width="100" height="2" fill="#6b4226"/><rect x="6" y="40" width="2" height="7" fill="#6b4226"/><rect x="92" y="40" width="2" height="7" fill="#6b4226"/>
       <rect x="47" y="31" width="6" height="2" fill="#c98d1c"/>${bubbles}</svg>
       <div class="s" style="left:3%">찬성</div><div class="s" style="left:79%">반대</div></div>`;
-    const why = { target: '목표가', stop: '손절', flat: '마감 정리' };
-    const did = d.kind === 'open' ? '진입, 지금 보유 중' : d.kind === 'trade' ? `진입 → ${why[d.exitReason] || d.exitReason || '청산'}${d.pnlR === null || d.pnlR === undefined ? '' : ` ${num(d.pnlR) > 0 ? '+' : ''}${d.pnlR}R`}` : d.reason === '주문 상태 모름' ? '주문 상태 모름으로 기록 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '건너뜀';
-    const label = x => `${md(x.date)} ${x.time ? kt(x.date, x.time) : ''} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${x.reason})` : x.kind === 'open' ? '진입 (보유 중)' : '진입'}`;
-    const sig = [d.key, dbRun, list.map(x => x.key).join(','), lines.map(l => l.text).join('/'), did].join('#');
+    const did = d.kind === 'open' ? '진입, 지금 보유 중' : d.kind === 'trade' ? '진입' : d.reason === '주문 상태 모름' ? '주문 상태 모름으로 기록 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '건너뜀';
+    const result = d.kind === 'trade' ? `결과: ${esc(DB_EXIT[d.exitReason] || d.exitReason || '청산')} <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b>${d.exitTime ? ` · 청산 한국 ${esc(kt(d.date, d.exitTime))}` : ''} · 최대 불리 ${dbR(d.maeR)} / 유리 ${dbR(d.mfeR)}` : '';
+    const label = x => `${x.time ? kt(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${x.reason})` : x.kind === 'open' ? '진입 (보유 중)' : `진입 → ${DB_EXIT[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
+    const sig = [d.key, dbRun, all.map(x => x.key).join(','), lines.map(l => l.text).join('/'), did].join('#');
     return `<section class="card db" id="dt-debate" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록">
       <h2 style="margin:0">토론룸 · 안건 ${esc(d.symbol)}</h2>
-      <div class="ctl"><label for="dbPick">최근 판단</label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
+      <div class="ctl"><label for="dbDay">날짜</label><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></div>
+      <div class="ctl"><label for="dbPick">판단 <small class="muted">(한국 시각)</small></label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
       <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 남긴 근거를 역할별로 읽어 줌 · AI 의견 아님</small></div>
       ${scene}
@@ -2104,7 +2169,7 @@
         <div class="db-g" role="img" aria-label="찬반 게이지, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};width:${w}%"></i>`).join('')}</div></div>
       <div class="db-talk">${talk}</div>
       <div class="db-verdict" style="--i:${lines.length}"><b class="db-stamp ${enter ? 'go' : ''}">${enter ? '진입' : d.reason === '주문 상태 모름' ? '모름' : '보류'}</b>
-        <div><b>결론 · 찬성 ${p} : 반대 ${c}</b><small>봇이 실제로 한 것: ${esc(did)}</small></div></div>
+        <div><b>결론 · 찬성 ${p} : 반대 ${c}</b><small>봇이 실제로 한 것: ${esc(did)}</small>${result ? `<small>${result}</small>` : ''}</div></div>
     </section>`;
   }
 
@@ -2181,6 +2246,16 @@
       ${list.map(r => `<tr><td class="mono">${esc(md(r.date))}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(kt(r.date, r.entry_time) || '?')} → ${esc(kt(r.date, r.exit_time) || '?')}</td>
         <td class="num mono ${sign(r.pnl_r)}">${esc(r.pnl_r)}R</td><td class="num mono">${esc(r.mae_r ?? '–')} / ${esc(r.mfe_r ?? '–')}</td><td class="muted" style="font-size:0.85rem">${esc(r.rule_violation || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">없음</td></tr>'}
       </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}</section>`;
+  }
+
+  function demoMorning() {
+    const q = (symbol, name, close, prev) => ({ symbol, name, close, prev, pct: close === null ? null : +((close / prev - 1) * 100).toFixed(2), date: '2026-12-15' });
+    return { version: 1, at: new Date().toISOString(), session: '2026-12-15',
+      indices: [q('^GSPC', 'S&P 500', 6893.46, 6984.58), q('^IXIC', '나스닥', 23106.43, 23308.75), q('^SOX', '필라델피아 반도체', 8840.19, 8886.08), q('^TNX', '미 10년물 금리', 4.839, 4.859), q('^VIX', 'VIX', null, null)],
+      semis: [q('NVDA', '엔비디아', 119.22, 123.62), q('AVGO', '브로드컴', 349.95, 348.12)],
+      news: [{ title: 'Demo headline about chips', link: 'https://finance.yahoo.com/', time: new Date().toISOString(), ticker: 'SOXX', tags: ['macro'] }], newsNote: null,
+      calendar: [{ at: new Date(Date.now() + 15 * 3600e3).toISOString(), title: 'Retail Sales m/m', impact: 'High', forecast: '0.0%', previous: '0.2%' }],
+      sources: '데모 데이터' };
   }
 
   function demoJournal() {
@@ -2336,12 +2411,14 @@
     dbOld = null;
     const pick = el('dbPick'), again = el('dbAgain');
     if (pick) pick.onchange = () => { dbPick = pick.value; renderDaytrade(); };
+    const day = el('dbDay');
+    if (day) day.onchange = () => { dbDay = day.value; dbPick = null; renderDaytrade(); };
     if (again) again.onclick = () => { dbRun++; renderDaytrade(); };
   }
 
   async function load() {
     if (DEMO) {
-      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); }
+      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); morning = demoMorning(); }
       render();
       el('lock').hidden = true;
       el('notice').innerHTML = '<div class="notice warn">데모 데이터 (모의 매매) · 실제 화면은 주소에서 <span class="mono">?demo=1</span> 삭제</div>';
@@ -2355,6 +2432,10 @@
       if (data.daytrade) try {   // 공개 단타 journal: 없어도 나머지 화면은 그대로
         const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store' });
         if (jr.ok) dtJournal = await jr.json();
+      } catch (e) {}
+      try {   // 아침 요약: 없어도 나머지 화면은 그대로 (카드에 '아직 없음')
+        const mr = await fetch(`${source('morning-data', 'morning.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        if (mr.ok) morning = await mr.json();
       } catch (e) {}
       try {   // 비교 종가는 없어도 나머지 화면은 그대로
         const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store' });
