@@ -17,7 +17,7 @@
 | timemachine | timemachine.py run --symbol S --date D --entry P --stop P --target P --entry-time "10:15 AM" --stop-rule auto\\|or_mid\\|or_low [--until HH:MM] --json [--now] | stdout `{plan, mc:{p_target, p_stop, p_neither, avg_R, pool_from, pool_to}, history:{sessions, triggered, avg_R, trades:[{date, R, outcome}]}, verdict, verdict_notes}`. 1 + stderr = 거부(세션 20개 미만, 진입 봉 없음 등). Yahoo 60d 5분봉 고정 |
 | size | size.py --plan trader/plan.json --config trader/config.json --budget EQUITY --portfolio trader/size-portfolio.json --json [--now] (budget = 장부 전체, size-portfolio.json 의 cash = 남은 현금 상한) | stdout `{sizing:{qty, bound_by, limits, refusal, ...}, orders:[bracket], notes}`. 0=주문 있음, 1=거부(JSON 있음, sizing.refusal) 또는 오류(stderr) |
 | risk_check | check.py --orders trader/orders.json --config trader/config.json --json --no-write [--now] | stdout `{results:[{verdict:PASS\\|BLOCK, reasons:[...], warnings, max_loss, reward_risk}], pass, block, today:{entries_placed, loss_at_risk}}`. 0=전부 PASS, 1=BLOCK(JSON 있음) 또는 오류(stderr) |
-| news | news.py --tickers S --no-sec --all --hours 24 --dry-run [--now] | 사람이 읽는 글: 가격 줄 + 헤드라인. 0=새 소식, 1=새 소식 없음 (둘 다 stdout 있음). SEC 는 항상 끔 (User-Agent 신원 안 씀) |
+| news | news.py --tickers S --no-sec --no-moves --all --hours 24 --dry-run --json [--now] | stdout `{checked, moves:[], items:[{ticker, title, link, time, tags:[earnings, halt, ...]}], notes:[...]}`. 0=소식 있음, 1=없음 (둘 다 JSON). 야후 실패는 notes 의 `headlines for S: ...` (SkillError 로 바꿈). SEC 는 항상 끔 (User-Agent 신원 안 씀) |
 
 입력 파일 (workdir/trader/)
 
@@ -60,6 +60,7 @@ WATCHLIST_TIMEOUT = 900    # scan daily (실측 364종목 228초) — 장 전 �
 UNIVERSE_TIMEOUT = 600
 REPLAY_TIMEOUT = 1800      # 주간 재현 (장 밖)
 VOLX_TIMEOUT = 8           # journal 용 거래량 배수 (판단에는 안 씀)
+NEWS_TIMEOUT = 8           # 진입 직전 뉴스 확인 (후보 하나). 넘으면 SkillError → 그 종목은 건너뜀
 
 
 class SkillError(Exception):
@@ -422,13 +423,15 @@ class Skill:
 
     # -------------------------------------------------- news
 
-    def news(self, symbol: str) -> str:
-        cp = self._run("news", ["--tickers", symbol.upper(), "--no-sec", "--all", "--hours", "24", "--dry-run",
-                                *self._now_args(), *self._offline_args("news")])
-        out = (cp.stdout or "").strip()
-        if cp.returncode not in (0, 1) or not out:
-            raise self._fail("news", cp)
-        return out
+    def news(self, symbol: str, timeout: float = NEWS_TIMEOUT) -> list[dict]:
+        """최근 24시간 야후 헤드라인 (꼬리표 tags 포함). 야후 조회가 안 되면 SkillError."""
+        sym = symbol.upper()
+        doc = self._answer("news", ["--tickers", sym, "--no-sec", "--no-moves", "--all", "--hours", "24", "--dry-run",
+                                    "--json", *self._now_args(), *self._offline_args("news")], timeout)
+        bad = [str(n) for n in doc.get("notes") or [] if str(n).startswith("headlines for")]
+        if bad:
+            raise SkillError("news: " + "; ".join(bad))
+        return [it for it in doc.get("items") or [] if isinstance(it, dict)]
 
     # -------------------------------------------------- state for check.py
 

@@ -1873,9 +1873,12 @@
       late: '스캔이 늦게 끝나 이 봉은 건너뛰었어요 (늦은 진입 방지)' };
     // 엔진 진입 조건 그대로: 5분봉 종가가 타점 위로 처음 마감(돌파·첫 돌파) + 거래량 기준 + 진입 시간 안 (그 뒤 스킬 size·risk)
     const wout = !!(W && W.until && Date.now() > Date.parse(W.until));
-    const wconds = it => it.error ? [] : [['돌파', it.breakout || it.spent], ['첫 돌파', !it.spent], ['거래량', it.volumeOk], ['진입 시간', !wout]];
+    const wconds = it => it.error ? [] : [['돌파', it.breakout || it.spent], ['첫 돌파', !it.spent], ['거래량', it.volumeOk], ['진입 시간', !wout]].concat(it.news ? [['뉴스', false]] : []);
+    // 진입 직전 뉴스 확인(야후 24시간 헤드라인)에서 건너뛴 이유
+    const wnews = { earnings: '뉴스에 실적 소식이 있어 사지 않았어요', halt: '뉴스에 거래정지 소식이 있어 사지 않았어요', fail: '뉴스를 확인하지 못해 사지 않았어요' };
     const wchips = it => wconds(it).map(([k, ok]) => `<span class="pill ${ok ? 'ok' : 'bad'}" style="font-size:0.72rem;padding:1px 6px">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
+      it.news ? esc(wnews[it.news] || '') : '',
       wout ? '진입 시간 밖' : '',
       it.spent ? '이미 돌파함 (처음 돌파한 봉에만 진입)' : it.breakout ? '' : `타점까지 ${esc(num(it.pctOver).toFixed(2))}%`,
       it.volumeOk ? '' : `거래량 ${esc(it.volX ?? '?')}배 (기준 ${esc(it.needVolX)}배)`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';

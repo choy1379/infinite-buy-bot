@@ -50,6 +50,8 @@ CENT = Decimal("0.01")
 BAR = timedelta(minutes=5)
 BAR_GRACE = timedelta(seconds=5)       # 봉이 닫히고 야후에 실릴 때까지
 SCAN_LATE = timedelta(seconds=60)      # 봉이 닫히고 이보다 늦게 깨면 그 봉은 건너뛴다 (늦은 진입은 다른 거래)
+# 진입 전 뉴스에서 이 꼬리표가 있으면 사지 않는다 (trader-entry: /trader-news 먼저, trader-news: 실적·거래정지는 진입 전에)
+NEWS_BLOCK = {"earnings": "실적", "halt": "거래정지"}
 CANDIDATE_LATE = timedelta(seconds=120)  # 후보 처리(AI 판단 등)가 봉 종료 뒤 이만큼 지나면 그 봉은 끝
 PREP_BEFORE_OPEN = timedelta(hours=2)  # 새 세션 준비(장부 재개 판단 등) 시작
 ENTER_TRIES = 3                        # 같은 client id 로 (토스가 10분간 중복 제거)
@@ -622,6 +624,10 @@ class DayTrader:
                 except (KeyError, TypeError, ValueError, ArithmeticError) as e:
                     log.info("감시 현황 %s 실패: %s", sym, e)
                     items.append({"symbol": sym, "error": "fetch"})
+            news = self.state["day"].get("news") or {}
+            for it in items:
+                if it["symbol"] in news:
+                    it["news"] = news[it["symbol"]]
             self._set_watch(bar_end, note, items)
         except Exception:  # noqa: BLE001 — 표시용이라 매매를 막지 않게
             log.exception("감시 현황 계산 실패")
@@ -639,6 +645,12 @@ class DayTrader:
                 basis=entry_basis(h, None, None, p) if h else None, reason=reason, params=p, paper=self.paper))
         except Exception:  # noqa: BLE001 — 기록 실패가 매매를 막지 않게
             log.exception("journal 기록 실패")
+
+    def _news_skip(self, symbol: str, code: str, reason: str) -> str:
+        """뉴스로 건너뜀: 감시 현황에 꼬리표(earnings/halt/fail)만, 사유는 저널·건너뛴 후보에."""
+        self.state["day"].setdefault("news", {})[symbol] = code
+        self._skip(symbol, reason)
+        return "next"
 
     def _record_entry(self, symbol: str, qty: int, plan, status: str) -> None:
         self.state["day"]["entries"].append({
@@ -700,18 +712,24 @@ class DayTrader:
             log.info("%s 토스 재확인 실패: %s", sym, why)
             self._skip(sym, why)
             return "next"
+        try:  # 최근 24시간 야후 헤드라인 (SEC 안 씀). 못 받으면 확인 못 한 채 사지 않는다
+            news = self.skill.news(sym)
+        except SkillError as e:
+            log.info("%s 뉴스 확인 실패: %s", sym, e)
+            return self._news_skip(sym, "fail", f"뉴스 확인 실패 ({e})")
+        for it in news:
+            tag = next((t for t in NEWS_BLOCK if t in (it.get("tags") or [])), None)
+            if tag:
+                log.info("%s 뉴스 %s: %s", sym, tag, it.get("title"))
+                return self._news_skip(sym, tag, f"뉴스 {NEWS_BLOCK[tag]} 꼬리표 ({tag}: {it.get('title')})")
         reason = None
         if self.ai.available:
-            try:
-                news = self.skill.news(sym)
-            except SkillError:
-                news = ""
             ctx = {"symbol": sym, "bar_end": _iso(h.bar_end), "bar_close": str(h.close),
                    "opening_range": {"high": str(h.range_high), "low": str(h.range_low)},
                    "plan": {"entry": str(plan.entry), "stop": str(plan.stop), "target": str(plan.target),
                             "risk_per_share": str(plan.risk_per_share), "qty": qty,
                             "max_loss": str(plan.risk_per_share * qty)},
-                   "timemachine": verdict, "news": news[:4000], "params": p,
+                   "timemachine": verdict, "news": json.dumps(news, ensure_ascii=False)[:4000], "params": p,
                    "today": {"entries": len(entries), "equity": str(self.ledger.equity())}}
             d = self.ai.decide(ctx)
             self._check_ai()

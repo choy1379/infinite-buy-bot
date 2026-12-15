@@ -30,7 +30,7 @@ class FakeRunner:
         self.calls = []
 
     def __call__(self, args, cwd=None, **kw):
-        self.calls.append({"args": list(args), "cwd": cwd})
+        self.calls.append({"args": list(args), "cwd": cwd, "timeout": kw.get("timeout")})
         return subprocess.CompletedProcess(args, self.returncode, self.stdout, self.stderr)
 
 
@@ -108,13 +108,21 @@ class TestAdapterWithFakeRunner(Base):
         self.assertIn("opening range", str(cm.exception))
 
     def test_news_never_uses_sec(self):
-        run = FakeRunner("TSLA 366.48 +3.31% vs yesterday's close\nNothing new.\n", 1)
-        text = Skill(self.wd, runner=run).news("TSLA")
-        self.assertIn("TSLA 366.48", text)
+        out = {"checked": "x", "moves": [], "items": [{"ticker": "TSLA", "title": "t", "tags": ["earnings"]}], "notes": []}
+        run = FakeRunner(json.dumps(out), 0)
+        self.assertEqual(Skill(self.wd, runner=run).news("tsla"), out["items"])
         args = run.calls[0]["args"]
         self.assertIn("--no-sec", args)
         self.assertNotIn("--user-agent", args)
         self.assertEqual(args[args.index("--tickers") + 1], "TSLA")
+        self.assertEqual(run.calls[0]["timeout"], 8)  # 짧은 타임아웃
+
+    def test_news_yahoo_failure_raises(self):
+        out = {"checked": "x", "moves": [], "items": [], "notes": ["headlines for TSLA: could not reach ..."]}
+        with self.assertRaises(SkillError):
+            Skill(self.wd, runner=FakeRunner(json.dumps(out), 1)).news("TSLA")
+        with self.assertRaises(SkillError):  # JSON 없는 오류
+            Skill(self.wd, runner=FakeRunner("", 2, "boom")).news("TSLA")
 
     def test_replay_rule_atr_has_no_history(self):
         run = FakeRunner("{}")
@@ -211,9 +219,10 @@ class TestRealScriptsOffline(Base):
 
     def test_news_offline(self):
         sk = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 15), offline={"news": FIX / "trader-news"})
-        text = sk.news("TSLA")
-        self.assertIn("TSLA", text)
-        self.assertNotIn("SEC EDGAR", text)
+        items = sk.news("TSLA")
+        self.assertTrue(items)
+        self.assertTrue(any("earnings" in it["tags"] for it in items))  # 픽스처 10/19 아침 실적 헤드라인
+        self.assertFalse(any(it.get("kind") == "filing" for it in items))
 
 
 class TestTimeout(Base):

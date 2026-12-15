@@ -191,6 +191,7 @@ class FakeSkill:
         self.daily_calls = 0
         self.daily_fail: list = []
         self.on_orb = None
+        self.news_items: dict[str, list | Exception] = {}
 
     def refresh_universe(self):
         self.universe += 1
@@ -239,7 +240,10 @@ class FakeSkill:
         return True, []
 
     def news(self, symbol):
-        return "뉴스 없음"
+        got = self.news_items.get(symbol, [])
+        if isinstance(got, Exception):
+            raise got
+        return got
 
     def replay_rule(self, params, symbols, days=60):
         return 0.0, 0
@@ -494,6 +498,35 @@ class EngineTest(unittest.TestCase):
 
     def test_toss_error_skips(self):
         self.assertIn("down", self._toss_skip(TossError(503, "x", "down")))
+
+    def _news_skip(self, news):
+        self.make()
+        self.skill.news_items["NVDA"] = news
+        self.skill.hits = [hit("NVDA", et(10, 0)), hit("AMD", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual([e[0] for e in self.broker.entered], ["AMD"])  # 다음 후보는 그대로
+        self.assertNotIn("NVDA", self.ai.decided)
+        from laoer.daytrade import journal as J
+        rows = [r for r in J.read(self.eng.journal_path) if r["kind"] == "candidate"]
+        reason = self.eng.state["day"]["skipped"][0]["reason"]
+        self.assertEqual([(r["symbol"], r["reject_reason"]) for r in rows], [("NVDA", reason)])
+        nvda = [it for it in self.eng.state["day"]["watch"]["items"] if it["symbol"] == "NVDA"]
+        return reason, nvda[0].get("news")
+
+    def test_news_earnings_tag_skips(self):
+        reason, tag = self._news_skip([{"title": "Nvidia beats", "tags": ["analyst"]},
+                                       {"title": "Nvidia earnings tonight", "tags": ["earnings", "macro"]}])
+        self.assertEqual((reason, tag), ("뉴스 실적 꼬리표 (earnings: Nvidia earnings tonight)", "earnings"))
+        from laoer.daytrade.journal import public_text
+        self.assertEqual(public_text(reason), "뉴스 실적 꼬리표")  # 공개본엔 제목 없이
+
+    def test_news_halt_tag_skips(self):
+        self.assertEqual(self._news_skip([{"title": "NVDA halted", "tags": ["halt"]}])[1], "halt")
+
+    def test_news_failure_skips(self):
+        reason, tag = self._news_skip(SkillError("news: 시간 초과 (8s)"))
+        self.assertEqual((reason, tag), ("뉴스 확인 실패 (news: 시간 초과 (8s))", "fail"))
 
     def test_risk_block_tries_next_candidate(self):
         self.make()

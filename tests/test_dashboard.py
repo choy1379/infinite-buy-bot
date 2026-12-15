@@ -381,9 +381,9 @@ class DaytradePayloadTest(unittest.TestCase):
         eng["paper"]["day"]["watch"] = {"at": "2026-12-16T15:35:10.123+00:00", "bar": "10:30", "note": "secret note",
                                         "until": "2026-12-16T20:30:00+00:00", "scanSec": float("nan"), "items": [
             {"symbol": "AMD", "pctOver": "-0.42", "volX": "1.10", "needVolX": "1.5", "breakout": False, "volumeOk": False,
-             "close": "163.20", "spent": True, "bars": ["-1.5", "0.3", "NaN"]},
+             "close": "163.20", "spent": True, "bars": ["-1.5", "0.3", "NaN"], "news": "Nvidia earnings tonight"},
             {"symbol": "META", "pctOver": "-1.00", "volX": None, "needVolX": None, "breakout": False, "volumeOk": True,
-             "bars": ["-9"] * 6 + ["-0.5"] * 24}]}
+             "news": "earnings", "bars": ["-9"] * 6 + ["-0.5"] * 24}]}
         eng["paper"]["day"]["skipped"] = [{"symbol": "AMD", "at": "2026-12-16T15:10:00+00:00",
                                            "reason": "risk BLOCK: loss $63.20 > max $50.00; 12 shares"}]
         (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
@@ -397,8 +397,9 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual((w["at"], w["bar"], w["note"], w["atIso"], w["until"], w["scanSec"]),  # 모르는 note·NaN 은 뺌
                          ("10:35", "10:30", None, "2026-12-16T15:35:10+00:00", "2026-12-16T20:30:00+00:00", None))
         self.assertEqual(w["items"][0], {"symbol": "AMD", "pctOver": "-0.42", "volX": "1.10", "needVolX": "1.5", "breakout": False,
-                                         "volumeOk": False, "error": None, "spent": True, "bars": []})  # 가격 빼고, 숫자 아닌 % 는 통째로 버림
+                                         "volumeOk": False, "error": None, "news": None, "spent": True, "bars": []})  # news 는 꼬리표 코드만  # 가격 빼고, 숫자 아닌 % 는 통째로 버림
         self.assertEqual(w["items"][1]["bars"], ["-0.50"] * 24)  # 최근 24개만
+        self.assertEqual(w["items"][1]["news"], "earnings")
         json.dumps(log, allow_nan=False)
         self.assertEqual(log["positions"], [])
         led = sd / "daytrade.json"  # 장부는 첫 청산 전엔 없다: 그래도 감시 현황은 보여야 함

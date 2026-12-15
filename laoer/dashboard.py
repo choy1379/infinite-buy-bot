@@ -227,6 +227,7 @@ def daytrade_public(state_dir, dt) -> dict | None:
                 "atIso": iso(w.get("at")), "until": iso(w.get("until")), "scanSec": num(w.get("scanSec")),
                 "note": w.get("note") if w.get("note") in WATCH_NOTES else None,
                 "items": [{**{k: it.get(k) for k in keys}, "error": it.get("error") if it.get("error") in ("fetch", "no_data") else None,
+                           "news": it.get("news") if it.get("news") in ("earnings", "halt", "fail") else None,
                            "spent": bool(it.get("spent")), "bars": pcts(it.get("bars"))}
                           for it in (w.get("items") or []) if isinstance(it, dict)]}
 
