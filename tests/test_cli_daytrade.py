@@ -64,8 +64,9 @@ class DaytradeCmdTest(unittest.TestCase):
         self.eng.run_forever.assert_called_once()
         (Path(self.tmp) / "daytrade.pid").write_text("999999")
         with mock.patch.object(cli, "pid_alive", return_value=True):
-            self.assertEqual(run(c, args())[0], 1)
-            self.assertEqual(run(c, args(revert=True))[0], 1)
+            with mock.patch.object(cli, "pid_cmdline", return_value="python -m laoer daytrade"):
+                self.assertEqual(run(c, args())[0], 1)
+                self.assertEqual(run(c, args(revert=True))[0], 1)
         self.assertEqual(self.eng.run_forever.call_count, 1)
 
     def test_revert(self):
@@ -79,6 +80,36 @@ class DaytradeCmdTest(unittest.TestCase):
         for pid in (os.getpid(), os.getppid()):
             f.write_text(str(pid))
             self.assertIsNone(cli.live_daytrade_pid(f))
+
+    def test_pid_file_written_and_removed(self):
+        f = Path(self.tmp) / "daytrade.pid"
+        seen = []
+        self.eng.run_forever.side_effect = lambda: seen.append(f.read_text())
+        run(cfg(self.tmp, SimpleNamespace(enabled=True)), args())
+        self.assertEqual(seen, [str(os.getpid())])
+        self.assertFalse(f.exists())
+
+    def test_pid_file_kept_if_replaced(self):
+        f = Path(self.tmp) / "daytrade.pid"
+        self.eng.run_forever.side_effect = lambda: f.write_text("12345")
+        run(cfg(self.tmp, SimpleNamespace(enabled=True)), args())
+        self.assertEqual(f.read_text(), "12345")
+
+    def test_reused_pid_of_other_process_ignored(self):
+        f = Path(self.tmp) / "daytrade.pid"
+        f.write_text("424242")
+        with mock.patch.object(cli, "pid_alive", return_value=True):
+            with mock.patch.object(cli, "pid_cmdline", return_value="notepad.exe"):
+                self.assertIsNone(cli.live_daytrade_pid(f))
+            with mock.patch.object(cli, "pid_cmdline", return_value="python -m laoer daytrade"):
+                self.assertEqual(cli.live_daytrade_pid(f), 424242)
+            with mock.patch.object(cli, "pid_cmdline", return_value=None):
+                self.assertEqual(cli.live_daytrade_pid(f), 424242)
+
+    def test_status_without_section(self):
+        rc, out = run(cfg(self.tmp, None), args(status=True))
+        self.assertEqual(rc, 2)
+        self.assertIn("설정이 없습니다", out)
 
     def test_pid_alive(self):
         self.assertTrue(cli.pid_alive(os.getpid()))

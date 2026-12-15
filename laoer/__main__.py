@@ -114,6 +114,22 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+def pid_cmdline(pid: int) -> str | None:
+    """프로세스 명령줄 (못 알아내면 None)."""
+    try:
+        if sys.platform == "win32":
+            import subprocess
+
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-Command", f"(Get-CimInstance Win32_Process -Filter 'ProcessId={int(pid)}').CommandLine"],
+                capture_output=True, text=True, timeout=20, errors="replace",
+            )
+            return r.stdout.strip() or None if r.returncode == 0 else None
+        return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode(errors="replace") or None
+    except Exception:
+        return None
+
+
 def live_daytrade_pid(pidfile: Path) -> int | None:
     """daytrade.pid 가 가리키는 살아 있는 프로세스 pid (없거나 죽었거나 나 자신/부모(py 런처)면 None)."""
     try:
@@ -122,7 +138,12 @@ def live_daytrade_pid(pidfile: Path) -> int | None:
         return None
     if pid in (os.getpid(), os.getppid()):
         return None
-    return pid if pid_alive(pid) else None
+    if not pid_alive(pid):
+        return None
+    cmd = pid_cmdline(pid)
+    if cmd is not None and "daytrade" not in cmd:  # 다른 프로세스가 pid 를 재사용한 경우
+        return None
+    return pid
 
 
 def cmd_daytrade(cfg: Config, args) -> int:
@@ -130,6 +151,9 @@ def cmd_daytrade(cfg: Config, args) -> int:
     from .daytrade.tuning import revert
 
     dt = cfg.daytrade
+    if dt is None and args.status:
+        print("[daytrade] 설정이 없습니다 (config.example.toml 참고)")
+        return 2
     if dt is None or not (dt.enabled or args.status):
         print("단타가 꺼져 있습니다. config.toml 에 [daytrade] enabled = true 를 넣으세요. (기본은 꺼짐·모의)")
         return 2
@@ -159,7 +183,15 @@ def cmd_daytrade(cfg: Config, args) -> int:
         print(eng.status().text())
         print(f"다음 확인까지 {wait:.0f}초 (--once 라서 여기서 종료)")
     else:
-        eng.run_forever()
+        pidfile.write_text(str(os.getpid()))
+        try:
+            eng.run_forever()
+        finally:
+            try:
+                if pidfile.read_text().strip() == str(os.getpid()):
+                    pidfile.unlink()
+            except OSError:
+                pass
     return 0
 
 
