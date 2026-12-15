@@ -508,6 +508,7 @@
 
   // ---- '다른 종목이었다면': 이번 사이클에 TECL 보유·평단이 바뀐 날마다 같은 금액을 그 종목 그날 종가로 샀다고(판 날은 같은 비율로 팔았다고) 가정
   // 종가는 GitHub Actions 가 alt-data 브랜치에 올리는 alt.json (봇과 무관). 수동 매수·매도도 보유 변화로 잡힘
+  let dtJournal = null, dtOnlyBad = false;   // 공개 단타 journal (daytrade-journal.json)
   let alt = null, heroSym = null, livePx = {};   // livePx: 봇 PC /api/market 의 실시간 시세 {종목: {price, at}}
   function whatIf(sym) {
     const px = alt && alt.closes && alt.closes[sym];
@@ -1711,6 +1712,58 @@
   }
 
   // ---- 단타 탭: 금액이라 secret.daytrade (잠금 해제해야 보임). 단타를 안 켰으면 탭 버튼도 숨김
+  // journal 집계: 셋업·시간대·돌파 %·거래량 배수·손절 규칙·목표 R 별 표본·승률·평균 R, 누적 R 곡선과 최대 낙폭
+  function journalCard() {
+    const J = dtJournal;
+    if (!J || !Array.isArray(J.rows)) return '';
+    const T = J.rows.filter(r => r.kind === 'trade' && r.pnl_r !== null && r.pnl_r !== undefined);
+    const ev = r => r.entry_evidence || {};
+    const hm = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
+    const buckets = {
+      '셋업': r => r.setup || '?',
+      '진입 시간대 (뉴욕)': r => { const m = hm(r.entry_time); return m === null ? '모름' : m < 600 ? '~10:00' : m < 630 ? '10:00–10:30' : m < 660 ? '10:30–11:00' : m < 720 ? '11:00–12:00' : '12:00~'; },
+      '돌파 초과 %': r => { const v = num(ev(r).pctOver); return v === null ? '모름' : v < 0.25 ? '<0.25%' : v < 0.5 ? '0.25–0.5%' : v < 1 ? '0.5–1%' : '≥1%'; },
+      '거래량 배수': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 1 ? '<1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; },
+      '손절 규칙': r => r.stop_rule || '?',
+      '목표 R': r => r.target_r === null || r.target_r === undefined ? '?' : `${r.target_r}R`,
+    };
+    const group = f => { const g = {}; T.forEach(r => { const k = f(r); (g[k] = g[k] || []).push(num(r.pnl_r)); }); const O = ['~10:00', '10:00–10:30', '10:30–11:00', '11:00–12:00', '12:00~', '<0.25%', '0.25–0.5%', '0.5–1%', '≥1%', '<1배', '1–1.5배', '1.5–2배', '≥2배', '모름'];
+      const o = k => O.includes(k) ? O.indexOf(k) : 0;
+      return Object.entries(g).sort((a, b) => o(a[0]) - o(b[0]) || a[0].localeCompare(b[0])); };
+    const row = (k, rs) => { const n = rs.length, avg = rs.reduce((a, b) => a + b, 0) / n, win = rs.filter(x => x > 0).length / n;
+      return `<tr><td>${esc(k)}</td><td class="num mono">${n}</td><td class="num mono">${(win * 100).toFixed(0)}%</td><td class="num mono ${sign(avg)}">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}R</td></tr>`; };
+    const tables = Object.entries(buckets).map(([name, f]) => `<div><h3 style="margin:10px 0 4px;font-size:0.9rem">${esc(name)}</h3><div class="table-wrap"><table>
+      <thead><tr><th>구간</th><th class="num">표본</th><th class="num">승률</th><th class="num">평균 R</th></tr></thead><tbody>${group(f).map(([k, rs]) => row(k, rs)).join('')}</tbody></table></div></div>`).join('');
+    // 누적 R (오래된 것부터) + 최대 낙폭
+    let cum = 0, peak = 0, mdd = 0;
+    const pts = T.map(r => { cum += num(r.pnl_r); peak = Math.max(peak, cum); mdd = Math.min(mdd, cum - peak); return cum; });
+    const lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), W = 600, H = 120, sx = i => pts.length < 2 ? W / 2 : i * W / (pts.length - 1), sy = v => H - (v - lo) / ((hi - lo) || 1) * H;
+    const curve = pts.length ? `<svg viewBox="0 -4 ${W} ${H + 8}" style="width:100%;height:130px" role="img" aria-label="누적 R ${cum.toFixed(2)}R, 최대 낙폭 ${mdd.toFixed(2)}R">
+      <line x1="0" x2="${W}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${pts.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/></svg>` : '';
+    const list = T.slice().reverse().filter(r => !dtOnlyBad || r.rule_violation).slice(0, 60);
+    const url = f => esc(source(BRANCH, f));
+    return `<section class="card"><h2>journal 분석 <small class="muted">거래 ${T.length} · 탈락 후보 ${J.rows.length - T.length}</small></h2>
+      <p class="muted" style="margin:0 0 6px">R 은 수수료 전, 진입가−손절가 = 1R · 시각은 뉴욕 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a></p>
+      ${T.length ? `<dl class="kv"><div><dt>누적</dt><dd class="mono ${sign(cum)}">${cum >= 0 ? '+' : ''}${cum.toFixed(2)}R</dd></div><div><dt>최대 낙폭</dt><dd class="mono down">${mdd.toFixed(2)}R</dd></div></dl>${curve}
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px">${tables}</div>
+      <h3 style="margin:12px 0 4px;font-size:0.9rem">거래 <label style="font-weight:normal;margin-left:8px"><input type="checkbox" id="dtBad" ${dtOnlyBad ? 'checked' : ''}> 규칙 위반만</label></h3>
+      <div class="table-wrap"><table><thead><tr><th>날짜</th><th>종목</th><th>진입 → 청산</th><th class="num">R</th><th class="num">MAE / MFE</th><th>위반</th></tr></thead><tbody>
+      ${list.map(r => `<tr><td class="mono">${md(r.date)}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(r.entry_time || '?')} → ${esc(r.exit_time || '?')}</td>
+        <td class="num mono ${sign(r.pnl_r)}">${esc(r.pnl_r)}R</td><td class="num mono">${esc(r.mae_r ?? '–')} / ${esc(r.mfe_r ?? '–')}</td><td class="muted" style="font-size:0.85rem">${esc(r.rule_violation || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">없음</td></tr>'}
+      </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}</section>`;
+  }
+
+  function demoJournal() {
+    const rows = [], syms = ['NVDA', 'AMD', 'TSLA', 'META', 'PLTR'], rs = ['2.00', '-1.00', '-1.00', '2.00', '0.45', '-1.00', '2.00', '-1.31', '2.00', '-0.20'];
+    rs.forEach((r, i) => rows.push({ kind: 'trade', date: `2026-12-${String(1 + i).padStart(2, '0')}`, symbol: syms[i % 5], setup: 'orb',
+      entry_time: ['09:50', '10:05', '10:20', '10:40', '11:15'][i % 5], exit_time: '11:40', exit_reason: num(r) > 1 ? 'target' : num(r) < -0.9 ? 'stop' : 'flat',
+      pnl_r: r, mae_r: '-0.40', mfe_r: '1.10', stop_rule: 'or-mid', target_r: 2, approved: true, slippage: '0.05',
+      entry_evidence: { bar: '10:00', pctOver: ['0.12', '0.40', '0.70', '1.30'][i % 4], tossPctOver: '0.40', volX: ['0.8', '1.2', '1.7', '2.4', null][i % 5], minVolX: '0' },
+      rule_violation: r === '-1.31' ? '손절 미끄러짐 (-1.31R)' : '' }));
+    rows.push({ kind: 'candidate', date: '2026-12-10', symbol: 'AAPL', setup: 'orb', entry_time: '10:10', approved: false, reject_reason: 'risk BLOCK' });
+    return { version: 1, paper: true, rows };
+  }
+
   function renderDaytrade() {
     const box = el('dt');
     el('tabbtn-daytrade').hidden = !data.daytrade;
@@ -1743,7 +1796,8 @@
           ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.opened || '?')} → ${esc(t.closed || '?')}</td>
             <td class="num mono ${sign(t.r)}">${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis)}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${skippedCard}`;
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${skippedCard}${journalCard()}`;
+      wireJournal();
       return;
     }
     const ret = num(v.budget) ? num(v.realized) / num(v.budget) : null, p = v.position;
@@ -1773,12 +1827,18 @@
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
             <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis)}` : '근거 기록 없음'}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${skippedCard}`;
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${skippedCard}${journalCard()}`;
+    wireJournal();
+  }
+
+  function wireJournal() {
+    const cb = el('dtBad');
+    if (cb) cb.onchange = () => { dtOnlyBad = cb.checked; renderDaytrade(); };
   }
 
   async function load() {
     if (DEMO) {
-      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); }
+      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); }
       render();
       el('lock').hidden = true;
       el('notice').innerHTML = '<div class="notice warn">데모 데이터 (모의 매매) · 실제 화면은 주소에서 <span class="mono">?demo=1</span> 삭제</div>';
@@ -1788,6 +1848,10 @@
       const res = await fetch(`${source()}${source().includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       data = await res.json();
+      if (data.daytrade) try {   // 공개 단타 journal: 없어도 나머지 화면은 그대로
+        const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        if (jr.ok) dtJournal = await jr.json();
+      } catch (e) {}
       try {   // 비교 종가는 없어도 나머지 화면은 그대로
         const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store' });
         if (ar.ok) { alt = await ar.json(); pollPerp(); }

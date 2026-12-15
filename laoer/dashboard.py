@@ -18,7 +18,6 @@ import hmac
 import json
 import logging
 import os
-import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,6 +27,8 @@ from pathlib import Path
 
 from . import __version__
 from .attrib import load as attrib_load
+from .daytrade import journal as dt_journal
+from .daytrade.journal import public_text
 from .realized import sync_view as realized_view
 from .tax import sync_view as tax_view
 
@@ -140,10 +141,6 @@ def account_items(result: dict | None) -> list[dict] | None:
     return out
 
 
-_MONEY = re.compile(r"-?\$-?[\d,]+(?:\.\d+)?")
-_SHARES = re.compile(r"\b\d+\s*(?:주|shares?)\b")
-
-
 def _ny_hm(iso) -> str | None:
     from .daytrade.skill import to_ny  # 순환 import 방지
     try:
@@ -188,9 +185,23 @@ def daytrade_public(state_dir, dt) -> dict | None:
                     "closed": _ny_hm(t.get("closed")), "reason": t.get("reason"), "r": r_mult(t), "basis": basis(t.get("basis"))}
                    for t in (led.get("trades") or [])[-30:][::-1]],
         "skipped": [{"symbol": s.get("symbol"), "at": _ny_hm(s.get("at")),
-                     "reason": _SHARES.sub("…주", _MONEY.sub("$…", str(s.get("reason") or "")))[:160]}
+                     "reason": public_text(s.get("reason"))}
                     for s in (day.get("skipped") or [])[-40:]],
     }
+
+
+JOURNAL_JSON, JOURNAL_CSV = "daytrade-journal.json", "daytrade-journal.csv"
+
+
+def journal_files(state_dir, dt) -> dict[str, bytes]:
+    """공개 journal (fill_price 빼고, 사유는 허용 목록만). 단타가 꺼져 있으면 없음."""
+    if not (dt and dt.enabled):
+        return {}
+    rows = dt_journal.public(dt_journal.read(Path(state_dir) / "daytrade" / "journal.jsonl"))
+    doc = {"version": 1, "paper": bool(dt.dry_run), "fields": [f for f in dt_journal.FIELDS if f not in dt_journal.PRIVATE],
+           "rows": rows}
+    return {JOURNAL_JSON: json.dumps(doc, ensure_ascii=False).encode("utf-8"),
+            JOURNAL_CSV: ("\ufeff" + dt_journal.to_csv(rows)).encode("utf-8")}  # BOM: 엑셀에서 한글이 안 깨지게
 
 
 def daytrade_view(state_dir, dt) -> dict | None:
@@ -563,7 +574,9 @@ class Dashboard:
         payload = build_payload(
             bot, holding=h, price=price, cash=cash, session=session, plan=plan, password=self.password, account=account, realized=realized, tax=tax, fx=fx
         )
-        extra = {self.ALIVE_PATH: self.alive_bytes(bot)} if self.alive_minutes > 0 else None
+        extra = {self.ALIVE_PATH: self.alive_bytes(bot)} if self.alive_minutes > 0 else {}
+        extra.update(journal_files(bot.cfg.run.state_dir, getattr(bot.cfg, "daytrade", None)))
+        extra = extra or None
         self.publisher.put(json.dumps(payload, ensure_ascii=False, indent=1).encode("utf-8"), f"dashboard: {reason}", extra)
         self.last_published = bot.clock()
         self._account_key = self._key(account, cash, tax and tax.get("at"), self._daytrade(bot))

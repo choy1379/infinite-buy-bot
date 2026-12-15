@@ -61,6 +61,8 @@ class Position:
     exit_order_id: str | None = None  # 아직 정리 안 된 청산 매도 주문
     exit_attempt: int = 0         # 낸 청산 매도 주문 수 (주문 ID x1, x2, ...)
     fees: Decimal = ZERO          # 지금까지 체결된 매수·매도의 수수료+세금 (실거래)
+    lo: str | None = None         # 보유 중 본 가장 낮은·높은 가격 (journal 의 MAE·MFE)
+    hi: str | None = None
     basis: dict | None = None     # 진입 근거 (판단에 쓴 값, 거래 기록·알림·대시보드용). 재시작으로 이어받은 건 없음
 
 
@@ -116,6 +118,7 @@ class _Base:
         self.sleep = sleep
         self.stale = False          # 가격 조회 실패가 STALE_SEC 이상 이어짐
         self._fail_since: datetime | None = None
+        self.last_price: Decimal | None = None  # 마지막으로 받은 가격 (엔진이 MAE·MFE 에 씀)
 
     def _read_price(self, symbol: str) -> Decimal | None:
         try:
@@ -128,6 +131,7 @@ class _Base:
             log.warning("%s 가격 조회 실패: %s", symbol, err)
             return None
         self._fail_since, self.stale = None, False
+        self.last_price = p
         return p
 
     @staticmethod

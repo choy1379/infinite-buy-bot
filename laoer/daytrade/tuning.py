@@ -1,4 +1,4 @@
-"""단타 주간 자기조정. AI 제안을 메뉴로 검증하고, 과거 재현으로 나을 때만 적용한다.
+"""단타 주간 규칙 수정안. 한 번에 변수 하나, 표본과 근거를 붙여 제안만 한다 (적용은 사용자가).
 
 위험 한도 키는 메뉴에 없으므로 어떤 경우에도 바뀌지 않는다.
 """
@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from typing import Callable
 
-from laoer.daytrade.ai import Change
 
 MENU: dict[str, tuple[str, ...]] = {
     "stop": ("or-mid", "or-low", "atr:1"),
@@ -31,7 +30,7 @@ def _norm(key: str, value) -> str | float | None:
     return v if v in MENU[key] else None
 
 
-def valid(change: Change) -> bool:
+def valid(change) -> bool:
     return _norm(change.key, change.value) is not None
 
 
@@ -50,45 +49,55 @@ def evaluate(current: dict, candidate: dict,
     return True, f"재현 {n}세션 기대값 {cur_r:+.2f}R → {cand_r:+.2f}R, 표본 {n}"
 
 
-def apply_week(ledger, ai, replay, week: dict, defaults: dict, week_key: str = "") -> list[str]:
-    if not ai.available:
-        return ["[단타] 주간 조정 건너뜀: AI 꺼짐"]
-    week_key = week_key or str(week.get("week", ""))
+def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows: list[dict]) -> list[str]:
+    """주 1회 규칙 수정안: 한 번에 변수 하나만 바꾼 후보들을 재현(손절·목표)과 journal(거래량 배수)로 재 보고,
+    표본 MIN_SAMPLES 이상이고 MIN_GAIN R 이상 나은 것 하나만 제안한다. 적용은 하지 않는다 (사용자 승인 뒤 config 에서)."""
+    from .journal import stats
+    trades = [r for r in rows if r.get("kind") == "trade"]
+    st = stats(trades)
+    notes = [f"journal 거래 표본 {st['n']}" + (f" · 승률 {st['win'] * 100:.0f}% · 평균 {st['avg_r']:+.2f}R" if st["n"] else "")]
+    tried: list[tuple[float, bool, str]] = []  # (개선 R, 표본 충분, 설명)
     try:
-        changes = ai.propose(week)
-    except Exception as e:
-        return [f"[단타] 주간 조정 건너뜀: AI 제안 실패 ({type(e).__name__})"]
-    notes: list[str] = []
-    running = {**defaults, **ledger.params}
-    dirty = False
-    try:
-        for ch in changes:
-            val = _norm(ch.key, ch.value)
-            if val is None:
-                notes.append(f"[단타] 주간 조정 미적용: 메뉴 밖 제안 {ch.key}={ch.value}")
+        cur_r, cur_n = replay(params)
+    except Exception as e:  # noqa: BLE001
+        cur_r, cur_n = None, 0
+        notes.append(f"재현 실패 ({type(e).__name__}) — 손절·목표 후보는 건너뜀")
+    for key in ("stop", "target"):
+        if cur_r is None:
+            break
+        for val in MENU[key]:
+            if val == str(params.get(key)):
                 continue
-            old = running.get(ch.key)
-            if old == val:
-                continue
-            head = f"[단타] 주간 조정: {ch.key} {_fmt(old)} → {_fmt(val)}"
             try:
-                ok, why = evaluate(running, {**running, ch.key: val}, replay)
-            except Exception as e:
-                notes.append(f"[단타] 주간 조정 {ch.key}={ch.value} 미적용: 재현 실패 ({type(e).__name__})")
+                r, n = replay({**params, key: val})
+            except Exception as e:  # noqa: BLE001
+                notes.append(f"{key}={val} 재현 실패 ({type(e).__name__})")
                 continue
-            if not ok:
-                notes.append(f"{head} 미적용: {why}")
-                continue
-            if ledger.params_prev_week != week_key or ledger.params_prev is None:
-                ledger.params_prev = dict(ledger.params)
-                ledger.params_prev_week = week_key
-            running[ch.key] = val
-            ledger.params = {**ledger.params, ch.key: val}
-            dirty = True
-            notes.append(f"{head} ({why})")
-    finally:
-        if dirty:
-            ledger.save()
+            tried.append((r - cur_r, n >= MIN_SAMPLES,
+                          f"{key} {params.get(key)} → {val}: 재현 기대값 {cur_r:+.2f}R → {r:+.2f}R, 표본 {n}세션"))
+    known = [t for t in trades if (t.get("entry_evidence") or {}).get("volX") not in (None, "") and t.get("pnl_r") is not None]
+    cur_x = float(params.get("min_volume_x") or 0)
+    base = [t for t in known if float(t["entry_evidence"]["volX"]) >= cur_x]
+    b = stats(base)
+    for x in (0.0, 1.5, 2.0):
+        if x == cur_x or not b["n"]:
+            continue
+        sub = stats([t for t in known if float(t["entry_evidence"]["volX"]) >= x])
+        if not sub["n"]:
+            continue
+        tried.append((sub["avg_r"] - b["avg_r"], sub["n"] >= MIN_SAMPLES,
+                      f"min_volume_x {cur_x:g} → {x:g}: journal 평균 {b['avg_r']:+.2f}R (표본 {b['n']}) → "
+                      f"{sub['avg_r']:+.2f}R (표본 {sub['n']}), 승률 {sub['win'] * 100:.0f}%"))
+    ok = [t for t in tried if t[1] and t[0] >= MIN_GAIN - 1e-9]
+    if ok:
+        best = max(ok, key=lambda t: t[0])
+        notes.append(f"제안: {best[2]}")
+    else:
+        notes.append(f"제안 없음 (표본 {MIN_SAMPLES} 이상이면서 {MIN_GAIN}R 이상 나은 후보 없음)")
+    for t in sorted(tried, key=lambda t: -t[0])[:4]:
+        if not ok or t is not max(ok, key=lambda t: t[0]):
+            notes.append(f"참고 {t[2]}" + ("" if t[1] else " — 표본 부족"))
+    notes.append("승인 전에는 바꾸지 않습니다. 적용하려면 config.toml [daytrade] 값을 직접 바꾸세요")
     return notes
 
 

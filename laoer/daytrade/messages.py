@@ -101,7 +101,7 @@ def day_msg(date: str, trades: list[dict], equity, review: str, ai_cost, *, ai_o
 def week_msg(notes: list[str]) -> Message:
     # 노트에는 AI 가 낸 값(메뉴 밖 제안 등)이 그대로 섞일 수 있다
     lines = [clean(n.removeprefix("[단타] "), NOTE_MAX) for n in notes] or ["바꿀 설정 없음"]
-    return Message("[단타] 주간 조정", lines, "info")
+    return Message("[단타] 주간 규칙 제안", lines, "info")
 
 
 def state_msg(*, paper: bool, equity, mode: str, params: dict, position: dict | None, ai_on: bool,

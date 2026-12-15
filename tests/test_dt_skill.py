@@ -162,11 +162,12 @@ class TestRealScriptsOffline(Base):
     def test_exit_plan_real(self):
         hit = Hit("TSLA", datetime(2026, 10, 19, 10, 15, tzinfo=ET4), Decimal("364.18"), Decimal("362.18"),
                   Decimal("354.47"))
-        p = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 15)).exit_plan(hit, "or-mid", "1R", 0)
+        p = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 15),
+                  offline={"entry": FIX / "trader-entry" / "TSLA-2026-10-19-5m.json"}).exit_plan(hit, "or-mid", "1R", 0)
         self.assertEqual((p.symbol, p.entry, p.stop, p.target, p.risk_per_share),
                          ("TSLA", Decimal("364.18"), Decimal("358.32"), Decimal("370.04"), Decimal("5.86")))
         self.assertEqual((p.date, p.entry_time), ("2026-10-19", "10:15 AM"))
-        self.assertIsNone(p.volume_x)  # 거래량 조건을 안 쓰면 값 없음
+        self.assertGreater(p.volume_x, 0)  # 거래량 조건을 안 써도 journal 용 배수는 읽는다
 
     def test_exit_plan_min_volume_moves_trigger_returns_none(self):
         # with --min-volume-x 1 the 10:10 bar is too thin; the trigger moves to 10:35 (SKILL.md reel)

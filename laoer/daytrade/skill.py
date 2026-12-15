@@ -286,8 +286,17 @@ class Skill:
             if doc.get("status") != "triggered" or trig.get("bar_index") != bar:
                 return None
             volume_x = trig.get("volume_x")
-        else:
+        else:  # 거래량 조건을 안 써도 journal 용으로 돌파 봉 배수만 읽는다. 판단에는 안 쓰고, 실패해도 그냥 없음
             volume_x = None
+            if "entry" in self.offline or not self.offline:
+                try:
+                    doc = self._answer("entry", ["check", hit.symbol, "--min-volume-x", "0.01", "--json",
+                                                 *self._now_args(), *self._offline_args("entry")])
+                    trig = doc.get("trigger") or {}
+                    if trig.get("bar_index") == bar:
+                        volume_x = trig.get("volume_x")
+                except Exception:  # noqa: BLE001
+                    volume_x = None
         args = ["plan", "--symbol", hit.symbol, "--entry", str(hit.close), "--or-high", str(hit.range_high),
                 "--or-low", str(hit.range_low), "--setup", "orb", "--date", end.date().isoformat(),
                 "--time", _ampm(end), "--entry-bar", str(bar), "--stop", stop, "--target", target, "--json",

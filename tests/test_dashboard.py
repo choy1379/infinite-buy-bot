@@ -385,7 +385,7 @@ class DaytradePayloadTest(unittest.TestCase):
         t = log["trades"][0]
         self.assertEqual((t["symbol"], t["opened"], t["closed"], t["reason"], t["r"]), ("NVDA", "10:05", "11:40", "target", "2.00"))
         self.assertEqual((t["basis"]["pctOver"], t["basis"]["tossPctOver"]), ("0.51", "0.56"))
-        self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK: loss $… > max $…; …주"}])
+        self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK"}])
         text = json.dumps(log)
         for secret in ("181.2", "184.6", "179.5", "57.12", "17", "4497", "63.2", "180.1"):
             self.assertNotIn(secret, text)
@@ -402,3 +402,13 @@ class DaytradePayloadTest(unittest.TestCase):
         self.at(2026, 10, 7, 10, 10)
         dash.refresh_account(bot)  # 계좌는 그대로지만 단타가 바뀜
         self.assertEqual(pub.puts, ["dashboard: start", "dashboard: account"])
+        self.assertIn("daytrade-journal.json", pub.extras[-1])  # 공개 journal 도 같이 올라감
+        from laoer.dashboard import JOURNAL_CSV, JOURNAL_JSON, journal_files
+        from laoer.daytrade import journal as J
+        J.append(bot.cfg.run.state_dir / "daytrade" / "journal.jsonl", J.candidate_row(
+            date="2026-12-16", symbol="AMD", entry_time="10:10", basis=None, reason="AI: 12주 사면 $63 손실", params={}))
+        files = journal_files(bot.cfg.run.state_dir, DT)
+        doc = json.loads(files[JOURNAL_JSON])
+        self.assertEqual(doc["rows"][0]["reject_reason"], "AI")
+        self.assertNotIn("fill_price", doc["fields"])
+        self.assertTrue(files[JOURNAL_CSV].decode("utf-8-sig").startswith("kind,date,symbol"))

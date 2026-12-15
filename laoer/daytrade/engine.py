@@ -38,7 +38,8 @@ from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, 
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import Skill, SkillError, to_ny
-from .tuning import apply_week
+from . import journal as J
+from .tuning import propose_week
 
 log = logging.getLogger(__name__)
 
@@ -81,12 +82,12 @@ def pos_from_json(d: dict) -> Position:
 
 
 def entry_basis(h, plan, toss: tuple[Decimal, Decimal] | None, params: dict) -> dict:
-    """진입 판단에 실제로 쓴 값 (거래 기록·알림·대시보드). 가격은 문자열, 시각은 돌파 봉이 끝난 뉴욕 시각."""
-    b = {"bar": to_ny(h.bar_end).strftime("%H:%M"), "close": str(h.close), "orHigh": str(h.range_high),
+    """진입 판단에 실제로 쓴 값 (거래 기록·알림·대시보드). 가격은 문자열, bar 는 돌파 5분봉이 시작한 뉴욕 시각."""
+    b = {"bar": to_ny(h.bar_end - BAR).strftime("%H:%M"), "close": str(h.close), "orHigh": str(h.range_high),
          "orLow": str(h.range_low), "pctOver": str(((h.close / h.range_high - 1) * 100).quantize(CENT)),
          "stopRule": str(params.get("stop")), "target": str(params.get("target")),
          "minVolX": str(params.get("min_volume_x")),
-         "volX": None if plan.volume_x is None else str(plan.volume_x)}
+         "volX": None if plan is None or plan.volume_x is None else str(plan.volume_x)}
     if toss:
         b["tossOrHigh"], b["tossClose"] = str(toss[0]), str(toss[1])
     return b
@@ -123,6 +124,8 @@ class DayTrader:
         self.paper = bool(self.dt.dry_run)
         self.path = Path(cfg.run.state_dir) / "daytrade_engine.json"
         self.journal_dir = Path(cfg.run.state_dir) / "daytrade" / "journal"
+        self.journal_path = self.journal_dir.parent / "journal.jsonl"  # 거래·탈락 후보 한 줄씩 (덧붙이기만)
+        self._hit = None  # 지금 처리 중인 후보 (탈락 기록에 근거를 붙이려고)
         self._error_sent: dict[str, datetime] = {}
         self._cal: list = []
         self._cal_at: datetime | None = None
@@ -460,15 +463,7 @@ class DayTrader:
         trades = self.ledger.trades[-40:]
         day = self.state.get("day") or {}
         symbols = sorted({str(t.get("symbol")) for t in trades if t.get("symbol")} | set(day.get("watchlist") or []))[:10]
-        reviews = []
-        if self.journal_dir.exists():
-            for p in sorted(self.journal_dir.glob("*.md"))[-5:]:
-                reviews.append(p.read_text(encoding="utf-8")[:1500])
-        week = {"week": key, "params": self.params(), "trades": trades, "equity": str(self.ledger.equity()),
-                "mode": self.ledger.mode, "reviews": reviews}
-        defaults = {"stop": self.dt.stop, "target": self.dt.target, "min_volume_x": self.dt.min_volume_x}
-        notes = apply_week(self.ledger, self.ai, lambda p: self.skill.replay_rule(p, symbols), week, defaults,
-                           week_key=key)
+        notes = propose_week(self.params(), lambda p: self.skill.replay_rule(p, symbols), J.read(self.journal_path))
         self._send(M.week_msg(notes))
 
     # ------------------------------------------------------------------ 스캔·진입
@@ -525,6 +520,15 @@ class DayTrader:
         self.state["day"]["skipped"].append({"symbol": symbol, "reason": str(reason)[:300],
                                              "at": _iso(self.clock())})
         self.save()
+        h = self._hit if self._hit is not None and self._hit.symbol.upper() == symbol else None
+        p = self.params()
+        try:
+            J.append(self.journal_path, J.candidate_row(
+                date=self.state["day"]["date"], symbol=symbol,
+                entry_time=to_ny(h.bar_end - BAR).strftime("%H:%M") if h else None,
+                basis=entry_basis(h, None, None, p) if h else None, reason=reason, params=p))
+        except Exception:  # noqa: BLE001 — 기록 실패가 매매를 막지 않게
+            log.exception("journal 기록 실패")
 
     def _record_entry(self, symbol: str, qty: int, plan, status: str) -> None:
         self.state["day"]["entries"].append({
@@ -535,6 +539,7 @@ class DayTrader:
     def _try(self, h, w: Window) -> str:
         """후보 하나. "next" = 다음 후보로, "stop" = 이 봉은 끝."""
         sym = h.symbol.upper()
+        self._hit = h
         p = self.params()
         try:
             plan = self.skill.exit_plan(h, p["stop"], p["target"], float(p["min_volume_x"]))
@@ -542,6 +547,7 @@ class DayTrader:
             self._skip(sym, f"exit 실패: {e}")
             return "next"
         if plan is None:
+            self._skip(sym, "스킬 진입 조건 미달 (거래량 배수 또는 계획 거부)")
             return "next"
         limit = (h.close * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
         plan = replace(plan, entry=limit)  # 위험은 실제 지정가 기준
@@ -605,6 +611,7 @@ class DayTrader:
                 return "next"
             reason = d.reason
         basis = entry_basis(h, plan, toss, p)
+        basis["odds"] = str(verdict).splitlines()[0][:200] if verdict else None
         now = self.clock()  # 토스 재확인·AI 가 오래 걸렸으면 늦은 진입이 되지 않게 다시 본다
         if now >= w.entry_end or now - h.bar_end > CANDIDATE_LATE:
             self._skip(sym, "후보 처리 시간 초과")
@@ -836,6 +843,10 @@ class DayTrader:
             self._notify_error(e, f"{pos.symbol} 청산 실패: ")
             return
         finally:
+            seen = getattr(self.broker, "last_price", None)
+            if seen is not None:  # 보유 중 본 최저·최고가 (journal MAE·MFE)
+                pos.lo = str(min(seen, Decimal(pos.lo))) if pos.lo else str(seen)
+                pos.hi = str(max(seen, Decimal(pos.hi))) if pos.hi else str(seen)
             self.save()  # check/flatten 은 pos 를 제자리에서 바꾼다 — 어떤 예외든 저장
         if getattr(self.broker, "stale", False):
             self._warn_once(f"stale:{pos.symbol}", Message(
@@ -947,8 +958,15 @@ class DayTrader:
                  "entry": str(pos.entry.quantize(CENT)), "exit": str(price.quantize(CENT)), "stop": str(pos.stop),
                  "target": str(pos.target), "reason": reason, "opened": pos.opened, "closed": _iso(self.clock()),
                  "n": pos.n, "paper": self.paper, "gross": str(gross.quantize(CENT)), "fees": str(fees),
-                 "basis": pos.basis}
+                 "basis": pos.basis, "lo": pos.lo, "hi": pos.hi}
         notes = self.ledger.record_exit(trade, pnl)
+        try:
+            fb = self.state.get("pos_flat_by")
+            J.append(self.journal_path, J.trade_row(
+                trade, ny_time=lambda t: to_ny(_t(t)).strftime("%H:%M") if t else None,
+                flat_by=_t(fb) if fb else None, max_loss=Decimal(str(self._limits().max_loss_per_trade)), pnl=gross))
+        except Exception:  # noqa: BLE001 — 기록 실패가 장부·알림을 막지 않게
+            log.exception("journal 기록 실패")
         self.position = None
         self.state["pos_flat_by"] = None
         self.save()

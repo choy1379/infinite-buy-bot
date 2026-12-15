@@ -367,10 +367,17 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.awake[-1], False)
         # 진입 근거: 판단에 쓴 값이 거래 기록에 남고, 알림에 한 줄로
         b = eng.ledger.trades[-1]["basis"]
-        self.assertEqual((b["bar"], b["stopRule"], b["target"], b["volX"]), ("10:00", "or-mid", "2R", None))
+        self.assertEqual((b["bar"], b["stopRule"], b["target"], b["volX"]), ("09:55", "or-mid", "2R", None))
         self.assertTrue(b["tossClose"] and b["tossOrHigh"] and b["orHigh"] and b["close"])
-        self.assertEqual(entry.lines[0], "근거 10:00 봉 종가 $100.00 > 레인지 고가 $99.00 (+1.01%) · 토스 $100.00 > $99.00"
+        self.assertEqual(entry.lines[0], "근거 09:55 봉 종가 $100.00 > 레인지 고가 $99.00 (+1.01%) · 토스 $100.00 > $99.00"
                                          " · 거래량 조건 없음 · 손절 or-mid · 목표 2R")
+        # journal: 끝난 거래가 한 줄 (R·MAE·MFE·근거), 기존 줄은 그대로
+        from laoer.daytrade import journal as J
+        rows = J.read(eng.journal_path)
+        self.assertEqual([(r["kind"], r["symbol"], r["exit_reason"]) for r in rows], [("trade", "NVDA", "target")])
+        self.assertEqual((rows[0]["entry_evidence"]["bar"], rows[0]["approved"], rows[0]["rule_violation"]), ("09:55", True, ""))
+        self.assertIsNotNone(rows[0]["pnl_r"])
+        self.assertIsNotNone(rows[0]["mfe_r"])
         # 장 마감 뒤 → 하루 결과 + 복기 (한 번만)
         self.at(et(16, 1))
         self.at(et(16, 10))
@@ -440,6 +447,12 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.broker.entered, [])
         self.assertEqual(self.ai.decided, [])  # AI 까지 안 간다
         self.assertFalse(any("NVDA" in t for t in self.cap.titles()))  # 건너뜀마다 알림 안 함
+        from laoer.daytrade import journal as J
+        rows = J.read(self.eng.journal_path)  # 탈락 후보도 사유와 함께 journal 에
+        self.assertEqual([(r["kind"], r["symbol"], r["approved"], r["entry_time"]) for r in rows],
+                         [("candidate", "NVDA", False, "09:55")])
+        self.assertEqual(rows[0]["reject_reason"], self.eng.state["day"]["skipped"][0]["reason"])
+        self.assertEqual(rows[0]["entry_evidence"]["pctOver"], "1.01")
         return self.eng.state["day"]["skipped"][0]["reason"]
 
     def test_toss_close_not_above_range_high_skips(self):
@@ -909,8 +922,8 @@ class EngineTest(unittest.TestCase):
         self.eng.tick()
         self.clock.t += timedelta(hours=3)
         self.eng.tick()
-        self.assertEqual(self.ai.proposed, 1)
-        self.assertIn("[단타] 주간 조정", self.cap.titles())
+        self.assertEqual(self.cap.titles().count("[단타] 주간 규칙 제안"), 1)  # 한 주에 한 번, 제안만
+        self.assertEqual(self.ai.proposed, 0)
         self.assertEqual(self.eng.state["last_week"], "2026-W51")
 
     # ------------------------------------------------------------------ 실거래 진입 주문 확인 실패
@@ -1063,10 +1076,10 @@ class FinalFixTest(unittest.TestCase):
         self.make()
         self.ai.proposals = [Change("target", "2.5R", "더 크게")]
         self.at(et(10, 0, day=18))  # 금 10:00 ET = 토 00:00 KST, 세션 중
-        self.assertEqual(self.ai.proposed, 0)
+        self.assertNotIn("[단타] 주간 규칙 제안", self.cap.titles())
         self.at(et(16, 1, day=18))  # 마감·복기 뒤
         self.assertEqual(len(self.ai.reviews), 1)
-        self.assertEqual(self.ai.proposed, 1)
+        self.assertIn("[단타] 주간 규칙 제안", self.cap.titles())
 
     # ------------------------------------------------------------------ #9 수수료
     def test_live_pnl_subtracts_toss_fees(self):
