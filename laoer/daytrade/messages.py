@@ -51,9 +51,12 @@ def skip_msg(symbol: str, reason: str) -> Message:
     return Message(f"[단타] AI 거름 {symbol} · {clean(reason, REASON_MAX)}", [], "info")
 
 
-def exit_msg(symbol: str, reason: str, pnl, equity, qty: int, price, paper: bool) -> Message:
+def exit_msg(symbol: str, reason: str, pnl, equity, qty: int, price, paper: bool, fees=None) -> Message:
+    """pnl 은 수수료를 뺀 순손익."""
     label = EXIT_LABELS.get(reason, reason)
     lines = [f"{qty}주 @ {usd(price)}"]
+    if fees is not None:
+        lines.append(f"수수료·세금 {usd(fees)} 뺀 순손익" + (" (모의 추정)" if paper else ""))
     if paper:
         lines.append("모의 실행 (주문 없음)")
     level = "success" if Decimal(str(pnl)) >= 0 else "warn"

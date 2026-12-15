@@ -9,7 +9,7 @@ from pathlib import Path
 from laoer.config import load_config
 from laoer.daytrade.ai import Change, Decision
 from laoer.daytrade.broker import BrokerError, DtBroker, PaperBroker, Position
-from laoer.daytrade.engine import DayTrader
+from laoer.daytrade.engine import DayTrader, StartRefused
 from laoer.daytrade.ledger import Ledger
 from laoer.daytrade.skill import ExitPlan, Hit, SkillError
 from laoer.notify import Message
@@ -66,6 +66,7 @@ class FakeToss:
         self.fail_next_sell = False  # 지정가 매도를 접수해 놓고 응답 없이 실패 (네트워크)
         self.rows_have_cid = True    # 미체결 목록 행에 clientOrderId 가 있는지 (토스 문서 미확인)
         self.open_orders_fail = False
+        self.commission = "0"        # 체결이 있는 주문마다 붙는 수수료 (실거래 손익 테스트)
 
     def market_calendar_us(self):
         return self.calendar
@@ -127,7 +128,7 @@ class FakeToss:
         q, p = o["filled"], o["avg"]
         return {"status": o["status"], "execution": {
             "filledQuantity": str(q), "averageFilledPrice": None if p is None else str(p),
-            "filledAmount": str(q * (p or 0))}}
+            "filledAmount": str(q * (p or 0)), "commission": self.commission if q else "0", "tax": None}}
 
     def cancel_order(self, oid):
         self.calls.append(("cancel", oid))
@@ -155,16 +156,24 @@ class FakeSkill:
         self.orb_calls = 0
         self.exit_calls: list[str] = []
         self.universe = 0
+        self.daily_calls = 0
+        self.daily_fail: list = []
+        self.on_orb = None
 
     def refresh_universe(self):
         self.universe += 1
 
     def daily_watchlist(self):
+        self.daily_calls += 1
+        if self.daily_fail:
+            raise self.daily_fail.pop(0)
         return list(self.watch)
 
     def orb_hits(self, symbols):
         assert symbols, "orb_hits([]) 금지"
         self.orb_calls += 1
+        if self.on_orb:
+            self.on_orb()
         if isinstance(self.hits, Exception):
             raise self.hits
         return list(self.hits)
@@ -326,15 +335,15 @@ class EngineTest(unittest.TestCase):
         self.toss.prices["NVDA"] = D("104")
         self.at(et(10, 30))
         self.assertIsNone(eng.position)
-        self.assertTrue(any(t.startswith("[단타] 청산 NVDA 목표 도달 +$28.00 · 장부 $4,468.00") for t in self.cap.titles()))
-        self.assertEqual(eng.ledger.equity(), D("4468.00"))
+        self.assertTrue(any(t.startswith("[단타] 청산 NVDA 목표 도달 +$25.97 · 장부 $4,465.97") for t in self.cap.titles()))
+        self.assertEqual(eng.ledger.equity(), D("4465.97"))  # 모의 수수료 0.1%×2 = $2.03
         self.assertEqual(self.awake[-1], False)
         # 장 마감 뒤 → 하루 결과 + 복기 (한 번만)
         self.at(et(16, 1))
         self.at(et(16, 10))
         days = [m for m in self.cap.msgs if "오늘 결과" in m.title]
         self.assertEqual(len(days), 1)
-        self.assertEqual(days[0].title, "[단타] 오늘 결과 12/15 · 1건 · +$28.00 · 장부 $4,468.00")
+        self.assertEqual(days[0].title, "[단타] 오늘 결과 12/15 · 1건 · +$25.97 · 장부 $4,465.97")
         self.assertIn("AI 비용 오늘 $0.12", days[0].text())
         self.assertLess(len(days[0].text()), 1800)  # 복기는 잘린다
         self.assertEqual(len(self.ai.reviews), 1)
@@ -700,7 +709,7 @@ class EngineTest(unittest.TestCase):
         eng.reconcile()
         self.at(et(15, 57, 1))
         self.assertIsNone(eng.position)
-        self.assertTrue(any(t.startswith("[단타] 청산 NVDA 장 마감 전 청산 +$8.00") for t in self.cap.titles()))
+        self.assertTrue(any(t.startswith("[단타] 청산 NVDA 장 마감 전 청산 +$5.99") for t in self.cap.titles()))
         self.assertEqual(eng.ledger.trades[-1]["reason"], "flat")
 
     def test_restart_after_flat_time_sells_live(self):
@@ -726,6 +735,8 @@ class EngineTest(unittest.TestCase):
         self.clock.t = et(11, 0)
         eng.reconcile()
         self.assertTrue(any("불일치" in m.text() and m.level == "warn" for m in self.cap.msgs))
+        tp = [oid for oid, o in self.toss.orders.items() if o["side"] == "SELL"][0]
+        self.assertIn(f"목표 지정가 매도 주문 {tp}", self.cap.text())  # 남은 -tp 주문을 이름으로 알림
         self.at(et(11, 0, 5))
         self.at(et(15, 57))
         self.assertEqual(len(self.toss.placed()), n_calls)  # 사지도 팔지도 않음
@@ -840,6 +851,199 @@ class EngineTest(unittest.TestCase):
         tp = [c for c in self.toss.placed() if c[2] == "SELL"]
         self.assertEqual(tp[0][4], 4)
         self.assertNotIn("AMD", [c[1] for c in self.toss.placed()])
+
+
+class Killed(BaseException):
+    """프로세스 강제 종료 흉내 (_stage 의 except Exception 을 빠져나간다)."""
+
+
+class FinalFixTest(unittest.TestCase):
+    setUp, make, at, _enter_nvda = EngineTest.setUp, EngineTest.make, EngineTest.at, EngineTest._enter_nvda
+
+    # ------------------------------------------------------------------ #2 진입 대기 중 종료
+    def _kill_during_wait(self, fill_now):
+        self.toss.fill_buys = fill_now
+        eng = self.make(dry_run=False)
+
+        class Killer(DtBroker):
+            def enter(s, symbol, qty, limit, timeout_sec, date, n):
+                from laoer.daytrade.broker import client_id
+                s.toss.place_order(symbol=symbol, side="BUY", tif="DAY", qty=qty, price=limit,
+                                   client_order_id=client_id(date, symbol, n, "buy"))
+                raise Killed()
+
+        eng.broker = Killer(self.toss, self.clock, self.clock.sleep)
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        with self.assertRaises(Killed):
+            self.at(et(10, 0, 5))
+        st = json.loads((self.cfg.run.state_dir / "daytrade_engine.json").read_text(encoding="utf-8"))["live"]
+        pe = st["pending_entry"]
+        self.assertEqual((pe["symbol"], pe["n"], pe["qty"], pe["limit"], pe["before"]), ("NVDA", 1, 10, "100.20", 0))
+        self.assertEqual((D(pe["stop"]), D(pe["target"])), (D("98.5"), D("103")))
+        self.assertTrue(pe["cid"].startswith("dt-20261215-NVDA-1-buy"))
+        return [oid for oid, o in self.toss.orders.items() if o["side"] == "BUY"][0]
+
+    def test_kill_during_entry_wait_then_restart_adopts_open_order(self):
+        oid = self._kill_during_wait(fill_now=False)
+        self.toss.fill(oid, 4, D("100.2"))  # 멈춘 동안 4주 체결, 주문은 열린 채
+        self.toss.holdings["NVDA"] = Holding(4, "100.2")
+        self.clock.t = et(10, 1)
+        eng = self.make(dry_run=False)
+        eng.reconcile()
+        self.assertEqual((eng.position.symbol, eng.position.qty, eng.position.stop), ("NVDA", 4, D("98.50")))
+        self.assertIn(("cancel", oid), self.toss.calls)
+        self.assertIsNone(eng.state["pending_entry"])
+        self.assertTrue(any("진입 주문 결과를 모름" in t for t in self.cap.titles()))
+        self.assertEqual(len(eng.state["day"]["entries"]), 1)  # 같은 n(같은 주문 ID) 재사용 방지
+        self.at(et(10, 1, 5))  # 매수 주문이 닫힘 → 목표 주문
+        self.assertIsNotNone(eng.position.target_order_id)
+        self.toss.prices["NVDA"] = D("98")
+        self.at(et(10, 1, 10))
+        self.assertIsNone(eng.position)  # 손절까지 감시됨
+
+    def test_kill_during_entry_wait_then_restart_adopts_holding(self):
+        self._kill_during_wait(fill_now=True)  # 다 체결돼 미체결 목록엔 없음
+        self.toss.holdings["NVDA"] = Holding(10, "100.2")
+        self.clock.t = et(10, 1)
+        eng = self.make(dry_run=False)
+        eng.reconcile()
+        self.assertEqual(eng.position.qty, 10)
+        self.assertIsNotNone(eng.position.target_order_id)
+        self.assertIsNone(eng.state["pending_entry"])
+
+    def test_pending_entry_cleared_after_normal_entry(self):
+        eng = self.make()
+        self._enter_nvda()
+        self.assertIsNone(eng.state["pending_entry"])
+
+    # ------------------------------------------------------------------ #3 목표 주문 다시 찾기
+    def test_lost_target_relooked_once_a_minute(self):
+        eng = self.make(dry_run=False)
+
+        class NoTp(DtBroker):
+            def arm_target(s, pos):
+                raise TossError(400, "x", "거절")
+
+        eng.broker = NoTp(self.toss, self.clock, self.clock.sleep)
+        self.toss.holdings["NVDA"] = Holding(10, "100.2")
+        self._enter_nvda()
+        self.assertIsNone(eng.position.target_order_id)
+        calls = []
+        orig = self.toss.open_orders
+        self.toss.open_orders = lambda symbol=None: (calls.append(symbol), orig(symbol))[1]
+        self.at(et(10, 0, 10))
+        self.at(et(10, 0, 15))
+        self.assertEqual(calls, ["NVDA"])
+        from laoer.daytrade.broker import client_id
+        self.toss.orders["late-tp"] = {"symbol": "NVDA", "side": "SELL", "qty": 10, "price": D("103"),
+                                       "status": "PENDING", "filled": 0, "avg": None,
+                                       "cid": client_id(DAY, "NVDA", 1, "tp")}
+        self.at(et(10, 1, 11))
+        self.assertEqual(eng.position.target_order_id, "late-tp")
+
+    # ------------------------------------------------------------------ #5 다른 모드
+    def test_refuses_start_when_other_mode_has_position(self):
+        self.make(dry_run=False)
+        self.toss.holdings["NVDA"] = Holding(10, "100.2")
+        self._enter_nvda()
+        eng = self.make(dry_run=True)
+        checks = self.broker.checks
+        with self.assertRaises(StartRefused):
+            eng.run_forever()
+        self.assertTrue(any(m.level == "error" and "시작 거부" in m.title and "실거래" in m.title for m in self.cap.msgs))
+        self.assertEqual(self.broker.checks, checks)
+        self.assertIsNone(self.make(dry_run=False).other_mode_problem())  # 실거래 쪽에서 보면 모의는 비어 있음
+
+    def test_refuses_live_when_paper_has_orphans(self):
+        eng = self.make(dry_run=True)
+        eng.state["orphans"] = [{"symbol": "AMD"}]
+        eng.save()
+        with self.assertRaises(StartRefused):
+            self.make(dry_run=False).run_forever()
+        self.assertIn("AMD", self.cap.text())
+
+    # ------------------------------------------------------------------ #7 주간 조정은 세션 밖에서만
+    def test_weekly_tuning_not_during_friday_session(self):
+        self.toss.calendar = {
+            "previousBusinessDay": sess("2026-12-17", "2026-12-17T14:30:00Z", "2026-12-17T21:00:00Z"),
+            "today": sess("2026-12-18", "2026-12-18T14:30:00Z", "2026-12-18T21:00:00Z"),
+            "nextBusinessDay": sess("2026-12-21", "2026-12-21T14:30:00Z", "2026-12-21T21:00:00Z")}
+        self.make()
+        self.ai.proposals = [Change("target", "2.5R", "더 크게")]
+        self.at(et(10, 0, day=18))  # 금 10:00 ET = 토 00:00 KST, 세션 중
+        self.assertEqual(self.ai.proposed, 0)
+        self.at(et(16, 1, day=18))  # 마감·복기 뒤
+        self.assertEqual(len(self.ai.reviews), 1)
+        self.assertEqual(self.ai.proposed, 1)
+
+    # ------------------------------------------------------------------ #9 수수료
+    def test_live_pnl_subtracts_toss_fees(self):
+        eng = self.make(dry_run=False)
+        self.toss.commission = "1.00"
+        self.toss.holdings["NVDA"] = Holding(10, "100.2")
+        self._enter_nvda()
+        self.toss.fill(eng.position.target_order_id, 10, D("103"))
+        self.at(et(10, 5, 1))
+        t = eng.ledger.trades[-1]
+        self.assertEqual((t["gross"], t["fees"], t["pnl"]), ("28.00", "2.00", "26.00"))
+        self.assertTrue(any(x.startswith("[단타] 청산 NVDA 목표 도달 +$26.00") for x in self.cap.titles()))
+        self.assertIn("수수료·세금 $2.00 뺀 순손익", self.cap.text())
+
+    def test_paper_fee_pct(self):
+        eng = self.make()
+        self._enter_nvda()
+        self.toss.prices["NVDA"] = D("98")
+        self.at(et(10, 1))
+        t = eng.ledger.trades[-1]
+        # 손절가 98.50 아래 98 에 청산: gross (98-100.2)*10 = -22, 수수료 (100.2+98)*10*0.1% = 1.98
+        self.assertEqual((t["gross"], t["fees"], t["pnl"]), ("-22.00", "1.98", "-23.98"))
+
+    # ------------------------------------------------------------------ #10 감시 목록은 장 전에
+    def test_watchlist_built_in_prep_not_at_first_scan(self):
+        self.make()
+        self.at(et(8, 0))
+        self.assertEqual(self.skill.daily_calls, 1)
+        self.skill.hits = [hit("NVDA", et(9, 50))]
+        self.at(et(9, 50, 5))
+        self.assertEqual(self.skill.daily_calls, 1)
+        self.assertEqual(self.skill.orb_calls, 1)
+        self.assertEqual([e[0] for e in self.broker.entered], ["NVDA"])
+
+    def test_watchlist_prep_failure_retries(self):
+        self.make()
+        self.skill.daily_fail = [SkillError("scan daily: 시간 초과")]
+        wait = self.at(et(8, 0))
+        self.assertLessEqual(wait, 300)
+        self.assertIsNone(self.eng.state["day"]["watchlist"])
+        self.at(et(8, 5))
+        self.assertEqual(self.skill.daily_calls, 2)
+        self.assertEqual(self.eng.state["day"]["watchlist"], ["NVDA", "AMD", "AAPL", "TECL"])
+
+    def test_slow_orb_scan_skips_bar(self):
+        self.make()
+        self.skill.on_orb = lambda: self.clock.sleep(70)
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.skill.orb_calls, 1)
+        self.assertEqual(self.skill.exit_calls, [])
+        self.assertEqual(self.broker.entered, [])
+
+    # ------------------------------------------------------------------ AI 실패 알림은 봉마다 한 번
+    def test_ai_failure_skip_messages_throttled_per_bar(self):
+        self.make()
+        for sym in ("NVDA", "AMD"):
+            self.ai.go[sym] = Decision(False, "AI 응답 없음: timeout")
+        self.skill.hits = [hit("NVDA", et(10, 0)), hit("AMD", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(sum("AI 거름" in t for t in self.cap.titles()), 1)
+        self.skill.hits = [hit("NVDA", et(10, 5)), hit("AMD", et(10, 5))]
+        self.at(et(10, 5, 5))
+        self.assertEqual(sum("AI 거름" in t for t in self.cap.titles()), 2)
+        self.assertEqual(len(self.eng.state["day"]["skipped"]), 4)  # 기록은 다 남김
 
 
 if __name__ == "__main__":

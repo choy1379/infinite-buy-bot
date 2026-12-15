@@ -147,7 +147,7 @@ def live_daytrade_pid(pidfile: Path) -> int | None:
 
 
 def cmd_daytrade(cfg: Config, args) -> int:
-    from .daytrade.engine import DayTrader
+    from .daytrade.engine import DayTrader, StartRefused
     from .daytrade.tuning import revert
 
     dt = cfg.daytrade
@@ -181,6 +181,11 @@ def cmd_daytrade(cfg: Config, args) -> int:
     elif args.status:
         print(eng.status().text())
     elif args.once:
+        try:
+            eng.refuse_if_other_mode()
+        except StartRefused as e:
+            print(e)
+            return 1
         eng.reconcile()
         wait = eng.tick()
         print(eng.status().text())
@@ -189,6 +194,9 @@ def cmd_daytrade(cfg: Config, args) -> int:
         pidfile.write_text(str(os.getpid()))
         try:
             eng.run_forever()
+        except StartRefused as e:  # 다른 모드에 포지션: 알림은 엔진이 보냈다
+            print(e)
+            return 1
         finally:
             try:
                 if pidfile.read_text().strip() == str(os.getpid()):

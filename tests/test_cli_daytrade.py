@@ -74,6 +74,19 @@ class DaytradeCmdTest(unittest.TestCase):
             sl.assert_not_called()
         self.eng.tick.assert_not_called()
 
+    def test_other_mode_refusal(self):
+        from laoer.daytrade.engine import StartRefused
+        c = cfg(self.tmp, SimpleNamespace(enabled=True, dry_run=True))
+        self.eng.refuse_if_other_mode.side_effect = StartRefused("[단타] 시작 거부 (모의) — 실거래 상태에 포지션 NVDA")
+        rc, out = run(c, args(once=True))
+        self.assertEqual(rc, 1)
+        self.assertIn("시작 거부", out)
+        self.eng.reconcile.assert_not_called()
+        self.eng.refuse_if_other_mode.side_effect = None
+        self.eng.run_forever.side_effect = StartRefused("[단타] 시작 거부")
+        self.assertEqual(run(c, args())[0], 1)
+        self.assertFalse((Path(self.tmp) / "daytrade.pid").exists())
+
     def test_once(self):
         rc, _ = run(cfg(self.tmp, SimpleNamespace(enabled=True, dry_run=True)), args(once=True))
         self.assertEqual(rc, 0)

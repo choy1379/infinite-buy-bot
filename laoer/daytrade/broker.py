@@ -8,6 +8,7 @@
 Position 은 청산 중 체결분(`exit_qty`, `exit_amount`)을 제자리에서 쌓는다. 그래서 청산이
 중간에 실패해 예외가 나도 같은 Position 으로 `flatten` 을 다시 부르면 남은 수량만 판다.
 반환 가격은 늘 Position 전체 수량의 수량가중 평균 청산가다 (수수료 제외).
+수수료+세금(토스 주문 execution 의 commission·tax, realized.py 와 같은 필드)은 `Position.fees` 에 쌓는다.
 """
 from __future__ import annotations
 
@@ -59,6 +60,7 @@ class Position:
     date: str = ""                # 거래일 YYYY-MM-DD (주문 ID 에 씀)
     exit_order_id: str | None = None  # 아직 정리 안 된 청산 매도 주문
     exit_attempt: int = 0         # 낸 청산 매도 주문 수 (주문 ID x1, x2, ...)
+    fees: Decimal = ZERO          # 지금까지 체결된 매수·매도의 수수료+세금 (실거래)
 
 
 def client_id(date: str, symbol: str, n: int, leg: str) -> str:
@@ -67,6 +69,16 @@ def client_id(date: str, symbol: str, n: int, leg: str) -> str:
     head = f"dt-{clean(date.replace('-', ''))}-"
     tail = f"-{clean(n)}-{clean(leg)}"
     return head + clean(symbol)[: max(1, 36 - len(head) - len(tail))] + tail
+
+
+def _same_limit(r: dict, qtys, price) -> bool:
+    """미체결 목록 행이 이 수량(들) 중 하나·이 가격의 지정가 주문인지."""
+    if str(r.get("orderType") or "LIMIT").upper() != "LIMIT":
+        return False
+    try:
+        return Decimal(str(r.get("quantity"))) in {Decimal(q) for q in qtys} and Decimal(str(r.get("price"))) == Decimal(price)
+    except ArithmeticError:
+        return False
 
 
 def _date(pos: Position) -> str:
@@ -83,6 +95,17 @@ def _fill(od: dict) -> tuple[int, Decimal]:
     q = _d(ex.get("filledQuantity"))
     amount = _d(ex.get("filledAmount")) or q * _d(ex.get("averageFilledPrice"))
     return int(q), amount
+
+
+def _fees(od: dict) -> Decimal:
+    """주문 조회 결과 → 수수료+세금 (realized.py `_normalize_fill` 과 같은 execution 필드)."""
+    ex = od.get("execution") or {}
+    return _d(ex.get("commission")) + _d(ex.get("tax"))
+
+
+def tp_prefix(date: str, symbol: str, n: int) -> str:
+    """이 포지션의 주문 ID 머리 `dt-20261215-NVDA-1-` (목표 tp 기준 — 긴 종목명도 같은 길이로 잘림)."""
+    return client_id(date, symbol, n, "tp")[:-2]
 
 
 class _Base:
@@ -110,9 +133,13 @@ class _Base:
     def _exit_price(pos: Position) -> Decimal:
         return pos.exit_amount / pos.exit_qty
 
-    def _record_exit(self, pos: Position, qty: int, amount: Decimal) -> None:
+    def _record_exit(self, pos: Position, qty: int, amount: Decimal, fees: Decimal = ZERO) -> None:
         pos.exit_qty += qty
         pos.exit_amount += amount
+        pos.fees += fees
+
+    def _record_od(self, pos: Position, od: dict) -> None:
+        self._record_exit(pos, *_fill(od), _fees(od))
 
 
 class DtBroker(_Base):
@@ -146,7 +173,8 @@ class DtBroker(_Base):
         filled, amount = _fill(od)
         if filled <= 0:
             return None
-        return Position(symbol, filled, amount / filled, ZERO, ZERO, None, self.clock().isoformat(), oid, n, date=date)
+        return Position(symbol, filled, amount / filled, ZERO, ZERO, None, self.clock().isoformat(), oid, n, date=date,
+                        fees=_fees(od))
 
     def arm_target(self, pos: Position) -> Position:
         oid = self.toss.place_order(symbol=pos.symbol, side="SELL", tif="DAY", qty=pos.qty - pos.exit_qty,
@@ -165,12 +193,12 @@ class DtBroker(_Base):
             else:
                 filled, amount = _fill(od)
                 if filled >= pos.qty - pos.exit_qty:
-                    self._record_exit(pos, filled, amount)
+                    self._record_exit(pos, filled, amount, _fees(od))
                     pos.target_order_id = None
                     return "target", self._exit_price(pos)
                 if od.get("status") not in OPEN_STATUSES:  # 밖에서 취소·만료됨: 체결분만 반영, 손절 감시는 계속
                     log.warning("목표 주문 %s 가 %s 로 닫힘 (체결 %s주)", pos.target_order_id, od.get("status"), filled)
-                    self._record_exit(pos, filled, amount)
+                    self._record_exit(pos, filled, amount, _fees(od))
                     pos.target_order_id = None
         p = self._read_price(pos.symbol)
         if p is None:
@@ -191,12 +219,18 @@ class DtBroker(_Base):
             if od.get("status") in OPEN_STATUSES:
                 raise BrokerError(f"목표 주문 {pos.target_order_id} 취소 미확인 — 매도 보류 ({reason})",
                                   order_id=pos.target_order_id)
-            self._record_exit(pos, *_fill(od))
+            self._record_od(pos, od)
             pos.target_order_id = None
         remaining = pos.qty - pos.exit_qty
         if remaining > 0:
             # 응답 없이 실패한 이전 매도가 실제로 체결됐을 수 있다 → 계좌 매도가능 수량을 넘겨 팔지 않는다
             sellable = int(self.toss.sellable_quantity(pos.symbol))
+            if sellable < remaining and self._cancel_strays(pos, reason):
+                # ID 를 잃은 이 포지션의 매도 주문(목표 등)이 수량을 묶고 있었다 → 취소·체결 반영 뒤 다시 잰다
+                remaining = pos.qty - pos.exit_qty
+                if remaining <= 0:
+                    return self._exit_price(pos)
+                sellable = int(self.toss.sellable_quantity(pos.symbol))
             if sellable <= 0:
                 raise BrokerError(f"청산 수량 불일치: 남은 {remaining}주인데 매도가능 0주 — 이미 팔렸을 수 있음, 토스 앱 확인")
             if sellable < remaining:
@@ -230,8 +264,37 @@ class DtBroker(_Base):
         od = self._cancel_and_settle(oid)
         if od.get("status") in OPEN_STATUSES:
             raise BrokerError(f"청산 매도 {oid} 취소 미확인 — 추가 매도 보류 ({reason})", order_id=oid)
-        self._record_exit(pos, *_fill(od))
+        self._record_od(pos, od)
         pos.exit_order_id = None
+
+    def _cancel_strays(self, pos: Position, reason: str) -> bool:
+        """토스에 남은 이 포지션의 매도 주문(ID 를 잃은 목표 주문 등)을 찾아 취소·정산. 하나라도 정리했으면 True.
+        clientOrderId 가 `dt-{날짜}-{종목}-{n}-` 로 시작하는 SELL, 목록에 clientOrderId 가 없으면 같은 수량·목표가의
+        지정가 SELL. 미체결 조회가 실패하면 False (있는 매도가능 수량만큼은 판다). 못 닫으면 BrokerError."""
+        try:
+            rows = self.toss.open_orders(pos.symbol)
+        except Exception as err:  # noqa: BLE001
+            log.warning("%s 미체결 조회 실패 (남은 매도 주문 확인 못 함): %s", pos.symbol, err)
+            return False
+        prefix = tp_prefix(_date(pos), pos.symbol, pos.n)
+        found = []
+        for r in rows:
+            oid = r.get("orderId")
+            if not oid or str(r.get("side") or "").upper() != "SELL":
+                continue
+            cid = r.get("clientOrderId")
+            if cid is not None:
+                if str(cid).startswith(prefix):
+                    found.append(str(oid))
+            elif _same_limit(r, (pos.qty, pos.qty - pos.exit_qty), pos.target):
+                found.append(str(oid))
+        for oid in found:
+            log.warning("%s 청산(%s): 남아 있던 매도 주문 %s 를 먼저 취소", pos.symbol, reason, oid)
+            od = self._cancel_and_settle(oid)
+            if od.get("status") in OPEN_STATUSES:
+                raise BrokerError(f"남은 매도 주문 {oid} 취소 미확인 — 매도 보류 ({reason})", order_id=oid)
+            self._record_od(pos, od)
+        return bool(found)
 
     def _cancel_and_settle(self, oid: str) -> dict:
         """열린 주문이면 취소하고 닫힐 때까지 (최대 CANCEL_WAIT_SEC) 다시 읽는다. 마지막 조회 결과."""

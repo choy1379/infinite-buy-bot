@@ -4,7 +4,8 @@ tick 한 번 = 할 일을 하고 다음에 깨어날 때까지의 초를 돌려�
 2분 대기와 청산 매도 확인은 broker 가 자기 sleep 으로 한다).
 
 순서: 열린 포지션·진입 주문 감시(5초) → 장 일정 → 끝난 날 결과·복기(하루 1번) → 토요일 KST 주간
-조정(주 1번) → 새 세션 준비 → 5분봉이 닫히면 스캔 → 후보마다 exit→timemachine→size→risk→AI→enter→arm_target.
+조정(주 1번, 세션 밖에서만) → 새 세션 준비(감시 목록도 장 전에) → 5분봉이 닫히면 스캔 →
+후보마다 exit→timemachine→size→risk→AI→enter→arm_target.
 
 안전 규칙
 - 감시가 먼저다. 스캔·일정·알림 오류가 손절 감시를 막지 않게 단계마다 예외를 따로 잡는다.
@@ -24,6 +25,7 @@ from dataclasses import asdict, fields, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Callable
 
 from laoer.bot import KST, keep_awake, parse_sessions
@@ -32,7 +34,7 @@ from laoer.state import State
 from laoer.toss import OPEN_STATUSES, TossError
 
 from . import messages as M
-from .broker import BrokerError, DtBroker, PaperBroker, Position, _fill, client_id
+from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, _fill, client_id
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import Skill, SkillError
@@ -50,6 +52,8 @@ PREP_BEFORE_OPEN = timedelta(hours=2)  # 새 세션 준비(장부 재개 판단 
 ENTER_TRIES = 3                        # 같은 client id 로 (토스가 10분간 중복 제거)
 EXTRA_N = 50                           # 포지션이 닫힌 뒤 늦게 체결된 진입분은 주문 ID 번호를 띄운다
 SESSIONS_KEEP = 60
+TARGET_LOOKUP_EVERY = timedelta(minutes=1)  # 목표 주문 ID 가 없을 때 미체결 목록에서 다시 찾는 간격
+WATCHLIST_RETRY = 300.0                # 장 전 감시 목록 만들기가 실패하면 이 초 뒤 다시
 MAX_WAIT = 1800.0
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
 
@@ -80,8 +84,12 @@ def _definite_reject(e: TossError) -> bool:
     return 400 <= e.status < 500 and e.status not in (408, 409, 429)
 
 
+class StartRefused(Exception):
+    """다른 모드(모의/실거래) 상태에 포지션 등이 남아 있어 시작하지 않음."""
+
+
 def _default_state() -> dict:
-    return {"position": None, "pos_flat_by": None, "entry_watch": None, "orphans": [],
+    return {"position": None, "pos_flat_by": None, "entry_watch": None, "pending_entry": None, "orphans": [],
             "day": None, "last_week": None, "universe_week": None, "sessions_seen": []}
 
 
@@ -106,6 +114,8 @@ class DayTrader:
         self._cal: list = []
         self._cal_at: datetime | None = None
         self._ai_on = bool(ai.available)
+        self._tp_lookup_at: datetime | None = None
+        self._ai_fail_bar: datetime | None = None
         self.state = self._load()
         self.position: Position | None = pos_from_json(self.state["position"]) if self.state["position"] else None
 
@@ -130,6 +140,41 @@ class DayTrader:
         if self.path.exists():
             st.update(json.loads(self.path.read_text(encoding="utf-8")).get(self.ledger.key) or {})
         return st
+
+    def other_mode_problem(self) -> str | None:
+        """다른 모드(모의↔실거래) 상태에 포지션·확인 중인 주문·불일치 기록이 있으면 그 설명."""
+        if not self.path.exists():
+            return None
+        other = "live" if self.ledger.key == "paper" else "paper"
+        st = json.loads(self.path.read_text(encoding="utf-8")).get(other) or {}
+        what = []
+        if st.get("position"):
+            what.append(f"포지션 {st['position'].get('symbol')}")
+        if st.get("entry_watch"):
+            what.append(f"확인 중인 매수 주문 {st['entry_watch'].get('symbol')}")
+        if st.get("pending_entry"):
+            what.append(f"결과 모르는 진입 {st['pending_entry'].get('symbol')}")
+        if st.get("orphans"):
+            what.append(f"수량 불일치 기록 {', '.join(str(o.get('symbol')) for o in st['orphans'])}")
+        if not what:
+            return None
+        return f"{'실거래' if other == 'live' else '모의'} 상태에 {' · '.join(what)} 이(가) 남아 있습니다"
+
+    def refuse_if_other_mode(self) -> None:
+        """시작 때 한 번: 다른 모드에 살아 있는 포지션이 있으면 알리고 StartRefused (모드를 바꿔 숨기지 않게)."""
+        problem = self.other_mode_problem()
+        if not problem:
+            return
+        mode = "모의" if self.paper else "실거래"
+        msg = Message(f"[단타] 시작 거부 ({mode}) — {problem}", [
+            "모드를 바꾸면 그쪽 포지션의 손절 감시가 멈춥니다.",
+            "dry_run 을 원래대로 돌려 정리하거나, 토스 앱에서 확인·정리한 뒤 state/daytrade_engine.json 의 그 항목을 지우세요."],
+            "error")
+        log.error("%s", msg.title)
+        try:
+            self._send(msg)
+        finally:
+            raise StartRefused(msg.title)
 
     def save(self) -> None:
         self.state["position"] = pos_to_json(self.position) if self.position else None
@@ -258,7 +303,8 @@ class DayTrader:
     # ------------------------------------------------------------------ tick
 
     def busy(self) -> bool:
-        return self.position is not None or self.state.get("entry_watch") is not None
+        return self.position is not None or self.state.get("entry_watch") is not None \
+            or self.state.get("pending_entry") is not None
 
     def tick(self) -> float:
         """할 일을 하고 다음에 깨어날 때까지의 초를 돌려준다."""
@@ -291,7 +337,8 @@ class DayTrader:
         day = self.state.get("day")
         if day and not day.get("reviewed") and now >= _t(day["close"]):
             self._close_day()
-        self._stage(self._maybe_week)
+        if self._no_session_in_progress(sessions, now):
+            self._stage(self._maybe_week)
         s = next((s for s in sessions if s.end > now), None)
         if s is None:
             return MAX_WAIT
@@ -300,7 +347,30 @@ class DayTrader:
         w = window(s)
         if (self.state.get("day") or {}).get("date") != w.date:
             self._new_day(w)
-        return self._session_step(now, w)
+        prepped = self._prep_watchlist(w, now)
+        wait = self._session_step(self.clock(), w)  # 목록 만들기가 몇 분 걸렸을 수 있다
+        return wait if prepped else min(wait, WATCHLIST_RETRY)
+
+    def _no_session_in_progress(self, sessions, now: datetime) -> bool:
+        """주간 조정은 세션 밖에서만: 어떤 세션의 (개장 − 준비) ~ 마감 사이도 아니고, 끝난 날 복기도 끝났을 때."""
+        day = self.state.get("day")
+        if day and not day.get("reviewed"):
+            return False
+        return not any(s.start - PREP_BEFORE_OPEN <= now < s.end for s in sessions)
+
+    def _prep_watchlist(self, w: Window, now: datetime) -> bool:
+        """장 전 준비: 그날 감시 목록을 스캔 시작 전에 만든다 (scan daily 는 몇 분 걸림). 실패하면 다음 tick 에 다시,
+        끝내 없으면 첫 스캔 때 만든다. 만들 필요가 없거나 다 됐으면 True."""
+        day = self.state["day"]
+        if day.get("watchlist") is not None or now >= w.entry_end or day.get("entry_blocked") \
+                or not self.ledger.can_enter():
+            return True
+        t0 = time.monotonic()
+        wl = self._stage(self._watchlist, w)
+        if wl is None:
+            return False
+        log.info("감시 목록 %d종목 준비 (%.0f초)", len(wl), time.monotonic() - t0)
+        return True
 
     def _session_step(self, now: datetime, w: Window) -> float:
         after_close = w.close + timedelta(minutes=1)
@@ -421,7 +491,13 @@ class DayTrader:
             log.info("감시 목록이 비어 스캔 건너뜀")
             return
         blocked = self.blocked()
+        t0 = time.monotonic()
         hits = self.skill.orb_hits(wl)
+        log.info("orb 스캔 %d종목 %.1f초", len(wl), time.monotonic() - t0)
+        if self.clock() - bar_end > SCAN_LATE:  # 스캔이 늦게 끝났다: 그 봉의 진입은 이미 다른 거래
+            log.info("%s 봉 스캔이 늦게 끝나(%d초) 후보 건너뜀", bar_end.strftime("%H:%M"),
+                     (self.clock() - bar_end).total_seconds())
+            return
         cands = [h for h in hits if h.bar_end == bar_end and h.symbol.upper() not in blocked]
         log.info("%s 봉: hit %d, 후보 %s", bar_end.strftime("%H:%M"), len(hits), [h.symbol for h in cands])
         for h in cands:
@@ -503,7 +579,11 @@ class DayTrader:
             self._check_ai()
             if not d.go:
                 self._skip(sym, f"AI: {d.reason}")
-                self._send(M.skip_msg(sym, d.reason))
+                if not str(d.reason).startswith("AI 응답 없음"):
+                    self._send(M.skip_msg(sym, d.reason))
+                elif self._ai_fail_bar != h.bar_end:  # AI 가 안 될 때는 봉마다 한 번만
+                    self._ai_fail_bar = h.bar_end
+                    self._send(M.skip_msg(sym, d.reason))
                 return "next"
             reason = d.reason
         return self._enter(sym, qty, plan, w, reason)
@@ -512,6 +592,19 @@ class DayTrader:
         n = len(self.state["day"]["entries"]) + 1
         date = self.state["day"]["date"]
         before = self._held_qty(sym)  # 주문 상태를 모를 때 보유 증가분으로 확인
+        # 진입 대기(최대 2분) 중에 프로세스가 죽어도 재시작 때 찾도록 주문 전에 적어 둔다. 결과를 알면 지운다.
+        self.state["pending_entry"] = {"cid": client_id(date, sym, n, "buy"), "symbol": sym, "n": n, "date": date,
+                                       "qty": int(qty), "limit": str(plan.entry), "stop": str(plan.stop),
+                                       "target": str(plan.target), "flat_by": _iso(w.flat_by), "before": before,
+                                       "at": _iso(self.clock())}
+        self.save()
+        out = self._enter_order(sym, qty, plan, w, reason, n, date, before)
+        self.state["pending_entry"] = None  # 예외면 남겨 둔다: 다음 감시(_settle_pending)가 토스에서 찾는다
+        self.save()
+        return out
+
+    def _enter_order(self, sym: str, qty: int, plan, w: Window, reason: str | None, n: int, date: str,
+                     before: int | None) -> str:
         pos = None
         ambiguous: TossError | None = None
         for attempt in range(ENTER_TRIES):
@@ -527,6 +620,7 @@ class DayTrader:
                                              "stop": str(plan.stop), "target": str(plan.target),
                                              "flat_by": _iso(w.flat_by), "qty_known": 0, "amount_known": "0",
                                              "adopted": False}
+                self.state["pending_entry"] = None
                 self.save()
                 self._send(Message(f"[단타] {sym} 진입 주문 확인 실패 — 체결분을 계속 확인합니다", [str(e)[:200]], "warn"))
                 self._watch_entry_order()
@@ -540,15 +634,20 @@ class DayTrader:
                 log.warning("%s 진입 주문 오류 (%d/%d): %s", sym, attempt + 1, ENTER_TRIES, e)
                 if _definite_reject(e):  # 재시도에서 거절: 앞 시도가 접수됐을 수 있다
                     break
+            except Exception as e:  # noqa: BLE001 — 예상 못 한 오류: 접수됐을 수 있으니 토스에서 찾는다
+                log.exception("%s 진입 주문 중 오류", sym)
+                ambiguous = e
+                break
         if pos is None and ambiguous is not None:
             self._record_entry(sym, qty, plan, "unknown")  # 접수됐을 수도 있으니 거래 수에 넣는다
             self._skip(sym, f"주문 상태 모름: {ambiguous}")
-            self._resolve_ambiguous(sym, plan, w, n, date, before, ambiguous, qty)
+            self._resolve_ambiguous(sym, plan, w.flat_by, n, date, before, ambiguous, qty)
             return "stop"
         self._record_entry(sym, qty, plan, "filled" if pos else "unfilled")
         if pos is None:
             self._skip(sym, "미체결 취소")
             return "stop"
+        self.state["pending_entry"] = None
         self._open(replace(pos, stop=plan.stop, target=plan.target), w.flat_by)
         self._arm()
         self._send(M.entry_msg(sym, self.position.qty, self.position.entry, plan.stop, plan.target,
@@ -572,8 +671,14 @@ class DayTrader:
         except ArithmeticError:
             return False
 
-    def _resolve_ambiguous(self, sym: str, plan, w: Window, n: int, date: str, before: int | None,
-                           err: Exception, qty: int) -> None:
+    def _block_today(self, date: str) -> None:
+        day = self.state.get("day")
+        if day and day.get("date") == date:
+            day["entry_blocked"] = True
+        self.save()
+
+    def _resolve_ambiguous(self, sym: str, plan, flat_by: datetime, n: int, date: str, before: int | None,
+                           err, qty: int) -> None:
         """접수 여부를 모르는 매수: 미체결 목록(clientOrderId) → 보유 증가분 순으로 찾는다. 못 찾으면 알림 + 오늘 진입 중단."""
         cid = client_id(date, sym, n, "buy")
         lookup_failed = False
@@ -589,8 +694,9 @@ class DayTrader:
         if oid:
             self.state["entry_watch"] = {"order_id": oid, "symbol": sym, "n": n, "date": date,
                                          "stop": str(plan.stop), "target": str(plan.target),
-                                         "flat_by": _iso(w.flat_by), "qty_known": 0, "amount_known": "0",
+                                         "flat_by": _iso(flat_by), "qty_known": 0, "amount_known": "0",
                                          "adopted": False}
+            self.state["pending_entry"] = None
             self.save()
             self._send(Message(f"[단타] {sym} 매수 주문 확인 ({oid}) — 체결분을 계속 확인합니다", [str(err)[:200]], "warn"))
             self._watch_entry_order()
@@ -598,19 +704,19 @@ class DayTrader:
         after = self._held_qty(sym)
         if before is not None and after is not None and after > before:
             new = after - before
+            self.state["pending_entry"] = None
             self._open(Position(sym, new, plan.entry, plan.stop, plan.target, None, _iso(self.clock()), None, n,
-                                date=date), w.flat_by)
+                                date=date), flat_by)
             self._arm()
             lines = [f"주문 응답은 못 받음 ({str(err)[:150]})", f"진입가는 지정가 {M.usd(plan.entry)} 로 가정",
                      f"손절 {M.usd(plan.stop)} · 목표 {M.usd(plan.target)}"]
             if lookup_failed:  # 남은 매수 주문을 못 봤다: 더 체결될 수 있으니 오늘은 더 안 들어간다
-                self.state["day"]["entry_blocked"] = True
-                self.save()
+                self._block_today(date)
                 lines += ["매수 주문이 아직 남아 있을 수 있음, 토스 앱 확인", "오늘은 더 진입하지 않습니다."]
             self._send(Message(f"[단타] {sym} 보유 {new}주 확인 — 단타 포지션으로 감시합니다", lines, "warn"))
             return
-        self.state["day"]["entry_blocked"] = True
-        self.save()
+        self.state["pending_entry"] = None
+        self._block_today(date)
         self._send(Message(f"[단타] 매수 주문 확인 불가 {sym}: 토스 앱 확인",
                            [str(err)[:200], "오늘은 더 진입하지 않습니다."], "error"))
 
@@ -667,12 +773,15 @@ class DayTrader:
     # ------------------------------------------------------------------ 감시
 
     def _watch(self) -> None:
+        if self.state.get("pending_entry"):
+            self._settle_pending()
         if self.state.get("entry_watch"):
             self._watch_entry_order()
         pos = self.position
         if pos is None:
             return
         flat_by = _t(self.state["pos_flat_by"])
+        self._relook_target(pos, flat_by)
         try:
             res = self.broker.check(pos, flat_by)
         except (BrokerError, TossError) as e:
@@ -686,6 +795,52 @@ class DayTrader:
         if res:
             self._close(*res)
 
+    def _relook_target(self, pos: Position, flat_by: datetime) -> None:
+        """목표 주문 ID 가 없는 실거래 포지션: 1분에 한 번 미체결 목록에서 이 포지션의 목표 주문을 다시 찾는다
+        (접수됐는데 응답을 못 받은 주문이 수량을 묶어 손절을 막지 않게)."""
+        now = self.clock()
+        if self.paper or pos.target_order_id or pos.exit_order_id or now >= flat_by:
+            return
+        if self._tp_lookup_at and now - self._tp_lookup_at < TARGET_LOOKUP_EVERY:
+            return
+        self._tp_lookup_at = now
+        oid = self._find_target(pos)
+        if oid:
+            pos.target_order_id = oid
+            self.save()
+            log.warning("%s 목표 주문 %s 를 미체결 목록에서 찾아 다시 연결", pos.symbol, oid)
+
+    def _settle_pending(self) -> None:
+        """결과를 모르는 진입(주문 대기 중 프로세스가 죽음): 미체결 목록(clientOrderId) → 보유 증가분 순으로 찾아
+        감시에 들이거나, 못 찾으면 알림 + 그날 진입 중단."""
+        pe = self.state["pending_entry"]
+        sym, date = pe["symbol"], pe["date"]
+        pos, ew = self.position, self.state.get("entry_watch")
+        if (pos and pos.symbol == sym and _date(pos) == date) or (ew and ew.get("symbol") == sym and ew.get("date") == date):
+            self.state["pending_entry"] = None  # 결과는 이미 상태에 있다 (지우기 직전에 멈췄던 것)
+            self.save()
+            return
+        day = self.state.get("day")
+        if day and day.get("date") == date and len(day.get("entries") or []) < int(pe["n"]):
+            # 같은 n 을 다시 쓰면 같은 주문 ID 라 토스가 옛 주문을 돌려준다 → 거래 수에 넣어 둔다
+            day["entries"].append({"symbol": sym, "qty": int(pe["qty"]),
+                                   "max_loss": str((Decimal(pe["limit"]) - Decimal(pe["stop"])) * int(pe["qty"])),
+                                   "stop": pe["stop"], "date": date, "at": pe.get("at") or _iso(self.clock()),
+                                   "status": "unknown"})
+        if self.paper:
+            self.state["pending_entry"] = None
+            self.save()
+            self._send(Message(f"[단타] {sym} 모의 진입 결과를 모름 (진입 중 멈춤) — 버립니다", [], "warn"))
+            return
+        self.save()
+        self._send(Message(f"[단타] {sym} 진입 주문 결과를 모름 (진입 대기 중 멈춤) — 토스에서 찾습니다",
+                           [f"주문 ID {pe['cid']} · {pe['qty']}주 지정가 {M.usd(pe['limit'])}"], "warn"))
+        plan = SimpleNamespace(entry=Decimal(pe["limit"]), stop=Decimal(pe["stop"]), target=Decimal(pe["target"]))
+        self._resolve_ambiguous(sym, plan, _t(pe["flat_by"]), int(pe["n"]), date, pe.get("before"),
+                                "진입 대기 중 프로세스가 멈춤", int(pe["qty"]))
+        self.state["pending_entry"] = None
+        self.save()
+
     def _watch_entry_order(self) -> None:
         """확정 못 한 진입 주문: 체결분을 포지션으로 들이고, 열려 있으면 취소, 닫히면 목표 주문."""
         ew = self.state["entry_watch"]
@@ -698,19 +853,22 @@ class DayTrader:
         new = filled - int(ew["qty_known"])
         if new > 0:
             add = amount - Decimal(ew["amount_known"])
+            fee = _fees(od) - Decimal(ew.get("fees_known") or "0")
             adopted_before = bool(ew.get("adopted"))
             ew["qty_known"], ew["amount_known"], ew["adopted"] = filled, str(amount), True
+            ew["fees_known"] = str(_fees(od))
             self.save()  # 알림·포지션 생성 전에 반영: 도중에 죽어도 같은 체결을 두 번 들이지 않게
             pos = self.position
             if pos and pos.entry_order_id == ew["order_id"]:
                 total = pos.qty + new
                 pos.entry = (pos.entry * pos.qty + add) / total
                 pos.qty = total
+                pos.fees += fee
                 self.save()
             else:
                 n = ew["n"] + (EXTRA_N if adopted_before else 0)
                 pos = Position(ew["symbol"], new, add / new, Decimal(ew["stop"]), Decimal(ew["target"]), None,
-                               _iso(self.clock()), ew["order_id"], n, date=ew["date"])
+                               _iso(self.clock()), ew["order_id"], n, date=ew["date"], fees=fee)
                 self._open(pos, _t(ew["flat_by"]))
                 self._send(Message(f"[단타] {pos.symbol} 체결 {new}주 확인 — 감시 시작",
                                    [f"@ {M.usd(pos.entry)} · 손절 {M.usd(pos.stop)} · 목표 {M.usd(pos.target)}"], "warn"))
@@ -730,17 +888,23 @@ class DayTrader:
     def _close(self, reason: str, price: Decimal) -> None:
         pos = self.position
         price = Decimal(str(price))
-        pnl = ((price - pos.entry) * pos.qty).quantize(CENT)
+        gross = (price - pos.entry) * pos.qty
+        if self.paper:  # 모의: 매수·매도 금액에 paper_fee_pct(한쪽 %) 씩
+            fees = (pos.entry + price) * pos.qty * Decimal(str(self.dt.paper_fee_pct)) / 100
+        else:  # 실거래: 토스 체결의 수수료+세금 (매수·매도 모두)
+            fees = pos.fees
+        fees = fees.quantize(CENT)
+        pnl = (gross - fees).quantize(CENT)
         trade = {"date": pos.date or self.state["day"]["date"], "symbol": pos.symbol, "qty": int(pos.qty),
                  "entry": str(pos.entry.quantize(CENT)), "exit": str(price.quantize(CENT)), "stop": str(pos.stop),
                  "target": str(pos.target), "reason": reason, "opened": pos.opened, "closed": _iso(self.clock()),
-                 "n": pos.n, "paper": self.paper}
+                 "n": pos.n, "paper": self.paper, "gross": str(gross.quantize(CENT)), "fees": str(fees)}
         notes = self.ledger.record_exit(trade, pnl)
         self.position = None
         self.state["pos_flat_by"] = None
         self.save()
         self.awake(False)
-        self._send(M.exit_msg(pos.symbol, reason, pnl, self.ledger.equity(), pos.qty, price, self.paper))
+        self._send(M.exit_msg(pos.symbol, reason, pnl, self.ledger.equity(), pos.qty, price, self.paper, fees=fees))
         for n in notes:
             self._send(Message(n, [], "warn"))
 
@@ -749,6 +913,8 @@ class DayTrader:
     def reconcile(self) -> None:
         """시작 때 한 번: 상태의 포지션을 토스 보유와 맞춘다. 맞으면 감시 재개(청산 시각이 지났으면 다음 tick 에 바로 매도),
         안 맞으면 알림만 하고 손대지 않는다 (포지션을 orphans 로 옮겨 사고팔지 않음)."""
+        if self.state.get("pending_entry"):
+            self._settle_pending()
         pos = self.position
         if self.state.get("entry_watch"):
             ew = self.state["entry_watch"]
@@ -773,9 +939,11 @@ class DayTrader:
                 self.position = None
                 self.state["pos_flat_by"] = None
                 self.save()
-                self._send(Message(f"[단타] 재시작: {pos.symbol} 수량 불일치 — 손대지 않습니다", [
-                    f"상태 {remaining - unrecorded}주, 토스 보유 {held}주",
-                    "토스 앱에서 직접 확인·정리하세요. 이 종목은 단타 대상에서 빠집니다."], "warn"))
+                lines = [f"상태 {remaining - unrecorded}주, 토스 보유 {held}주",
+                         "토스 앱에서 직접 확인·정리하세요. 이 종목은 단타 대상에서 빠집니다."]
+                if pos.target_order_id:
+                    lines.append(f"목표 지정가 매도 주문 {pos.target_order_id} 가 토스에 남아 있을 수 있음 — 직접 취소하세요")
+                self._send(Message(f"[단타] 재시작: {pos.symbol} 수량 불일치 — 손대지 않습니다", lines, "warn"))
                 return
         flat = self.clock() >= _t(self.state["pos_flat_by"])
         what = "청산 시각이 지나 바로 매도합니다" if flat else "감시 재개"
@@ -786,6 +954,7 @@ class DayTrader:
     # ------------------------------------------------------------------ 루프
 
     def run_forever(self) -> None:
+        self.refuse_if_other_mode()  # StartRefused: 다른 모드에 살아 있는 포지션 — 감시를 숨기지 않게 시작 안 함
         self._stage(self.reconcile)
         self._stage(self.announce_start)
         try:

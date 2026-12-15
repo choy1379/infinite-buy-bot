@@ -31,6 +31,9 @@ class FakeToss:
         self.price_fail = False
         self.market_fill = D("99")
         self.held = 10  # 계좌 보유 수량 (매도가능 계산용)
+        self.commission = "0"  # 체결이 있는 주문마다 붙는 수수료
+        self.tax = None
+        self.rows_have_cid = True
 
     def place_order(self, *, symbol, side, tif, qty, price, client_order_id, order_type="LIMIT"):
         self.calls.append(("place", side, order_type, qty, price, client_order_id))
@@ -46,7 +49,19 @@ class FakeToss:
         q, p = o["filled"], o["avg"]
         return {"status": o["status"], "execution": {
             "filledQuantity": str(q), "averageFilledPrice": None if p is None else str(p),
-            "filledAmount": str(q * (p or 0)), "commission": "0", "tax": None}}
+            "filledAmount": str(q * (p or 0)), "commission": self.commission if q else "0",
+            "tax": self.tax if q else None}}
+
+    def open_orders(self, symbol=None):
+        rows = [{"orderId": oid, "symbol": o["symbol"], "side": o["side"], "orderType": o["type"],
+                 "price": None if o["price"] is None else str(o["price"]), "quantity": str(o["qty"]),
+                 "clientOrderId": o["cid"]}
+                for oid, o in self.orders.items()
+                if o["status"] in ("PENDING", "PARTIAL_FILLED") and (symbol is None or o["symbol"] == symbol)]
+        if not self.rows_have_cid:
+            for r in rows:
+                del r["clientOrderId"]
+        return rows
 
     def cancel_order(self, order_id):
         self.calls.append(("cancel", order_id))
@@ -390,6 +405,71 @@ class PaperTests(unittest.TestCase):
         self.assertEqual(b.check(p, FLAT_BY), ("flat", D("101")))
         self.assertEqual(b.flatten(p, "flat"), D("101"))
         self.assertEqual([c for c in toss.calls if c[0] in ("place", "cancel")], [])
+
+
+class LostTargetTests(unittest.TestCase):
+    """목표 주문 ID 를 잃었는데 토스엔 남아 있음 → 손절 때 그 주문을 먼저 취소하고 판다."""
+
+    def _lost(self, toss, cid=None, filled=0):
+        toss.orders["tp-x"] = {"symbol": "NVDA", "side": "SELL", "qty": 10, "price": D("104"), "type": "LIMIT",
+                               "status": "PARTIAL_FILLED" if filled else "PENDING", "filled": filled,
+                               "avg": D("104") if filled else None,
+                               "cid": cid or client_id("2026-12-15", "NVDA", 1, "tp")}
+
+    def test_stop_cancels_lost_target_by_client_id(self):
+        b, toss, clock = make()
+        self._lost(toss)
+        toss.orders["other"] = {"symbol": "NVDA", "side": "SELL", "qty": 10, "price": D("104"), "type": "LIMIT",
+                                "status": "PENDING", "filled": 0, "avg": None, "cid": "dt-20261215-NVDA-2-tp"}
+        toss.held = 20  # 다른 포지션 번호의 주문은 건드리지 않는다
+        p = pos(date="2026-12-15")
+        toss.last_price = D("97")
+        reason, price = b.check(p, FLAT_BY)
+        self.assertEqual(reason, "stop")
+        self.assertIn(("cancel", "tp-x"), toss.calls)
+        self.assertNotIn(("cancel", "other"), toss.calls)
+        self.assertEqual(toss.placed("SELL")[-1][2:4], ("MARKET", 10))
+        self.assertEqual(p.exit_qty, 10)
+
+    def test_stop_cancels_lost_target_without_client_id(self):
+        b, toss, clock = make()
+        toss.rows_have_cid = False
+        self._lost(toss, cid="hidden", filled=3)
+        p = pos(date="2026-12-15")
+        price = b.flatten(p, "stop")
+        self.assertIn(("cancel", "tp-x"), toss.calls)
+        self.assertEqual(toss.placed("SELL")[-1][2:4], ("MARKET", 7))  # 체결된 3주는 반영
+        self.assertEqual(p.exit_qty, 10)
+        self.assertEqual(price, (D("104") * 3 + D("99") * 7) / 10)
+
+    def test_open_orders_failure_does_not_block_partial_sell(self):
+        b, toss, clock = make()
+        toss.held = 6
+        toss.open_orders = lambda symbol=None: (_ for _ in ()).throw(TossError(503, "x", "down"))
+        p = pos(date="2026-12-15")
+        with self.assertRaises(BrokerError):
+            b.flatten(p, "stop")
+        self.assertEqual(toss.placed("SELL")[-1][2:4], ("MARKET", 6))
+
+
+class FeeTests(unittest.TestCase):
+    def test_entry_and_exit_fees_accumulate(self):
+        b, toss, clock = make()
+        toss.commission, toss.tax = "0.5", None
+        orig_get = toss.get_order
+        toss.get_order = lambda oid: (toss.fill(oid, 10, D("100")) if toss.orders[oid]["side"] == "BUY" else None,
+                                      orig_get(oid))[1]
+        p = b.enter("NVDA", 10, D("100.2"), 120, "2026-12-15", 1)
+        self.assertEqual(p.fees, D("0.5"))
+        p = b.arm_target(replace(p, stop=D("98"), target=D("104")))
+        toss.fill(p.target_order_id, 4, D("104"))
+        toss.commission, toss.tax = "0.3", "0.05"
+        b.flatten(p, "stop")
+        self.assertEqual(p.fees, D("0.5") + 2 * D("0.35"))  # 목표 일부 체결 + 시장가 매도
+
+    def test_paper_has_no_fee_field_effect(self):
+        b, toss, clock = make(PaperBroker)
+        self.assertEqual(b.enter("NVDA", 10, D("100"), 120, "2026-12-15", 1).fees, D(0))
 
 
 if __name__ == "__main__":
