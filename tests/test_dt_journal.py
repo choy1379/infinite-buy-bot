@@ -64,6 +64,11 @@ class JournalTest(unittest.TestCase):
         self.assertEqual([r["reject_reason"] for r in pub[1:]],
                          ["risk BLOCK", "AI", "토스 돌파 아님"])
         self.assertTrue(pub[0]["timemachine_odds"].startswith("Leans toward the target"))
+        self.assertEqual([r.get("risk_why") for r in pub], [None, ["price"], None, None])  # 위험 점검 분류 단어만
+        self.assertEqual(J.risk_why("risk BLOCK: cash: needs $900 but only $50 cash; that would be margin; reward:risk: 1.2 under 1.5"),
+                         ["cash", "reward"])
+        self.assertEqual(J.risk_why("risk BLOCK: mystery 12 shares $500"), ["other"])
+        self.assertEqual(J.risk_why("risk 실패: boom"), [])
         blob = json.dumps(pub, ensure_ascii=False)
         for leak in ("100.2", "12-share", "12주", "4,440"):
             self.assertNotIn(leak, blob)

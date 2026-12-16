@@ -38,6 +38,24 @@ def public_text(text) -> str | None:
     return re.split(r"[:(]", t, maxsplit=1)[0].strip()[:60]
 
 
+# trader-risk BLOCK 사유의 분류 단어 (check.py 'stop: ...', 'loss: ...'). 이 목록 밖 글은 공개하지 않는다
+RISK_KEYS = ("stop", "loss", "target", "reward", "daily loss", "trades", "daily limit", "pdt", "duplicate", "cash",
+             "position", "size", "price", "blocked", "window", "asset", "short", "format")
+
+
+def risk_why(text) -> list[str]:
+    """'risk BLOCK: loss: ...; reward:risk: ...' → ['loss', 'reward']. 분류 단어만 (금액·수량·종목 글은 안 나감), 모르면 ['other']."""
+    t = str(text or "")
+    if not t.startswith("risk BLOCK:"):
+        return []
+    out = []
+    for part in t[len("risk BLOCK:"):].split(";"):
+        k = part.split(":", 1)[0].strip().lower()
+        if k in RISK_KEYS and k not in out:
+            out.append(k)
+    return out or ["other"]
+
+
 def _d(v) -> Decimal | None:
     try:
         return None if v in (None, "") else Decimal(str(v))
@@ -172,9 +190,16 @@ def read(path: Path) -> list[dict]:
 
 
 def public(rows: list[dict]) -> list[dict]:
-    return [{k: (public_text(v) if k in ("reject_reason", "timemachine_odds") else v)
-             for k, v in r.items() if k not in PRIVATE} for r in rows
-            if not str(r.get("reject_reason") or "").startswith(HELD)]
+    out = []
+    for r in rows:
+        if str(r.get("reject_reason") or "").startswith(HELD):
+            continue
+        p = {k: (public_text(v) if k in ("reject_reason", "timemachine_odds") else v) for k, v in r.items() if k not in PRIVATE}
+        why = risk_why(r.get("reject_reason"))
+        if why:
+            p["risk_why"] = why  # 화면이 '위험 점검에서 걸린 이유'를 쉬운 말로 보여 줌
+        out.append(p)
+    return out
 
 
 def to_csv(rows: list[dict]) -> str:

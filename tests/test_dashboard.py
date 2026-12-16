@@ -408,13 +408,13 @@ class DaytradePayloadTest(unittest.TestCase):
             {"symbol": "META", "pctOver": "-1.00", "volX": None, "needVolX": None, "breakout": False, "volumeOk": True,
              "news": "earnings", "bars": ["-9"] * 6 + ["-0.5"] * 24}]}
         eng["paper"]["day"]["skipped"] = [{"symbol": "AMD", "at": "2026-12-16T15:10:00+00:00",
-                                           "reason": "risk BLOCK: loss $63.20 > max $50.00; 12 shares"}]
+                                           "reason": "risk BLOCK: loss: 12 shares x $5.27 risk a share = $63.20 at the stop, over your $50.00 max loss"}]
         (sd / "daytrade_engine.json").write_text(json.dumps(eng), encoding="utf-8")
         log = build_payload(bot, password="pw-12345678")["daytradeLog"]
         t = log["trades"][0]
         self.assertEqual((t["symbol"], t["opened"], t["closed"], t["reason"], t["r"]), ("NVDA", "10:05", "11:40", "target", "2.00"))
         self.assertEqual((t["basis"]["pctOver"], t["basis"]["tossPctOver"]), ("0.51", "0.56"))
-        self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK"}])
+        self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK", "risk": ["loss"]}])  # 분류 단어만, 금액 없음
         self.assertEqual(log["recaps"], [])  # journal 이 아직 없으면 빈 복기
         v = log["volume"]  # 거래량 기준: R·표본만 (금액·수량 키 없음)
         self.assertEqual((v["minVolX"], [c["verdict"] for c in v["thresholds"]]), (1.5, ["데이터 부족", "현재", "데이터 부족"]))

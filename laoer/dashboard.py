@@ -28,7 +28,7 @@ from pathlib import Path
 from . import __version__
 from .attrib import load as attrib_load
 from .daytrade import journal as dt_journal
-from .daytrade.journal import public_text
+from .daytrade.journal import public_text, risk_why
 from .daytrade.tuning import volume_table
 from .realized import sync_view as realized_view
 from .tax import sync_view as tax_view
@@ -243,7 +243,7 @@ def daytrade_public(state_dir, dt) -> dict | None:
                     "closed": _ny_hm(t.get("closed")), "reason": t.get("reason"), "r": r_mult(t), "basis": basis(t.get("basis"))}
                    for t in (led.get("trades") or [])[-30:][::-1]],
         "skipped": [{"symbol": s.get("symbol"), "at": _ny_hm(s.get("at")),
-                     "reason": public_text(s.get("reason"))}
+                     "reason": public_text(s.get("reason")), **({"risk": w} if (w := risk_why(s.get("reason"))) else {})}
                     for s in (day.get("skipped") or [])[-40:]],
         # 감시 현황 (5분 봉마다 엔진이 남김): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
         "watch": watch(day.get("watch")),
