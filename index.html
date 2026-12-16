@@ -476,30 +476,16 @@
   .office .coins { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
   .office .coins i { width: 14px; height: 14px; background: #3d4470; box-shadow: 0 0 0 2px #141a2e; }
   .office .coins i.on { background: #f2b533; }
-  .desks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; padding: 0 4px; }
-  @media (min-width: 760px) { .desks { grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); } }
-  @media (min-width: 1100px) { .desks { grid-template-columns: repeat(9, minmax(0, 1fr)); } }   /* 넓은 화면은 책상 9개 한 줄 */
-  .desk { background: var(--surface); padding: 8px 4px; display: flex; flex-direction: column; gap: 4px; text-align: center; line-height: 1.3; min-width: 0; }
-  .desk b { font-size: 0.8rem; } .desk small { font-size: 0.68rem; color: var(--muted); }
-  .desk .scr { background: var(--soft); padding-top: 4px; box-shadow: inset 0 -4px 0 var(--line); }
-  .desk svg { display: block; margin: 0 auto; width: 96px; max-width: 100%; height: auto; }
-  .desk p { margin: 0; font-size: 0.72rem; min-height: 2.6em; overflow-wrap: anywhere; }
-  .desk.rest { opacity: .78; }
-  .px-bob { animation: px-bob .8s steps(1) infinite; }
-  .px-scanv { animation: px-scanv 1.6s steps(3) infinite alternate; }
-  .px-blink { animation: px-blink 1s steps(1) infinite; }
-  .px-drop { animation: px-drop 1s steps(5) infinite; }
-  .px-stamp { animation: px-stamp .7s steps(1) infinite; }
-  .px-fly { animation: px-fly 1.2s steps(4) infinite; }
-  .px-zz { animation: px-zz 1.6s steps(4) infinite; }
-  .px-bob, .px-scanv, .px-blink, .px-drop, .px-stamp, .px-fly, .px-zz { animation-delay: var(--d, 0s); }
-  @keyframes px-bob { 0%, 49% { transform: translateY(0); } 50%, 100% { transform: translateY(-1px); } }
-  @keyframes px-scanv { from { transform: translateY(0); } to { transform: translateY(6px); } }
-  @keyframes px-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: .25; } }
-  @keyframes px-drop { 0% { transform: translateY(0); opacity: 1; } 80% { transform: translateY(6px); opacity: 1; } 100% { transform: translateY(6px); opacity: 0; } }
-  @keyframes px-stamp { 0%, 49% { transform: translateY(-3px); } 50%, 100% { transform: translateY(2px); } }
-  @keyframes px-fly { 0% { transform: translate(0, 0); opacity: 1; } 100% { transform: translate(6px, -8px); opacity: 0; } }
-  @keyframes px-zz { 0% { transform: translateY(0); opacity: 1; } 100% { transform: translateY(-2px); opacity: 0; } }
+  .of-scene { margin: 0 4px; max-width: 896px; box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
+  .of-scene canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #e3d8c1; }
+  .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
+  .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; }
+  .of-list li { display: flex; gap: 6px; align-items: flex-start; background: var(--surface); padding: 6px; line-height: 1.3; min-width: 0; box-shadow: 0 0 0 2px var(--frame); }
+  .of-list li.rest { opacity: .78; }
+  .of-list i { flex: 0 0 auto; width: 12px; height: 14px; margin-top: 2px; }
+  .of-list b { font-size: 0.8rem; } .of-list small { font-size: 0.68rem; color: var(--muted); }
+  .of-list .of-st { font-size: 0.68rem; padding: 0 4px; background: var(--soft); white-space: nowrap; }
+  .of-list p { margin: 2px 0 0; font-size: 0.72rem; overflow-wrap: anywhere; }
   @keyframes px-spin { to { transform: rotate(360deg); } }
   @keyframes px-led { from { transform: translateX(0); } to { transform: translateX(-50%); } }
   @media (prefers-reduced-motion: reduce) {
@@ -2029,34 +2015,116 @@
   }
   setInterval(tickClock, 60000);
 
-  // 단타 탭 위 트레이딩룸: daytrader 스킬마다 책상 하나 + 무한매수. 상태 줄은 봇 데이터 (공개본 L, 잠금 해제 v)
-  const DESK_ACT = (skin, d) => `<g class="a px-bob" style="--d:${d}s"><rect x="12" y="11" width="3" height="1" fill="${skin}"/></g><rect x="13" y="12" width="3" height="1" fill="#9aa0a6"/>`;
-  const DESKS = [   // [이름, 스킬, 얼굴, 머리, 화면, 손동작(없으면 타자)]
-    ['차트 스캐너', 'scanner', '#e08a6a', '#2b3a6b', '<rect x="19" y="4" width="9" height="1" fill="#5b6f8f"/><rect x="19" y="6" width="9" height="1" fill="#5b6f8f"/><rect x="19" y="8" width="9" height="1" fill="#5b6f8f"/><rect x="19" y="10" width="9" height="1" fill="#5b6f8f"/><g class="a px-scanv"><rect x="19" y="4" width="9" height="1" fill="#8ff0a4"/></g>'],
-    ['진입 타이머', 'entry', '#7cc3db', '#d8443a', '<rect x="20" y="6" width="1" height="3" fill="#8ff0a4"/><rect x="22" y="5" width="1" height="3" fill="#8ff0a4"/><rect x="24" y="7" width="1" height="2" fill="#ff8a8e"/><g class="a px-blink"><rect x="19" y="5" width="9" height="1" fill="#f2b533"/><rect x="26" y="4" width="1" height="6" fill="#f2b533"/></g>'],
-    ['청산 설계', 'exit', '#f2b533', '#2f9e44', '<rect x="19" y="4" width="9" height="1" fill="#8ff0a4"/><rect x="19" y="9" width="9" height="1" fill="#ff8a8e"/><rect x="20" y="7" width="2" height="1" fill="#e9eef6"/><rect x="23" y="6" width="2" height="1" fill="#e9eef6"/><g class="a px-blink"><rect x="26" y="6" width="1" height="2" fill="#f2b533"/></g>'],
-    ['타임머신', 'timemachine', '#b48cd9', '#2b3a6b', '<rect x="19" y="4" width="1" height="1" fill="#7db8ff"/><rect x="22" y="6" width="1" height="1" fill="#7db8ff"/><rect x="25" y="8" width="1" height="1" fill="#7db8ff"/><g class="a px-blink"><rect x="20" y="5" width="1" height="1" fill="#f2b533"/><rect x="25" y="8" width="1" height="1" fill="#f2b533"/><rect x="23" y="4" width="1" height="1" fill="#f2b533"/></g>'],
-    ['예산 관리', 'budget', '#8fd18f', '#2b3a6b', '<rect x="19" y="8" width="2" height="2" fill="#f2b533"/><rect x="22" y="6" width="2" height="4" fill="#f2b533"/><rect x="25" y="5" width="2" height="5" fill="#f2b533"/>',
-      d => `<rect x="13" y="11" width="3" height="2" fill="#c98d1c"/><g class="a px-drop" style="--d:${d}s"><rect x="13" y="5" width="3" height="1" fill="#f2b533"/></g>`],
-    ['리스크 관리', 'risk', '#e8546a', '#2b2f4a', '<g class="a px-blink"><rect x="21" y="4" width="5" height="4" fill="#8ff0a4"/><rect x="22" y="8" width="3" height="1" fill="#8ff0a4"/><rect x="23" y="9" width="1" height="1" fill="#8ff0a4"/></g>',
-      d => `<rect x="12" y="12" width="5" height="1" fill="#fff"/><g class="a px-stamp" style="--d:${d}s"><rect x="13" y="7" width="3" height="2" fill="#2b3a6b"/><rect x="13" y="9" width="3" height="1" fill="#d8443a"/></g>`],
-    ['주문 데스크', 'broker', '#f0a35e', '#3d7bd9', '<rect x="19" y="5" width="9" height="1" fill="#7db8ff"/><rect x="19" y="7" width="6" height="1" fill="#7db8ff"/>',
-      d => `<rect x="12" y="11" width="4" height="2" fill="#e9eef6"/><g class="a px-fly" style="--d:${d}s"><rect x="12" y="8" width="3" height="2" fill="#fff"/><rect x="13" y="9" width="1" height="1" fill="#3d7bd9"/></g>${DESK_ACT('#f0a35e', d)}`],
-    ['뉴스 감시', 'news', '#ffd39b', '#5b6f8f', '<rect x="18" y="3" width="11" height="8" fill="#e9eef6"/><rect x="19" y="4" width="9" height="1" fill="#2b3a6b"/><rect x="19" y="6" width="7" height="1" fill="#9aa0a6"/><rect x="19" y="8" width="8" height="1" fill="#9aa0a6"/><g class="a px-blink"><rect x="27" y="4" width="1" height="1" fill="#d8443a"/></g>'],
-    ['무한매수', 'TECL 실거래', '#5fc2b0', '#f2b533', '<rect x="19" y="9" width="2" height="1" fill="#5fc2b0"/><rect x="21" y="8" width="2" height="2" fill="#5fc2b0"/><rect x="23" y="7" width="2" height="3" fill="#5fc2b0"/><g class="a px-blink"><rect x="25" y="5" width="2" height="5" fill="#8ff0a4"/></g>'],
+  // 단타 탭 위 픽셀 오피스: daytrader 스킬 담당 9명이 봇의 실제 상태에 따라 자기 책상·회의 테이블·휴게실로 걸어감 (공개본 L, 잠금 해제 v)
+  // 그림은 직접 그린 원본 픽셀 (pixel-agents 의 Metro City 팩은 CC0 지만 기존 9명 그대로 쓰려고 안 가져옴)
+  const DESKS = [   // [이름, 스킬, 옷, 머리, 화면 색]
+    ['차트 스캐너', 'scanner', '#e08a6a', '#2b3a6b', '#8ff0a4'], ['진입 타이머', 'entry', '#7cc3db', '#d8443a', '#f2b533'],
+    ['청산 설계', 'exit', '#f2b533', '#2f9e44', '#ff8a8e'], ['타임머신', 'timemachine', '#b48cd9', '#2b3a6b', '#7db8ff'],
+    ['예산 관리', 'budget', '#8fd18f', '#2b3a6b', '#f2b533'], ['리스크 관리', 'risk', '#e8546a', '#2b2f4a', '#8ff0a4'],
+    ['주문 데스크', 'broker', '#f0a35e', '#3d7bd9', '#7db8ff'], ['뉴스 감시', 'news', '#ffd39b', '#5b6f8f', '#e9eef6'],
+    ['무한매수', 'TECL 실거래', '#5fc2b0', '#f2b533', '#5fc2b0'],
   ];
-  const ZZ = d => `<rect x="8" y="8" width="2" height="1" fill="#1f2a44"/><g class="a px-zz" style="--d:${d}s"><rect x="12" y="0" width="3" height="1" fill="#2b3a6b"/><rect x="14" y="1" width="1" height="1" fill="#2b3a6b"/><rect x="13" y="2" width="1" height="1" fill="#2b3a6b"/><rect x="12" y="3" width="3" height="1" fill="#2b3a6b"/></g>`;
-  function deskSvg([name, , skin, hair, screen, act], i, busy) {
-    const d = (-i * 0.19).toFixed(2);
-    return `<svg width="96" height="60" viewBox="0 0 32 20" shape-rendering="crispEdges" aria-hidden="true">
-      <rect x="0" y="13" width="32" height="2" fill="#8a5a3a"/><rect x="2" y="15" width="1" height="4" fill="#2b3a6b"/><rect x="29" y="15" width="1" height="4" fill="#2b3a6b"/>
-      <rect x="1" y="7" width="2" height="11" fill="#5b6f8f"/><rect x="1" y="17" width="7" height="1" fill="#5b6f8f"/>
-      <rect x="3" y="5" width="9" height="9" fill="${skin}"/><rect x="3" y="3" width="9" height="3" fill="${hair}"/>
-      ${busy ? '<rect x="9" y="7" width="1" height="2" fill="#fff"/><rect x="10" y="7" width="1" height="2" fill="#1f2a44"/>' : ''}
-      <rect x="17" y="2" width="13" height="10" fill="#2b2f4a"/><rect x="22" y="12" width="3" height="1" fill="#2b2f4a"/><rect x="18" y="3" width="11" height="8" fill="#0f1a33"/>
-      ${screen.replace(/class="a /g, `style="--d:${d}s" class="a `)}${busy ? (act ? act(d) : DESK_ACT(skin, d)) : ZZ(d)}</svg>`;
+  // 지도 (캔버스 224×136 픽셀, 캐릭터 8×12, 좌표 = 캐릭터 왼쪽 위). 위 줄 책상 5개는 통로 A, 아래 줄 4개·회의실·휴게실은 통로 B, 둘 사이는 세로 복도
+  const OF_W = 224, OF_H = 136, OF_A = 46, OF_B = 84, OF_CX = 132;
+  const OF_DESK = DESKS.map((_, i) => i < 5 ? [16 + i * 26, 32] : [29 + (i - 5) * 26, 68]);   // [책상 가운데 x, 앉는 y]
+  const OF_MEET = [[146, 30, 'right'], [202, 30, 'left'], [146, 42, 'right'], [202, 42, 'left'], [146, 54, 'right'], [202, 54, 'left'], [166, 62, 'up'], [182, 62, 'up']];
+  const OF_REST = [[10, 100, 'down', 1], [19, 100, 'down', 1], [28, 100, 'down', 1], [70, 104, 'down'], [88, 108, 'up'], [100, 108, 'up'], [156, 108, 'up'], [172, 108, 'up'], [188, 108, 'up']];
+  const OF = { want: null, chars: null, meetN: 0, t: 0 };
+  const ofReduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 걷는 길: 지금 통로 → (통로가 다르면 복도로) → 목표 아래 통로 → 목표
+  function ofPath(x, y, tx, ty) {
+    const lane = (px, py) => px < 140 && py <= OF_A ? OF_A : OF_B, a = lane(x, y), b = lane(tx, ty);
+    return [[x, a], ...(a === b ? [] : [[OF_CX, a], [OF_CX, b]]), [tx, b], [tx, ty]];
   }
-  // 상태 줄: [글, 일하는 중?] 9개. 금액은 잠금 해제(v)일 때만
+  function ofChar(g, c, k, f) {   // f = 0/1 걸음·타자 박자
+    const [x, y] = [Math.round(c.x), Math.round(c.y)], body = k[2], hair = k[3], skin = '#f1c27d', r = (dx, dy, w, h, col) => { g.fillStyle = col; g.fillRect(x + dx, y + dy, w, h); };
+    const walk = c.path.length > 0, sit = !walk && c.pose !== 'stand', d = walk ? c.dir : c.face;
+    if (!sit) { r(2, 10, 1, walk && f ? 1 : 2, '#2b2f4a'); r(5, 10, 1, walk && !f ? 1 : 2, '#2b2f4a'); }
+    r(1, 6, 6, 4, body); r(0, 6, 1, 3, body); r(7, 6, 1, 3, body);
+    if (d === 'up') { r(1, 0, 6, 6, hair); if (c.pose === 'type') { r(0, f ? 5 : 6, 1, 1, skin); r(7, f ? 6 : 5, 1, 1, skin); } }
+    else {
+      r(1, 1, 6, 5, skin); r(1, 0, 6, 2, hair);
+      if (d === 'down') { r(1, 1, 1, 2, hair); r(6, 1, 1, 2, hair); r(2, 3, 1, 1, '#3a2214'); r(5, 3, 1, 1, '#3a2214'); r(0, 9, 1, 1, skin); r(7, 9, 1, 1, skin); }
+      else if (d === 'left') { r(5, 1, 2, 3, hair); r(2, 3, 1, 1, '#3a2214'); }
+      else { r(1, 1, 2, 3, hair); r(5, 3, 1, 1, '#3a2214'); }
+    }
+    if (c.pose === 'read') { r(7, 4 + f, 4, 5, '#fff'); r(8, 5 + f, 2, 1, '#9aa0a6'); r(8, 7 + f, 2, 1, '#9aa0a6'); }   // 자료 넘겨 보기
+    if (!walk && c.alert) { r(1, -9, 7, 7, '#fff'); r(3, -2, 2, 1, '#fff'); r(4, -8, 1, 3, '#d8443a'); r(4, -4, 1, 1, '#d8443a'); }   // 사람이 봐야 할 일
+    else if (!walk && c.talk >= 0 && (OF.t >> 4) % OF.meetN === c.talk) {   // 회의 말풍선: 옆 사람을 안 가리게 바깥쪽
+      const bx = c.face === 'right' ? -9 : c.face === 'left' ? 9 : 0, by = c.face === 'up' ? -7 : 0;
+      r(bx, by, 8, 5, '#fff'); [1, 3, 5].forEach(dx => r(bx + dx + 1, by + 2, 1, 1, '#1f2a44')); }
+  }
+  function ofDraw(cv) {
+    const g = cv.getContext('2d'), r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, f = OF.t >> 3 & 1, busy = OF.want.map(w => w.at === 'desk' && w.pose !== 'stand');
+    for (let y = 20; y < OF_H; y += 8) for (let x = 0; x < OF_W; x += 8) r(x, y, 8, 8, (x + y >> 3) & 1 ? '#d9cdb4' : '#e3d8c1');   // 사무실 바닥
+    r(138, 20, 86, 64, '#8fa3c4'); for (let y = 20; y < 84; y += 4) r(138, y, 86, 1, '#86a0c0');   // 회의실 카펫
+    r(0, 96, 132, 40, '#b9d3b0'); r(138, 96, 86, 40, '#c7d0dd');   // 휴게실
+    r(0, 0, OF_W, 20, '#c9d3e3'); r(0, 18, OF_W, 2, '#8a9bb5'); r(136, 0, 2, 20, '#8a9bb5');
+    [[8, 4], [64, 4]].forEach(([x, y]) => { r(x, y, 44, 10, '#5b6f8f'); r(x + 1, y + 1, 42, 8, '#9fdcef'); r(x + 22, y + 1, 1, 8, '#5b6f8f'); r(x + 4, y + 5, 6, 4, '#7cc3db'); r(x + 28, y + 3, 5, 6, '#6fb8d1'); });
+    r(118, 4, 10, 10, '#2b3a6b'); r(119, 5, 8, 8, '#fff'); r(122, 6, 1, 4, '#2b3a6b'); r(122, 9, 3, 1, '#d8443a');   // 벽시계
+    r(160, 3, 40, 13, '#e9eef6'); r(160, 15, 40, 1, '#9aa0a6'); [[164, 9, 3], [168, 7, 5], [172, 10, 2], [176, 6, 6], [180, 8, 4], [184, 5, 7]].forEach(([x, y, h]) => r(x, y, 2, h, '#2f9e44'));   // 회의실 화이트보드
+    if (OF.meetN) r(161, 4, 38, 1, '#f2b533');
+    r(158, 30, 40, 30, '#8a5a3a'); r(159, 31, 38, 27, '#a8724a'); r(158, 58, 40, 2, '#6b4226'); r(168, 40, 8, 6, '#fff'); r(180, 42, 8, 6, '#fff');   // 회의 테이블
+    OF_DESK.forEach(([cx, sy], i) => {   // 책상·모니터 (모니터는 앉은 사람 쪽을 봄 = 화면이 보임)
+      const dy = sy - 4; r(cx - 10, dy, 20, 6, '#8a5a3a'); r(cx - 10, dy + 5, 20, 1, '#6b4226'); r(cx - 6, dy - 8, 12, 8, '#2b2f4a'); r(cx - 1, dy, 2, 1, '#2b2f4a');
+      r(cx - 5, dy - 7, 10, 6, busy[i] ? '#0f1a33' : '#3d4470');
+      if (busy[i]) { const sc = DESKS[i][4]; r(cx - 4, dy - 6 + (OF.t >> 2) % 5, 8, 1, sc); r(cx - 4, dy - 3, 4, 1, sc); }
+      r(cx + 5, dy + 1, 3, 2, '#fff');
+    });
+    r(8, 98, 38, 6, '#3d7bd9'); r(6, 98, 2, 14, '#2b5fae'); r(46, 98, 2, 14, '#2b5fae'); r(8, 104, 38, 8, '#5b8fe0');   // 소파
+    r(12, 118, 30, 6, '#8a5a3a'); r(22, 117, 4, 2, '#fff');
+    r(58, 98, 6, 12, '#e9eef6'); r(59, 99, 4, 4, '#7db8ff');   // 정수기
+    r(84, 96, 26, 10, '#6b4226'); [['#d8443a', 86], ['#3d7bd9', 89], ['#f2b533', 92], ['#2f9e44', 95], ['#b48cd9', 98], ['#d8443a', 102]].forEach(([c, x]) => r(x, 97, 2, 8, c));   // 책장
+    r(150, 98, 50, 8, '#9aa0a6'); r(150, 96, 50, 2, '#e9eef6'); r(156, 92, 6, 5, '#2b2f4a'); r(158, 90, 2, 2, '#d8443a');   // 탕비실 (커피 머신)
+    [[118, 100], [214, 98], [214, 24], [2, 24]].forEach(([x, y]) => { r(x, y + 6, 6, 6, '#b8722a'); r(x - 1, y, 8, 6, '#2f9e44'); r(x + 2, y - 2, 2, 3, '#4caf50'); });   // 화분
+    OF.chars.map((c, i) => [c, i]).sort((a, b) => a[0].y - b[0].y).forEach(([c, i]) => ofChar(g, c, DESKS[i], (f + i) & 1));
+  }
+  function ofStep() {
+    OF.chars.forEach(c => {
+      if (!c.path.length) return;
+      const [tx, ty] = c.path[0], dx = Math.sign(tx - c.x), dy = Math.sign(ty - c.y);
+      if (!dx && !dy) { c.path.shift(); return; }
+      c.dir = dx ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+      c.x += dx; if (!dx) c.y += dy;
+    });
+  }
+  let ofLast = 0;
+  function ofLoop(ts) {
+    requestAnimationFrame(ofLoop);
+    const cv = el('ofc');
+    if (!cv || !OF.chars || !cv.offsetParent || ts - ofLast < 40) return;   // 안 보이면 안 그림
+    ofLast = ts;
+    if (ofReduce()) { if (cv.dataset.drawn === '1') return; OF.chars.forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = p; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
+    else { OF.t++; ofStep(); }
+    ofDraw(cv); cv.dataset.drawn = '1';
+  }
+  requestAnimationFrame(ofLoop);
+  // 새 상태 → 목표 자리. 처음 열 때는 걷지 않고 바로 그 자리 (봇이 안 한 이동을 보이지 않게)
+  function ofSet(want) {
+    const spot = (w, i) => w.at === 'desk' ? [OF_DESK[i][0] - 4, OF_DESK[i][1], 'up'] : w.at === 'meet' ? OF_MEET[w.seat] : OF_REST[i];
+    if (!OF.chars) OF.chars = want.map((w, i) => { const [x, y, face] = spot(w, i); return { x, y, face, dir: face, path: [] }; });
+    want.forEach((w, i) => {
+      const c = OF.chars[i], [x, y, face] = spot(w, i), end = c.path.length ? c.path[c.path.length - 1] : [c.x, c.y];
+      if (end[0] !== x || end[1] !== y) c.path = ofPath(Math.round(c.x), Math.round(c.y), x, y);
+      Object.assign(c, { face, pose: w.at === 'rest' ? (OF_REST[i][3] ? 'sit' : 'stand') : w.pose, alert: !!w.alert, talk: w.at === 'meet' ? w.seat : -1 });
+    });
+    OF.want = want; OF.meetN = want.filter(w => w.at === 'meet').length;
+  }
+  const ofNy = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
+    return [`${p.year}-${p.month}-${p.day}`, +p.hour * 60 + +p.minute]; };
+  const OF_MEET_MIN = 10;   // 봇이 진입 판단을 남긴 뒤 몇 분 동안 회의 테이블에 모여 있나
+  // 지금 회의 중인 판단: 오늘(뉴욕) journal·보유에 남은 가장 최근 판단이 10분 안. 참석자는 그 판단이 실제로 거친 단계 담당만 (engine _try 순서, DB_STAGE)
+  function ofMeeting(L, v) {
+    const [day, now] = ofNy(), d = dbDecisions(L, v).find(x => x.date === day && /^\d\d:\d\d/.test(x.time || ''));
+    if (!d) return null;
+    const age = now - (+d.time.slice(0, 2) * 60 + +d.time.slice(3, 5));
+    if (age < 0 || age > OF_MEET_MIN) return null;
+    const st = d.kind === 'skip' ? dbStage(d.reason) : 9, who = [0, 1];
+    if (st < 0) { if (/^하루 진입 수 한도/.test(d.reason)) who.push(5); }
+    else { who.push(2); if (d.odds) who.push(3); if (st >= 1) who.push(4); if (st >= 2) who.push(5); if (st >= 4) who.push(7); if (st >= 7) who.push(6); }
+    return { d, who };
+  }
+  // 상태 줄: [글, 자리에서 일하나?] 9개. 금액은 잠금 해제(v)일 때만
   function officeHtml(L, v, W, wout) {
     const s = v || L, items = (W && W.items) || [], pos = plist(v || L), on = !!(W && !wout);
     const live = items.filter(it => !it.error && !it.spent && num(it.pctOver) !== null).sort((a, b) => num(b.pctOver) - num(a.pctOver));
@@ -2065,25 +2133,34 @@
     const last = pos[pos.length - 1] || (v && v.trades && v.trades[0]);
     const oddsKo = koOdds(last && last.basis && last.basis.odds);
     const p = data.position || {}, ns = data.nextSession, t = num(p.t);
-    const lines = [
+    const lines = [   // 두 번째 값: 봇이 지금 그 일을 하는 중일 때만 true (재현·수량·뉴스·주문은 진입 판단 때만 → 회의로 보임)
       [!W ? '장 시작 전 · 대기' : wout ? `오늘 스캔 끝 · ${items.length}종목` : `${items.length}종목 5분봉 훑는 중`, on],
       [wout ? '오늘 진입 시간 끝' : s.status === 'paused' ? '신규 진입 멈춤' : live[0] ? (num(live[0].pctOver) > 0 ? `${live[0].symbol} 타점 돌파` : `${live[0].symbol} 타점까지 ${(-num(live[0].pctOver)).toFixed(2)}%`) : '노릴 종목 없음', on && !!live[0]],
       [pos.length ? `${pos.map(q => q.symbol).join('·')} 손절·목표 지킴` : '보유 없음 · 대기', pos.length > 0],
-      [oddsKo && last ? `${last.symbol} 과거 재현 ${oddsKo}` : '후보마다 60일 재현', on],
-      [v ? (pos.length && last && last.qty ? `${last.symbol} ${qty(last.qty)}주로 맞춤` : `장부 ${usd(v.equity)}`) : `진입 ${s.entries}/${s.maxTrades}회`, on || pos.length > 0],
-      [v ? `손익 ${usd(v.todayPnl)} / 한도 -${usd(v.maxDailyLoss)}` : { active: '한도 안 · 정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s.status] || String(s.status || ''), s.status !== 'paused' && on],
-      [`오늘 ${s.paper ? '모의 ' : ''}진입 ${s.entries}건`, pos.length > 0],
-      [newsHit[0] ? `${newsHit[0].symbol} ${NEWS[newsHit[0].news]} → 안 삼` : newsSkip ? `${newsSkip.symbol || ''} ${newsSkip.reason}` : on ? '진입 직전 야후 24시간 확인' : '쉬는 중', on || !!newsHit[0]],
+      [oddsKo && last ? `${last.symbol} 과거 재현 ${oddsKo}` : '후보마다 60일 재현', false],
+      [v ? (pos.length && last && last.qty ? `${last.symbol} ${qty(last.qty)}주로 맞춤` : `장부 ${usd(v.equity)}`) : `진입 ${s.entries}/${s.maxTrades}회`, false],
+      [v ? `손익 ${usd(v.todayPnl)} / 한도 -${usd(v.maxDailyLoss)}` : { active: '한도 안 · 정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s.status] || String(s.status || ''), on || s.status === 'paused'],
+      [`오늘 ${s.paper ? '모의 ' : ''}진입 ${s.entries}건`, false],
+      [newsHit[0] ? `${newsHit[0].symbol} ${NEWS[newsHit[0].news]} → 안 삼` : newsSkip ? `${newsSkip.symbol || ''} ${newsSkip.reason}` : on ? '진입 직전 야후 24시간 확인' : '쉬는 중', on && !!newsHit[0]],
       [t === null ? '보유 없음 · 다음 장 대기' : `T ${t.toFixed(2)}/${data.splits}${ns ? ` · 주문 ${kst(ns.orderAt).split(' ').pop()}` : ''}`, true],
     ];
-    const n = lines.filter(x => x[1]).length, max = num(s.maxTrades) || 0;
+    const M = ofMeeting(L, v), POSE = ['type', 'type', 'type', 'read', 'type', 'type', 'type', 'read', 'type'];
+    const want = lines.map(([, busy], i) => {
+      const seat = M ? M.who.indexOf(i) : -1;
+      if (seat >= 0) return { at: 'meet', seat };
+      const alert = (i === 5 && s.status === 'paused') || (i === 7 && !!newsHit.find(it => it.news === 'fail'));
+      return busy ? { at: 'desk', pose: POSE[i], alert } : { at: 'rest' };
+    });
+    ofSet(want);
+    const WORD = { desk: '자리에서 일함', meet: '회의 테이블', rest: '휴게실' }, n = want.filter(w => w.at !== 'rest').length, max = num(s.maxTrades) || 0;
     const hp = v && num(v.maxDailyLoss) ? Math.max(0, Math.min(1, (num(v.maxDailyLoss) + Math.min(0, num(v.todayPnl) || 0)) / num(v.maxDailyLoss))) : null;
+    const mt = M && M.d, meetLine = mt ? `<p class="of-meet"><b>회의 중</b> ${esc(mt.symbol)} ${mt.kind === 'skip' ? '건너뛰기' : '진입'} 판단 · 한국 ${esc(kt(mt.date, mt.time))} <button type="button" class="ghost" id="ofMeet" data-day="${esc(mt.date)}" data-key="${esc(mt.key)}">토론룸에서 보기</button></p>` : '';
     return `<section class="office" aria-label="트레이딩룸 상태">
       <h2 class="sign">트레이딩룸 · ${n}명 근무 중</h2>
       <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
-      <div class="desks">${DESKS.map((k, i) => `<div class="desk${lines[i][1] ? '' : ' rest'}"><div><b>${k[0]}</b><br><small>${k[1]}</small></div>
-        <div class="scr">${deskSvg(k, i, lines[i][1])}</div><p>${esc(lines[i][0])}</p></div>`).join('')}</div></section>`;
+      <div class="of-scene"><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 자리 ${want.filter(w => w.at === 'desk').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 휴게실 ${want.filter(w => w.at === 'rest').length}명. 각자 상태는 아래 목록"></canvas></div>${meetLine}
+      <ul class="of-list">${DESKS.map((k, i) => `<li class="${want[i].at}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>${k[0]}</b> <small>${k[1]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : WORD[want[i].at]}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
   }
 
   // trader-timemachine 판정 첫 줄(영문) → 한글
@@ -2489,6 +2566,9 @@
     const day = el('dbDay');
     if (day) day.onchange = () => { dbDay = day.value; dbPick = null; renderDaytrade(); };
     if (again) again.onclick = () => { const n = el('dt-debate'); if (n) dbMark(n.dataset.key, false); dbRun++; renderDaytrade(); };
+    const om = el('ofMeet');   // 픽셀 오피스 회의 → 그 판단을 토론룸에서 펼쳐 봄
+    if (om) om.onclick = () => { dbDay = om.dataset.day; dbPick = om.dataset.key; try { localStorage.setItem(DB_OPEN_KEY, '1'); } catch (e) {} renderDaytrade();
+      const n = el('dt-debate'); if (n) n.scrollIntoView({ behavior: ofReduce() ? 'auto' : 'smooth', block: 'start' }); };
   }
 
   async function load() {
