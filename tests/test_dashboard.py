@@ -299,6 +299,12 @@ class AccountRefreshTest(unittest.TestCase):
         with mock.patch("laoer.__main__.pid_cmdline", return_value="python -m laoer daytrade"), \
                 mock.patch("laoer.__main__.pid_alive", return_value=True):
             self.assertIs(json.loads(dash.alive_bytes(bot))["daytrade"], True)
+            self.assertNotIn("krtrade", json.loads(dash.alive_bytes(bot)))  # 국장 설정 없음
+            from laoer.config import KrtradeConfig
+            bot.cfg = replace(bot.cfg, krtrade=KrtradeConfig(enabled=True, budget_krw=1, skill={}))
+            (sd / "krtrade.pid").write_text("4242")  # 같은 pid 라도 명령줄이 미장 단타면 국장은 꺼진 것
+            doc = json.loads(dash.alive_bytes(bot))
+            self.assertEqual((doc["daytrade"], doc["krtrade"]), (True, False))
 
     def test_alive_off_when_zero_and_failure_waits_for_next_interval(self):
         bot = self.make_bot()

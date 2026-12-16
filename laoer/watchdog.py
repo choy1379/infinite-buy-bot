@@ -1,7 +1,7 @@
 """PC 밖에서 봇이 멈췄는지 보는 감시 (GitHub Actions 가 하루 몇 번 실행).
 
 tecl-data 브랜치의 alive.json(봇이 5분마다 올리는 '살아있음' 시각)이 너무 오래됐거나, 단타가 켜져 있어야 하는데
-프로세스가 죽었거나(alive.json 의 daytrade=false), 터널 주소가 응답하지 않으면
+프로세스가 죽었거나(alive.json 의 daytrade=false 미장, krtrade=false 국장), 터널 주소가 응답하지 않으면
 디스코드로 "봇 멈춘 듯" 알림을 보낸다. 환경변수:
   DISCORD_WEBHOOK_URL  (필수) 알림 보낼 디스코드 웹훅 — 저장소 시크릿
   DASHBOARD_PASSWORD   (선택) 있으면 alive.json 의 잠긴 터널 주소를 열어 응답까지 확인. 없으면 터널 확인은 건너뜀
@@ -75,8 +75,11 @@ def check(env, *, now: datetime | None = None, opener=None) -> list[str]:
     age = (now - at).total_seconds() / 60
     if age > max_age:
         problems.append(f"마지막 살아있음 신호가 {age:.0f}분 전입니다 (기준 {max_age:.0f}분).")
-    elif alive.get("daytrade") is False:  # 봇은 살아 있는데 단타([daytrade] enabled=true)만 꺼짐
-        problems.append("단타 프로세스가 꺼져 있습니다 (TECL 봇은 살아 있음). start-daytrade.cmd 로 다시 켜 주세요.")
+    else:  # 봇은 살아 있는데 시장별 단타만 꺼짐 (켜져 있어야 할 때만 alive.json 에 실림)
+        if alive.get("daytrade") is False:
+            problems.append("미장 단타 프로세스가 꺼져 있습니다 (TECL 봇은 살아 있음). start-daytrade.cmd 로 다시 켜 주세요.")
+        if alive.get("krtrade") is False:
+            problems.append("국장 단타 프로세스가 꺼져 있습니다 (TECL 봇은 살아 있음). start-krtrade.cmd 로 다시 켜 주세요.")
     pw, box = env.get("DASHBOARD_PASSWORD"), alive.get("tunnel")
     if pw and box:
         try:

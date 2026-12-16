@@ -587,6 +587,10 @@ class Dashboard:
         if dt is not None and dt.enabled:  # 단타만 죽은 경우도 PC 밖 감시가 잡게: 켜져 있어야 할 때 프로세스가 살아 있는지만 (true/false)
             from .__main__ import live_daytrade_pid  # 순환 import 방지
             doc["daytrade"] = live_daytrade_pid(cfg.run.state_dir / "daytrade.pid") is not None
+        kt = getattr(cfg, "krtrade", None)
+        if kt is not None and kt.enabled:  # 국장 단타도 따로 (시장별로 꺼진 것을 PC 밖 감시가 잡게)
+            from .__main__ import live_daytrade_pid  # 순환 import 방지
+            doc["krtrade"] = live_daytrade_pid(cfg.run.state_dir / "krtrade.pid", "krtrade") is not None
         return json.dumps(doc, ensure_ascii=False).encode("utf-8")
 
     def beat(self, bot) -> None:

@@ -1,4 +1,4 @@
-"""CLI: python -m laoer {run|daytrade|live|market|plan|order|report|status|dashboard|notify|notify-test|kakao-login}"""
+"""CLI: python -m laoer {run|daytrade|krtrade|live|market|plan|order|report|status|dashboard|notify|notify-test|kakao-login}"""
 
 from __future__ import annotations
 
@@ -130,7 +130,7 @@ def pid_cmdline(pid: int) -> str | None:
         return None
 
 
-def live_daytrade_pid(pidfile: Path) -> int | None:
+def live_daytrade_pid(pidfile: Path, marker: str = "daytrade") -> int | None:
     """daytrade.pid 가 가리키는 살아 있는 프로세스 pid (없거나 죽었거나 나 자신/부모(py 런처)면 None)."""
     try:
         pid = int(pidfile.read_text().strip())
@@ -141,7 +141,7 @@ def live_daytrade_pid(pidfile: Path) -> int | None:
     if not pid_alive(pid):
         return None
     cmd = pid_cmdline(pid)
-    if cmd is not None and "daytrade" not in cmd:  # 다른 프로세스가 pid 를 재사용한 경우
+    if cmd is not None and marker not in cmd:  # 다른 프로세스가 pid 를 재사용한 경우
         return None
     return pid
 
@@ -197,6 +197,41 @@ def cmd_daytrade(cfg: Config, args) -> int:
         except StartRefused as e:  # 다른 모드에 포지션: 알림은 엔진이 보냈다
             print(e)
             return 1
+        finally:
+            try:
+                if pidfile.read_text().strip() == str(os.getpid()):
+                    pidfile.unlink()
+            except OSError:
+                pass
+    return 0
+
+
+def cmd_krtrade(cfg: Config, args) -> int:
+    """국장 단타: 미장 단타·TECL 봇과 별도 프로세스 (state/krtrade.pid, state/krtrade.log, state/krtrade/). 주문은 모의뿐."""
+    from .krtrade.engine import KrTrader
+    from .krtrade.skill import KrSkill
+
+    kt = cfg.krtrade
+    if kt is None or not (kt.enabled or args.status):
+        print("국장 단타가 꺼져 있습니다. config.toml 에 [krtrade] enabled = true 를 넣으세요. (모의 체결만)")
+        return 2
+    pidfile = cfg.run.state_dir / "krtrade.pid"
+    live = live_daytrade_pid(pidfile, "krtrade")
+    if not args.status and live:
+        print(f"국장 단타가 이미 실행 중입니다 (PID {live}). 중복 실행하지 않습니다.")
+        return 1
+    skill = KrSkill(cfg.run.state_dir / "krtrade", kt, cfg.toss.client_id, cfg.toss.client_secret)
+    eng = KrTrader(kt, skill, build_notifier(cfg), cfg.run.state_dir)
+    if args.status:
+        print(eng.status().text())
+    elif args.once:
+        wait = eng.tick()
+        print(eng.status().text())
+        print(f"다음 확인까지 {wait:.0f}초 (--once 라서 여기서 종료)")
+    else:
+        pidfile.write_text(str(os.getpid()))
+        try:
+            eng.run_forever()
         finally:
             try:
                 if pidfile.read_text().strip() == str(os.getpid()):
@@ -343,6 +378,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--revert", action="store_true", help="주간 자기조정을 직전 설정으로 되돌림 (단타가 멈춘 상태에서만)")
     p.add_argument("--once", action="store_true", help="시작 정리 + 한 번 확인 + 상태 출력 후 종료 (모의 리허설용, dry_run = true 일 때만)")
     p.add_argument("--enabled-check", action="store_true", help=argparse.SUPPRESS)  # start.cmd 용: 켜져 있으면 0, 아니면 1
+    p = sub.add_parser("krtrade", help="국장 단타 봇 (미장 단타·TECL 봇과 별도 프로세스, 모의 체결만). 인자 없이 쓰면 상시 실행")
+    p.add_argument("--status", action="store_true", help="상태만 보여줌")
+    p.add_argument("--once", action="store_true", help="한 번 확인 + 상태 출력 후 종료")
+    p.add_argument("--enabled-check", action="store_true", help=argparse.SUPPRESS)  # start.cmd 용
     sub.add_parser("kakao-login", help="카카오 '나에게 보내기' 토큰 발급")
     sub.add_parser("market", help="'시장' 탭 선물 시세가 받아지는지 확인 (설정 불필요)")
     p = sub.add_parser("realized", help="봇 밖에서 판 종목의 실현 손익을 기록하고 보여줌")
@@ -368,7 +407,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "daytrade" and args.enabled_check:  # start.cmd 가 단타도 켤지 묻는다 (로그·토스 호출 없음)
         on = cfg.daytrade is not None and cfg.daytrade.enabled and not cfg.daytrade_error
         return 0 if on else 1
-    setup_logging(cfg.run.state_dir, args.verbose, "daytrade.log" if args.cmd == "daytrade" else "bot.log")
+    if args.cmd == "krtrade" and args.enabled_check:
+        return 0 if cfg.krtrade is not None and cfg.krtrade.enabled and not cfg.krtrade_error else 1
+    setup_logging(cfg.run.state_dir, args.verbose, {"daytrade": "daytrade.log", "krtrade": "krtrade.log"}.get(args.cmd, "bot.log"))
+
+    if args.cmd == "krtrade":
+        if cfg.krtrade_error:
+            print(f"설정 오류: {cfg.krtrade_error}", file=sys.stderr)
+            return 2
+        return cmd_krtrade(cfg, args)
 
     if args.cmd == "daytrade":
         if getattr(cfg, "daytrade_error", None):

@@ -7,4 +7,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "$q = @(); if ('%~1' -eq 
 set "TECL_RC=%ERRORLEVEL%"
 rem Daytrade: only when [daytrade] enabled = true. Never affects the TECL start above (failures ignored).
 %PY% -m laoer daytrade --enabled-check >nul 2>nul && (call "%~dp0start-daytrade.cmd" || ver >nul)
+rem KR daytrade (paper): only when [krtrade] enabled = true. Separate process; failures ignored.
+%PY% -m laoer krtrade --enabled-check >nul 2>nul && (call "%~dp0start-krtrade.cmd" || ver >nul)
 exit /b %TECL_RC%
