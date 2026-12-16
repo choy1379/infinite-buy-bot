@@ -2,13 +2,15 @@
 
 tick 한 번 = 할 일을 하고 다음에 깨어날 때까지의 초를 돌려준다 (안에서 자지 않는다; 진입 주문
 2분 대기와 청산 매도 확인은 broker 가 자기 sleep 으로 한다).
+포지션을 든 동안 느린 외부 호출(스캔·timemachine·뉴스·AI·진입 체결 대기)은 `_guarded` 로 작업 스레드에서 돌리고, 그동안 이
+스레드가 watch_sec 마다 손절·목표·청산 시각을 본다. 매도·상태 변경·저장은 이 스레드 하나만 한다.
 
 순서: 열린 포지션·진입 주문 감시(5초) → 장 일정 → 끝난 날 결과·복기(하루 1번) → 토요일 KST 주간
 조정(주 1번, 세션 밖에서만) → 새 세션 준비(감시 목록도 장 전에) → 5분봉이 닫히면 스캔 →
 후보마다 exit→timemachine→size→risk→토스 1분봉 돌파 재확인→AI→enter→arm_target.
 
 안전 규칙
-- 감시가 먼저다. 스캔·일정·알림 오류가 손절 감시를 막지 않게 단계마다 예외를 따로 잡는다.
+- 감시가 먼저다. 스캔·일정·알림 오류가 손절 감시를 막지 않게 단계마다 예외를 따로 잡고, 느린 호출 중에도 감시가 돈다.
 - 포지션은 여러 개 (daytrader 스킬엔 동시 보유 수 제한이 없음: 한도는 스킬 size·risk 가 거래당 손실·종목 비중·
   주문 금액·현금 여유·하루 손실·하루 진입 수로 잰다). 스캔과 AI 판단은 미확인 진입 주문이 없을 때만.
   이미 든 종목은 다시 사지 않는다 (손절·목표 주문이 종목 단위라 겹치면 수량이 꼬임).
@@ -22,6 +24,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from dataclasses import asdict, fields, replace
 from datetime import datetime, timedelta, timezone
@@ -185,6 +188,7 @@ class DayTrader:
         self._tp_lookup_at: dict[str, datetime] = {}  # 종목별 목표 주문 다시 찾기 시각
         self._watched_at: datetime | None = None  # 마지막 포지션 감시 (스캔 중간 감시 간격용)
         self._ai_fail_bar: datetime | None = None
+        self._guard_poll = float(self.dt.watch_sec)  # 느린 호출 중 감시 간격 (실제 초, 테스트가 줄인다)
         self.state = self._load()
         self.positions: list[Position] = [pos_from_json(d) for d in self.state["positions"]]
 
@@ -589,7 +593,7 @@ class DayTrader:
             return self._set_watch(bar_end, "pending" if self.unsettled() else "paused")
         # 스킬 risk 전에 엔진에서도 막는다. 다 써도 스캔은 돌려 돌파 후보를 사유와 함께 journal 에 남긴다 (trader-risk: BLOCK 은 사유와 함께)
         full = len(day["entries"]) >= self.dt.max_trades_per_day
-        if full and self.positions:  # 스캔(20~60초) 동안 손절 확인이 멈추니, 기록보다 든 포지션 감시가 먼저
+        if full and self.positions:  # 진입 못 할 기록용 스캔은 보유 중엔 안 한다 (토스·야후 호출을 감시 몫으로)
             return self._set_watch(bar_end, "max_trades")
         wl = self._watchlist(w)[:WATCHLIST_MAX]  # daily_watchlist 는 거래대금 순
         if not wl:  # orb_hits([]) 는 스킬 기본 목록을 쓰므로 부르지 않는다
@@ -598,9 +602,7 @@ class DayTrader:
         blocked = self.blocked()
         t0 = time.monotonic()
         self._watch_due()
-        # shortcut: 스캔(스킬 orb, 보통 20~60초)·실거래 진입 체결 대기(최대 entry_timeout_sec) 동안은 든 포지션 손절 확인이
-        # 멈춘다 (모의는 진입이 즉시). 실거래로 바꾸기 전에 감시를 따로 스레드로 돌리거나 토스 손절 주문을 걸 것
-        hits = self.skill.orb_hits(wl)
+        hits = self._guarded(self.skill.orb_hits, wl)  # 스캔(보통 20~60초) 동안에도 든 포지션 감시
         scan_sec = round(time.monotonic() - t0, 1)
         log.info("orb 스캔 %d종목 %.1f초", len(wl), scan_sec)
         self._scan["scanSec"] = scan_sec
@@ -729,7 +731,7 @@ class DayTrader:
             self._skip(sym, "스킬 진입 조건 미달 (거래량 배수 또는 계획 거부)")
             return "next"
         try:
-            verdict = self.skill.timemachine(plan)
+            verdict = self._guarded(self.skill.timemachine, plan)
         except SkillError as e:
             verdict = f"timemachine 실패: {e}"[:300]
         limits = self._limits()
@@ -768,7 +770,7 @@ class DayTrader:
             self._skip(sym, why)
             return "next"
         try:  # 최근 24시간 야후 헤드라인 (SEC 안 씀). 못 받으면 확인 못 한 채 사지 않는다
-            news = self.skill.news(sym)
+            news = self._guarded(self.skill.news, sym)
         except SkillError as e:
             log.info("%s 뉴스 확인 실패: %s", sym, e)
             return self._news_skip(sym, "fail", f"뉴스 확인 실패 ({e})")
@@ -787,7 +789,7 @@ class DayTrader:
                             "max_loss": str(plan.risk_per_share * qty)},
                    "timemachine": verdict, "news": json.dumps(news, ensure_ascii=False)[:4000], "params": p,
                    "today": {"entries": len(entries), "equity": str(self.ledger.equity())}}
-            d = self.ai.decide(ctx)
+            d = self._guarded(self.ai.decide, ctx)
             self._check_ai()
             if not d.go:
                 self._skip(sym, f"AI: {d.reason}")
@@ -856,7 +858,7 @@ class DayTrader:
         ambiguous: TossError | None = None
         for attempt in range(ENTER_TRIES):
             try:
-                pos = self.broker.enter(sym, qty, plan.entry, self.dt.entry_timeout_sec, date, n)
+                pos = self._guarded(self.broker.enter, sym, qty, plan.entry, self.dt.entry_timeout_sec, date, n)
                 break
             except BrokerError as e:
                 self._record_entry(sym, qty, plan, "unknown")
@@ -1030,12 +1032,41 @@ class DayTrader:
                                or (self.clock() - self._watched_at).total_seconds() >= self.dt.watch_sec):
             self._stage(self._watch)
 
+    def _guarded(self, fn, *args):
+        """fn(*args) 를 부르되, 든 포지션이 있으면 작업 스레드에서 돌리고 끝날 때까지 이 스레드가 watch_sec 마다
+        포지션만 감시한다 (손절·목표·청산 시각). fn 은 엔진 상태를 바꾸지 않는 외부 호출만 넘긴다: 매도·상태 저장은
+        이 스레드 하나만 하니 같은 포지션을 두 번 팔거나 상태 파일이 꼬이지 않는다. 진입 대기 중 미확인 진입
+        정리(_settle_pending)는 돌리지 않는다 (그 주문이 지금 작업 스레드에서 진행 중)."""
+        if not self.positions:
+            return fn(*args)
+        out: dict = {}
+
+        def run():
+            try:
+                out["v"] = fn(*args)
+            except BaseException as e:  # noqa: BLE001 — 호출한 쪽에서 그대로 다시 던진다
+                out["e"] = e
+
+        t = threading.Thread(target=run, name="dt-slow", daemon=True)
+        t.start()
+        while t.is_alive():
+            t.join(self._guard_poll)
+            if t.is_alive():
+                self._stage(self._watch_positions)
+        if "e" in out:
+            raise out["e"]
+        return out.get("v")
+
     def _watch(self) -> None:
         self._watched_at = self.clock()
         if self.state.get("pending_entry"):
             self._settle_pending()
         if self.state.get("entry_watch"):
             self._watch_entry_order()
+        self._watch_positions()
+
+    def _watch_positions(self) -> None:
+        self._watched_at = self.clock()
         for pos in list(self.positions):  # 한 종목의 오류가 다른 종목 감시를 막지 않게
             try:
                 self._watch_pos(pos)

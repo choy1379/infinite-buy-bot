@@ -1319,6 +1319,47 @@ class FinalFixTest(unittest.TestCase):
         st = json.loads(self.eng.path.read_text(encoding="utf-8"))["paper"]
         self.assertEqual([p["symbol"] for p in st["positions"]], ["NVDA"])
 
+    def test_stop_fires_while_scan_is_slow(self):
+        """보유 중 스캔이 오래 걸려도(작업 스레드) 메인 스레드가 손절을 본다. 매도는 한 번만, 상태 파일엔 남지 않음."""
+        import threading
+        self.make()
+        self.eng._guard_poll = 0.01
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual([p.symbol for p in self.eng.positions], ["NVDA"])
+        closed = threading.Event()
+        cap_send = self.cap.send
+
+        def send(m):
+            cap_send(m)
+            if m.title.startswith("[단타] 청산 NVDA 손절"):
+                closed.set()
+        self.cap.send = send
+
+        def slow_scan():  # 스캔 도중 가격이 손절 아래로: 스캔이 끝나기 전에 청산돼야 한다
+            self.toss.prices["NVDA"] = D("90")
+            self.assertTrue(closed.wait(5), "스캔 중 손절 감시가 멈춤")
+        self.skill.on_orb = slow_scan
+        self.skill.hits = []
+        self.at(et(10, 5, 5))
+        self.assertEqual(self.eng.positions, [])
+        self.assertEqual(sum(t.startswith("[단타] 청산 NVDA") for t in self.cap.titles()), 1)
+        st = json.loads(self.eng.path.read_text(encoding="utf-8"))["paper"]
+        self.assertEqual(st["positions"], [])
+
+    def test_guarded_reraises_worker_error(self):
+        self.make()
+        self.eng.positions = [Position("NVDA", 1, D("100"), D("90"), D("110"), None, et(10, 0).isoformat(), None, 1,
+                                       date=DAY)]
+        self.eng.positions[0].flat_by = et(15, 55).isoformat()
+
+        def boom():
+            raise SkillError("x")
+        with self.assertRaises(SkillError):
+            self.eng._guarded(boom)
+
     def test_old_single_position_state_is_carried_over(self):
         """예전 상태 파일(position + pos_flat_by) 을 positions 로 이어받는다 (재배포 때 SHOP 보유 유지)."""
         self.make()
