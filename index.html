@@ -477,6 +477,10 @@
   .office .coins i { width: 14px; height: 14px; background: #3d4470; box-shadow: 0 0 0 2px #141a2e; }
   .office .coins i.on { background: #f2b533; }
   .of-scene { margin: 0 4px; max-width: 896px; box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
+  .of-scene { position: relative; overflow: hidden; }
+  .of-tags span { position: absolute; left: 0; top: 0; font-size: 10px; line-height: 1.1; padding: 1px 3px; color: #fff8e7; background: rgb(15 26 51 / .85);
+    border-left: 3px solid var(--c); white-space: nowrap; pointer-events: none; will-change: transform; }
+  .of-tags span.alert { background: #d8443a; } .of-tags span.say { background: #f2b533; color: #1f2a44; }
   .of-scene canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #1e2235; }
   .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
   .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; }
@@ -2066,9 +2070,23 @@
     g.save(); if (d === 'left') { g.translate(x + 16, 0); g.scale(-1, 1); g.drawImage(OF_IMG[`characters/char_${i}`], col * 16, row * 32, 16, 32, 0, y, 16, 32); }
     else g.drawImage(OF_IMG[`characters/char_${i}`], col * 16, row * 32, 16, 32, x, y, 16, 32);
     g.restore();
-    const r = (dx, dy, w, h, colr) => { g.fillStyle = colr; g.fillRect(x + dx, y + dy, w, h); };
-    if (!walk && c.alert) { r(4, -9, 9, 9, '#1f2a44'); r(5, -8, 7, 7, '#fff'); r(8, -7, 1, 3, '#d8443a'); r(8, -3, 1, 1, '#d8443a'); }   // 사람이 봐야 할 일
-    else if (!walk && c.talk >= 0 && Math.floor(tick / 48) % OF.meetN === c.talk) { r(3, -7, 11, 7, '#1f2a44'); r(4, -6, 9, 5, '#fff'); [5, 7, 9].forEach(dx => r(dx + 1, -4, 1, 1, '#1f2a44')); }
+  }
+  // 이름표: 캔버스 위 HTML (휴대폰에서도 읽히게). 겹치면 뒤(위쪽) 사람 것이 위로 비켜 쌓임. 확인 필요 = 빨강, 회의에서 말하는 차례 = 노랑
+  const OF_TAG = ['스캐너', '진입', '청산', '타임머신', '예산', '리스크', '주문', '뉴스', 'TECL'];
+  function ofTags(cv) {
+    const box = cv.parentElement.querySelector('.of-tags'), k = cv.clientWidth / OF_W, placed = [];
+    if (!box) return;
+    OF.chars.map((c, i) => [c, i]).sort((a, b) => b[0].y - a[0].y).forEach(([c, i]) => {
+      const t = box.children[i], walk = c.path.length > 0, w = t.offsetWidth, h = t.offsetHeight, x = (c.x + 8) * k;
+      const hit = y => placed.some(p => Math.abs(p.x - x) < (p.w + w) / 2 + 1 && Math.abs(p.y - y) < h + 1);
+      let y = (c.y - OF_T + (!walk && c.pose !== 'stand' ? 6 : 0) + 3) * k;
+      const below = (c.y + OF_T + 2) * k + h;   // 머리 위가 막히면 발밑, 그것도 막히면 위로 쌓음
+      if (hit(y) && !hit(below) && below <= cv.clientHeight) y = below;
+      else while (hit(y)) y -= h + 1;
+      placed.push({ x, y, w });
+      t.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
+      t.className = !walk && c.alert ? 'alert' : !walk && c.talk >= 0 && Math.floor(OF.t / 48) % OF.meetN === c.talk ? 'say' : '';
+    });
   }
   function ofDraw(cv) {
     const g = cv.getContext('2d'), on = OF.want.map(w => w.at === 'desk');
@@ -2078,6 +2096,7 @@
       const im = side ? OF_IMG.pc_side : OF_IMG[lit ? `pc_front_on_${1 + Math.floor(OF.t / 8) % 3}` : 'pc_front_off'];
       g.save(); if (side < 0) { g.translate(c * OF_T * 2 + 16, 0); g.scale(-1, 1); } g.drawImage(im, c * OF_T, r * OF_T); g.restore(); });
     OF.chars.map((c, i) => [c, i]).sort((a, b) => a[0].y - b[0].y).forEach(([c, i]) => ofChar(g, c, i));
+    ofTags(cv);
   }
   const OF_SPEED = 48 / 30;   // pixel-agents 걷기 48px/초, 30프레임
   function ofStep() {
@@ -2095,9 +2114,9 @@
     const cv = el('ofc');
     if (!cv || !OF.ready || !OF.chars || !cv.offsetParent || ts - ofLast < 33) return;   // 안 보이면 안 그림
     ofLast = ts;
-    if (ofReduce()) { if (cv.dataset.drawn === '1') return; OF.chars.forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
+    if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; OF.chars.forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
     else { OF.t++; ofStep(); }
-    ofDraw(cv); cv.dataset.drawn = '1';
+    ofDraw(cv); cv.dataset.drawn = String(cv.clientWidth);   // 폭이 바뀌면(화면 회전) 동작 줄이기에서도 이름표 다시 놓음
   }
   requestAnimationFrame(ofLoop);
   // 새 상태 → 목표 자리. 처음 열 때는 걷지 않고 바로 그 자리 (봇이 안 한 이동을 보이지 않게)
@@ -2160,7 +2179,7 @@
       <h2 class="sign">트레이딩룸 · ${n}명 근무 중</h2>
       <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
-      <div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 자리 ${want.filter(w => w.at === 'desk').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 휴게실 ${want.filter(w => w.at === 'rest').length}명. 각자 상태는 아래 목록"></canvas></div>${meetLine}
+      <div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 자리 ${want.filter(w => w.at === 'desk').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 휴게실 ${want.filter(w => w.at === 'rest').length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" aria-hidden="true">${DESKS.map((k, i) => `<span style="--c:${k[2]}">${OF_TAG[i]}</span>`).join('')}</div></div>${meetLine}
       <ul class="of-list">${DESKS.map((k, i) => `<li class="${want[i].at}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>${k[0]}</b> <small>${k[1]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : WORD[want[i].at]}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
   }
 
