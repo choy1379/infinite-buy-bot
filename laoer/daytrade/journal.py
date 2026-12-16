@@ -43,15 +43,24 @@ RISK_KEYS = ("stop", "loss", "target", "reward", "daily loss", "trades", "daily 
              "position", "size", "price", "blocked", "window", "asset", "short", "format")
 
 
+# 국장 trader-kr-risk BLOCK 사유의 분류 단어 (check.py '손실: ...', '시간: ...'). 국장 엔진이 남기는 'BLOCK: ...' · '위험 점검 다시 BLOCK: ...' 에만 씀
+KR_RISK_KEYS = ("상태 모름", "종목", "유의", "형식", "계획 날짜", "공매도", "가격", "차단 목록", "금액", "현금", "종목 한도", "손절",
+                "비용", "손실", "목표", "손익비", "가격제한", "하루 손실", "거래 수", "중복", "하루 주문", "시간", "공시")
+RISK_HEADS = (("risk BLOCK:", RISK_KEYS), ("위험 점검 다시 BLOCK:", KR_RISK_KEYS), ("BLOCK:", KR_RISK_KEYS))  # 미장 / 국장 (시장마다 제 목록만)
+
+
 def risk_why(text) -> list[str]:
-    """'risk BLOCK: loss: ...; reward:risk: ...' → ['loss', 'reward']. 분류 단어만 (금액·수량·종목 글은 안 나감), 모르면 ['other']."""
+    """'risk BLOCK: loss: ...; reward:risk: ...' → ['loss', 'reward'] (국장 'BLOCK: 손실: ...' → ['손실']).
+    분류 단어만 (금액·수량·종목 글은 안 나감), 모르면 ['other']."""
     t = str(text or "")
-    if not t.startswith("risk BLOCK:"):
+    head, keys = next(((h, k) for h, k in RISK_HEADS if t.startswith(h)), (None, None))
+    if head is None:
         return []
     out = []
-    for part in t[len("risk BLOCK:"):].split(";"):
-        k = part.split(":", 1)[0].strip().lower()
-        if k in RISK_KEYS and k not in out:
+    for part in t[len(head):].split(";"):
+        k = part.split(":", 1)[0].strip()
+        k = k.lower() if keys is RISK_KEYS else k
+        if k in keys and k not in out:
             out.append(k)
     return out or ["other"]
 

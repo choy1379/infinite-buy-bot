@@ -177,13 +177,19 @@ class KrEngineTest(unittest.TestCase):
     def test_public_state_has_no_money_and_is_separate(self):
         from laoer.dashboard import krtrade_public
         self.skill.prices["005930"] = D("72300")
-        self.run_scan(cand(), cand(symbol="000660", verdict="주문 없음", reasons=["가격이 올라 손실 한도 초과: 60,000 > 50,000원"]))
+        self.run_scan(cand(), cand(symbol="000660", verdict="주문 없음", reasons=["가격이 올라 손실 한도 초과: 60,000 > 50,000원"]),
+                      cand(symbol="035720", verdict="BLOCK", reasons=["손실: 30주 x 위험 2,000원 = 손절 때 60,000, 거래당 최대 손실 50,000 초과",
+                                                                        "손익비: 비용 뺀 손익비 1.20 가 최소 1.5 미만"]))
         pub = krtrade_public(Path(self.tmp.name), kt())
         text = json.dumps(pub, ensure_ascii=False)
         self.assertEqual((pub["market"], pub["entries"], pub["positions"][0]["symbol"]), ("KR", 1, "005930"))
         for leak in ("72,", "72300", "72400", "50,000", "qty", "cash", "5000000"):
             self.assertNotIn(leak, text)
         self.assertEqual(pub["skipped"][0]["reason"], "주문 없음")
+        self.assertNotIn("risk", pub["skipped"][0])
+        self.assertEqual((pub["skipped"][1]["reason"], pub["skipped"][1]["risk"]), ("BLOCK", ["손실", "손익비"]))  # 분류어만, 금액 없음
+        for leak in ("60,000", "2,000", "30주", "1.20"):
+            self.assertNotIn(leak, text)
         self.assertIsNone(krtrade_public(Path(self.tmp.name), kt(enabled=False)))
 
     def test_state_survives_restart(self):

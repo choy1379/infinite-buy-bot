@@ -69,6 +69,11 @@ class JournalTest(unittest.TestCase):
                          ["cash", "reward"])
         self.assertEqual(J.risk_why("risk BLOCK: mystery 12 shares $500"), ["other"])
         self.assertEqual(J.risk_why("risk 실패: boom"), [])
+        # 국장: 국장 목록만 (미장 단어는 국장 기록에서 안 잡힘, 금액은 안 나감)
+        self.assertEqual(J.risk_why("위험 점검 다시 BLOCK: 하루 손실: 오늘 이미 10,000원; 시간: 14:50 뒤에는 새로 진입하지 않습니다"), ["하루 손실", "시간"])
+        self.assertEqual(J.risk_why("BLOCK: cash: needs $900"), ["other"])
+        self.assertEqual(J.risk_why("risk BLOCK: 손실: 1"), ["other"])
+        self.assertEqual(J.risk_why("주문 없음: 수량이 0입니다"), [])
         blob = json.dumps(pub, ensure_ascii=False)
         for leak in ("100.2", "12-share", "12주", "4,440"):
             self.assertNotIn(leak, blob)
