@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="light dark">
-<title>TECL 무한매수</title>
+<title>트레이딩 봇 대시보드</title>
 <script>try { const t = localStorage.getItem('ibb-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -586,7 +586,7 @@
 <body>
 <main>
   <div class="top">
-    <h1>TECL 무한매수<small id="subtitle">라오어 무한매수법 · 토스증권 자동매매</small></h1>
+    <h1>트레이딩 봇 대시보드<small id="subtitle">TECL 무한매수 · 미장 단타 · 국장 단타 · 토스증권</small></h1>
     <div class="topr"><div class="status" id="status"><span class="pill idle">불러오는 중</span></div>
       <button type="button" class="ghost theme" id="theme-btn" aria-label="화면 밝기 바꾸기"></button></div>
   </div>
@@ -2030,7 +2030,6 @@
 
   function render() {
     if (!data) return;
-    el('subtitle').textContent = `라오어 ${data.splits}분할 · 토스증권`;
     renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); renderPaper();
     updateLed(); tickClock();
   }
