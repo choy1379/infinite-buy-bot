@@ -190,6 +190,8 @@ class KrEngineTest(unittest.TestCase):
         self.assertEqual((pub["skipped"][1]["reason"], pub["skipped"][1]["risk"]), ("BLOCK", ["손실", "손익비"]))  # 분류어만, 금액 없음
         for leak in ("60,000", "2,000", "30주", "1.20"):
             self.assertNotIn(leak, text)
+        self.assertEqual({r["kind"] for r in pub["journal"]}, {"candidate"})  # 화면용 공개 journal (위 누출 검사에 같이 걸림)
+        self.assertTrue(all("fill_price" not in r for r in pub["journal"]))
         self.assertIsNone(krtrade_public(Path(self.tmp.name), kt(enabled=False)))
 
     def test_state_survives_restart(self):

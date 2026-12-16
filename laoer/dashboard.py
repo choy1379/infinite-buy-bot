@@ -276,6 +276,10 @@ def krtrade_public(state_dir, kt) -> dict | None:
                      **({"risk": r["risk_why"]} if r.get("risk_why") else {})}
                     for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
         "recaps": dt_journal.recaps(rows, paper=True, limit=10),
+        # 화면 토론룸·거래 분석용 공개 journal 줄 (미장 daytrade-journal.json 과 같은 공개본: fill_price 빼고 사유는 분류만)
+        # shortcut: 최근 200줄만 (dashboard.json 크기), 더 길게 보려면 미장처럼 따로 파일로
+        "journal": rows[-200:],
+        "lastScan": eng.get("last_scan"),  # 마지막 후보 훑기(today.py) 시작 시각, 서울
     }
 
 
