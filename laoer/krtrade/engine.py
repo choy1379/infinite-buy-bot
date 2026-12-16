@@ -212,6 +212,8 @@ class KrTrader:
         except sk.SkillError as e:
             self._warn("스캔 실패", str(e))
             return
+        if doc.get("phase") == "entries" and "scan" not in doc:  # today.py 가 스캔을 못 함 (토스 키·연결)
+            self._warn("스캔 실패", "today.py 가 시가 범위 스캔을 못 했습니다: state/krtrade/trader-kr/today/report.md 확인")
         for c in doc.get("candidates") or []:
             try:
                 self._candidate(c, now)
@@ -394,7 +396,7 @@ class KrTrader:
 
     def status(self) -> Message:
         lines = [f"모의 장부 {self.equity():,}원 (현금 {int(self.st['cash']):,}, 예산 {self.kt.budget_krw:,})",
-                 f"오늘 {self.st['day']}: 진입 {sum(1 for o in self.st['orders'] if o.get('kind') == 'entry')}건, "
+                 f"오늘 {self.st['day'] or '-'}: 진입 {sum(1 for o in self.st['orders'] if o.get('kind') == 'entry')}건, "
                  f"탈락 후보 {len(self.st['logged'])}건"]
         for p in self.st["positions"]:
             lines.append(f"보유 {p['symbol']} {p['qty']}주 @ {int(p['entry']):,} 손절 {int(p['stop']):,} 목표 {int(p['target']):,} "
