@@ -184,7 +184,12 @@ class TestRealScriptsOffline(Base):
         sk = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 40),
                    offline={"entry": FIX / "trader-entry" / "TSLA-2026-10-19-5m.json"})
         self.assertIsNone(sk.exit_plan(hit, "or-mid", "2R", 1.0))
+        self.assertAlmostEqual(sk.rejected_volume_x, 0.6, places=1)  # 거래량에 걸린 배수 (journal·'샀다면'용)
+        for _ in range(3):  # 한 봉에 3번까지만 배수를 더 읽는다 (뒤 후보가 늦지 않게)
+            sk.exit_plan(hit, "or-mid", "2R", 1.0)
+        self.assertIsNone(sk.rejected_volume_x)
         p = sk.exit_plan(hit, "or-mid", "2R", 0.5)
+        self.assertIsNone(sk.rejected_volume_x)
         self.assertIsNotNone(p)
         self.assertGreaterEqual(p.volume_x, 0.5)  # 진입 근거에 남길 돌파 봉 거래량 배수
 

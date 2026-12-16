@@ -60,6 +60,7 @@ RUN_TIMEOUT = 180          # 스크립트 한 번 (초). 넘으면 SkillError
 WATCHLIST_TIMEOUT = 900    # scan daily (실측 364종목 228초) — 장 전 준비 때라 넉넉히
 UNIVERSE_TIMEOUT = 600
 REPLAY_TIMEOUT = 1800      # 주간 재현 (장 밖)
+VOLX_REJECT_MAX = 3      # 한 봉에서 거래량 탈락 후보 배수를 더 읽는 최대 횟수
 VOLX_TIMEOUT = 8           # journal 용 거래량 배수 (판단에는 안 씀)
 NEWS_TIMEOUT = 8           # 진입 직전 뉴스 확인 (후보 하나). 넘으면 SkillError → 그 종목은 건너뜀
 
@@ -175,6 +176,7 @@ class Skill:
         self.clock = clock
         self.offline = {k: str(v) for k, v in (offline or {}).items()}
         self._charts: dict = {}
+        self._volx_reads: dict = {}  # 봉(bar_end) → 거래량 탈락 후보 배수를 더 읽은 횟수 (지금 봉 하나만 보관)
 
     # -------------------------------------------------- plumbing
 
@@ -293,25 +295,24 @@ class Skill:
         """entry = 실제 진입가(지정가). 없으면 돌파 봉 종가."""
         end = to_ny(hit.bar_end).replace(tzinfo=None)
         bar = int((end - _dt.datetime.combine(end.date(), OPEN)).total_seconds() // 300) - 1
+        self.rejected_volume_x = None
         if min_volume_x:
             doc = self._answer("entry", ["check", hit.symbol, "--min-volume-x", str(min_volume_x), "--json",
                                          *self._now_args(), *self._offline_args("entry")])
             trig = doc.get("trigger") or {}
             if doc.get("status") != "triggered" or trig.get("bar_index") != bar:
+                # journal·'샀다면' 비교용: 거래량에 걸린 거면 그 배수를 남긴다. 한 봉에 VOLX_REJECT_MAX 번까지만 더 불러
+                # 같은 봉 뒤 후보가 늦음(CANDIDATE_LATE)으로 빠지지 않게.
+                # shortcut: 넘친 후보는 배수 없이 기록됨, 표본이 모자라면 첫 check 응답에서 배수를 받는 쪽으로
+                n = self._volx_reads.get(hit.bar_end, 0)
+                self._volx_reads = {hit.bar_end: n + 1}
+                vx = self._bar_volume_x(hit, bar) if n < VOLX_REJECT_MAX else None
+                if vx is not None and vx < float(min_volume_x):
+                    self.rejected_volume_x = vx
                 return None
             volume_x = trig.get("volume_x")
         else:  # 거래량 조건을 안 써도 journal 용으로 돌파 봉 배수만 읽는다. 판단에는 안 쓰고, 실패해도 그냥 없음
-            volume_x = None
-            if "entry" in self.offline or not self.offline:
-                try:
-                    doc = self._answer("entry", ["check", hit.symbol, "--min-volume-x", "0.01", "--json",
-                                                 *self._now_args(), *self._offline_args("entry")],
-                                       timeout=VOLX_TIMEOUT)  # 후보 처리 시간(2분)을 잡아먹지 않게 짧게
-                    trig = doc.get("trigger") or {}
-                    if trig.get("bar_index") == bar:
-                        volume_x = trig.get("volume_x")
-                except Exception:  # noqa: BLE001
-                    volume_x = None
+            volume_x = self._bar_volume_x(hit, bar)
         args = ["plan", "--symbol", hit.symbol, "--entry", str(hit.close if entry is None else entry), "--or-high", str(hit.range_high),
                 "--or-low", str(hit.range_low), "--setup", "orb", "--date", end.date().isoformat(),
                 "--time", _ampm(end), "--entry-bar", str(bar), "--stop", stop, "--target", target, "--json",
@@ -327,6 +328,19 @@ class Skill:
                         entry_time=doc.get("entry_time") or "", stop_rule=doc.get("stop_rule") or "",
                         target_r=float(doc.get("target_r") or 0), flat_by=doc.get("flat_by") or "",
                         volume_x=None if volume_x is None else float(volume_x))
+
+    def _bar_volume_x(self, hit: Hit, bar: int) -> float | None:
+        """돌파 봉 거래량 배수 (journal 용, 판단에는 안 씀). 실패하거나 첫 돌파 봉이 아니면 None."""
+        if "entry" not in self.offline and self.offline:
+            return None
+        try:
+            doc = self._answer("entry", ["check", hit.symbol, "--min-volume-x", "0.01", "--json",
+                                         *self._now_args(), *self._offline_args("entry")],
+                               timeout=VOLX_TIMEOUT)  # 후보 처리 시간(2분)을 잡아먹지 않게 짧게
+            trig = doc.get("trigger") or {}
+            return float(trig["volume_x"]) if trig.get("bar_index") == bar and trig.get("volume_x") is not None else None
+        except Exception:  # noqa: BLE001
+            return None
 
     # -------------------------------------------------- what if (장 마감 뒤 복기용)
 

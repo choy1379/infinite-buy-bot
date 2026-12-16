@@ -1334,6 +1334,23 @@ class FinalFixTest(unittest.TestCase):
         h = hit("NVDA", et(10, 0))
         self.assertEqual(self.skill.exit_entries[0], (h.close * D("1.002")).quantize(D("0.01")))
 
+    def test_volume_reject_keeps_volx_for_whatif(self):
+        """거래량 조건에 걸린 후보: 사유와 배수를 journal 후보 줄에 남긴다 ('샀다면' 비교용). 진입은 안 함."""
+        self.make()
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        def reject(h, stop, target, mvx, entry=None):
+            self.skill.rejected_volume_x = 0.8
+            return None
+        self.skill.exit_plan = reject
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.eng.positions, [])
+        c = [r for r in J.read(self.eng.journal_path) if r.get("kind") == "candidate" and r["symbol"] == "NVDA"]
+        self.assertTrue(c[0]["reject_reason"].startswith("거래량 미달: 0.80배"))
+        self.assertEqual(c[0]["entry_evidence"]["volX"], "0.8")
+        self.assertEqual(J.public_text(c[0]["reject_reason"]), "거래량 미달")
+
     def test_holding_still_scans_and_enters_another_symbol(self):
         """daytrader 스킬엔 동시 보유 제한이 없다: 보유 중에도 다음 봉 스캔, 다른 종목이면 스킬 size·risk 를 거쳐 진입."""
         self.make()

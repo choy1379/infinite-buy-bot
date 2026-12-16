@@ -2734,10 +2734,10 @@
       <td class="num mono ${b.n ? sign(b.avgR) : ''}">${b.n ? rr(b.avgR) : '–'}</td><td class="num mono ${b.n ? sign(b.totalR) : ''}">${b.n ? rr(b.totalR) : '–'}</td>${extra === undefined ? '' : `<td>${esc(extra)}</td>`}</tr>`;
     const vhead = last => `<thead><tr><th>${last ? '기준' : '구간'}</th><th class="num">표본</th><th class="num">승률</th><th class="num">평균 R</th><th class="num">총 R</th>${last ? '<th>판단</th>' : ''}</tr></thead>`;
     const volCard = !VT ? '' : `<section class="card"><h2>거래량 기준 <small class="muted">지금 돌파 봉 거래량 ${esc(VT.minVolX)}배 이상</small></h2>
-      <p class="muted" style="margin:0 0 6px;font-size:0.85rem">거래 + 건너뛴 후보 '샀다면' 기준 · 표본 ${esc(VT.minSamples)}건 미만이면 데이터 부족 · 평균 ${esc(VT.minGain)}R 이상 나을 때만 주간 제안 · 자동으로 바꾸지 않음</p>
+      <p class="muted" style="margin:0 0 6px;font-size:0.85rem">거래 + 건너뛴 후보 '샀다면' 기준 · 비교에 걸린 구간 중 하나라도 ${esc(VT.minSamples)}건 미만이면 데이터 부족 · 거래량에 걸린 후보도 샀다면으로 포함 · 평균 ${esc(VT.minGain)}R 이상 나을 때만 주간 제안 · 자동으로 바꾸지 않음</p>
       <div class="table-wrap"><table>${vhead(false)}<tbody>${VT.buckets.map(b => vrow(esc(b.label), b)).join('')}</tbody></table></div>
       <h3 style="margin:10px 0 4px;font-size:0.9rem">min_volume_x 후보</h3>
-      <div class="table-wrap"><table>${vhead(true)}<tbody>${VT.thresholds.map(c => vrow(`${esc(c.x)}배 이상`, c, c.verdict)).join('')}</tbody></table></div></section>`;
+      <div class="table-wrap"><table>${vhead(true)}<tbody>${VT.thresholds.map(c => vrow(`${esc(c.x)}배 이상`, c, c.verdict + (c.thin ? ` (${c.thin.join(', ')})` : ''))).join('')}</tbody></table></div></section>`;
     if (!v) {
       if (!L) {
         box.innerHTML = secret ? '<div class="empty"><strong>단타 정보 없음</strong>봇이 아직 단타 장부를 올리지 않았어요</div>'

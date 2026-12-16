@@ -690,7 +690,7 @@ class DayTrader:
         except Exception:  # noqa: BLE001 — 표시용이라 매매를 막지 않게
             log.exception("감시 현황 계산 실패")
 
-    def _skip(self, symbol: str, reason: str) -> None:
+    def _skip(self, symbol: str, reason: str, vol_x: float | None = None) -> None:
         if not str(reason).startswith(J.HELD):  # 'skipped' 는 대시보드 공개본에 종목명째 나간다: 사용자 보유 종목은 journal 원본에만
             self.state["day"]["skipped"].append({"symbol": symbol, "reason": str(reason)[:300],
                                                  "at": _iso(self.clock())})
@@ -701,7 +701,8 @@ class DayTrader:
             J.append(self.journal_path, J.candidate_row(
                 date=self.state["day"]["date"], symbol=symbol,
                 entry_time=to_ny(h.bar_end - BAR).strftime("%H:%M") if h else None,
-                basis=entry_basis(h, None, None, p) if h else None, reason=reason, params=p, paper=self.paper))
+                basis={**entry_basis(h, None, None, p), **({"volX": str(vol_x)} if vol_x is not None else {})} if h else None,
+                reason=reason, params=p, paper=self.paper))
         except Exception:  # noqa: BLE001 — 기록 실패가 매매를 막지 않게
             log.exception("journal 기록 실패")
 
@@ -733,7 +734,11 @@ class DayTrader:
             self._skip(sym, f"exit 실패: {e}")
             return "next"
         if plan is None:
-            self._skip(sym, "스킬 진입 조건 미달 (거래량 배수 또는 계획 거부)")
+            vx = getattr(self.skill, "rejected_volume_x", None)
+            if vx is not None:  # 거래량에 걸린 후보도 배수를 남겨 '샀다면'으로 0·1.5·2 를 같은 기준으로 비교
+                self._skip(sym, f"거래량 미달: {vx:.2f}배 < {float(p['min_volume_x']):g}배", vol_x=vx)
+            else:
+                self._skip(sym, "스킬 진입 조건 미달 (거래량 배수 또는 계획 거부)")
             return "next"
         try:  # 스킬 순서(exit→timemachine→budget)의 한 단계: 확인 못 한 채 사지 않는다 (뉴스 실패와 같은 규칙)
             verdict = self._guarded(self.skill.timemachine, plan)

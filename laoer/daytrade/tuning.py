@@ -100,8 +100,11 @@ def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows
         f"{b['label']} {b['n']}건 승률 {b['win'] * 100:.0f}% 평균 {b['avgR']:+.2f}R 합계 {b['totalR']:+.2f}R"
         for b in vt["buckets"] if b["n"]) or "거래량 배수가 남은 표본 없음"))
     cur = next(c for c in vt["thresholds"] if c["verdict"] == "현재")
-    if cur["n"] < MIN_SAMPLES:
-        notes.append(f"거래량 기준 min_volume_x {cur['x']:g}: 데이터 부족 (표본 {cur['n']} < {MIN_SAMPLES}) — 바꾸지 않음")
+    thin = {lab for c in vt["thresholds"] for lab in c.get("thin") or []}  # 실제 비교에 걸린 모자란 구간만
+    if thin:
+        notes.append(f"거래량 구간 표본 {MIN_SAMPLES}건 미만: " +
+                     ", ".join(f"{b['label']} {b['n']}건" for b in vt["buckets"] if b["label"] in thin) +
+                     " — 이 구간이 걸린 기준 비교는 데이터 부족, 바꾸지 않음")
     for c in vt["thresholds"]:
         if c["verdict"] == "현재" or not c["n"] or not cur["n"]:
             continue
@@ -152,15 +155,20 @@ def volume_table(rows: list[dict], min_volume_x) -> dict:
     known = volume_rows(rows)
     vx = lambda t: float(t["entry_evidence"]["volX"])
     cur_x = float(min_volume_x or 0)
+    spans = (("<1.5배", float("-inf"), 1.5), ("1.5–2배", 1.5, 2.0), ("≥2배", 2.0, None))
     buckets = [{"label": lab, **_vstats([t for t in known if vx(t) >= lo and (hi is None or vx(t) < hi)])}
-               for lab, lo, hi in (("<1.5배", float("-inf"), 1.5), ("1.5–2배", 1.5, 2.0), ("≥2배", 2.0, None))]
+               for lab, lo, hi in spans]
     th = [{"x": x, **_vstats([t for t in known if vx(t) >= x])} for x in (0.0, 1.5, 2.0)]
     cur = next((c for c in th if c["x"] == cur_x), None) or {"x": cur_x, **_vstats([t for t in known if vx(t) >= cur_x])}
     for c in th:
+        # 비교에 걸린 구간(두 기준 중 낮은 쪽 이상) 하나라도 표본이 모자라면 데이터 부족 (전체 합이 아니라 구간별)
+        thin = [b["label"] for b, (_, _, hi) in zip(buckets, spans)
+                if (hi is None or hi > min(c["x"], cur_x)) and b["n"] < MIN_SAMPLES]
         if c["x"] == cur_x:
             c["verdict"] = "현재"
-        elif min(c["n"], cur["n"]) < MIN_SAMPLES:
-            c["verdict"] = "데이터 부족"  # 현재·후보 둘 다 표본이 차야 비교한다
+        elif thin:
+            c["verdict"] = "데이터 부족"
+            c["thin"] = thin
         else:
             c["verdict"] = "제안 후보" if c["avgR"] >= cur["avgR"] + MIN_GAIN - 1e-9 else "개선 부족"
     if cur not in th:

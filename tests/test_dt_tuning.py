@@ -36,25 +36,27 @@ class ProposeTest(unittest.TestCase):
         self.assertTrue(any("표본 부족" in n and "3R" in n for n in notes))
 
     def test_volume_from_journal(self):
-        rows = [trade(-1, "1.0")] * 20 + [trade(1, "2.0")] * 30
+        rows = [trade(-1, "1.0")] * 30 + [trade(1, "1.7")] * 30 + [trade(1, "2.5")] * 30
         notes = tuning.propose_week(PARAMS, table({"2R": (0.0, 40)}), rows)
-        self.assertTrue(notes[0].startswith("journal 거래 표본 50"))
+        self.assertTrue(notes[0].startswith("journal 거래 표본 90"))
         prop = [n for n in notes if n.startswith("제안:")]
         self.assertEqual(len(prop), 1)
         self.assertIn("min_volume_x 0 → 1.5", prop[0])
-        self.assertIn("표본 30", prop[0])
+        self.assertIn("표본 60", prop[0])
 
     def test_whatif_rows_add_samples_and_skip_check(self):
         params = dict(PARAMS)
         wi = lambda r, volx, why, i: {"kind": "whatif", "date": "2026-12-15", "symbol": f"S{i}", "pnl_r": str(r),
                                       "entry_evidence": {"volX": volx}, "reject_reason": why}
         rows = [trade(-1, "1.0")] * 10 + [wi(1, "2.0", "risk BLOCK: x", i) for i in range(30)] \
-            + [wi(-1, "1.0", "AI: 갭", 100 + i) for i in range(10)]
+            + [wi(-1, "1.0", "AI: 갭", 100 + i) for i in range(10)] \
+            + [wi(1, "1.6", "거래량 미달: 1.60배 < 2배", 200 + i) for i in range(30)] \
+            + [wi(-1, "1.2", "거래량 미달: 1.20배 < 1.5배", 300 + i) for i in range(10)]
         rows.append({**rows[-1], "pnl_r": "5"})  # 같은 날 같은 종목 다음 봉은 표본에 안 셈
         notes = tuning.propose_week(params, table({"2R": (0.0, 40)}), rows)
         self.assertEqual(params, PARAMS)
         self.assertTrue(notes[0].startswith("journal 거래 표본 10"))  # 실제 거래 수엔 안 섞임
-        self.assertIn("건너뛴 후보를 샀다면 (그날 실제 5분봉 재현, 참고): risk BLOCK 30건 평균 +1.00R · AI 10건 평균 -1.00R", notes)
+        self.assertIn("건너뛴 후보를 샀다면 (그날 실제 5분봉 재현, 참고): 거래량 미달 40건 평균 +0.50R · risk BLOCK 30건 평균 +1.00R · AI 10건 평균 -1.00R", notes)
         self.assertTrue(any(n.startswith("점검: 'risk BLOCK'") for n in notes))
         prop = [n for n in notes if n.startswith("제안:")]  # 거래량 비교에 샀다면 표본이 더해짐
         self.assertEqual(len(prop), 1)
@@ -69,21 +71,28 @@ class ProposeTest(unittest.TestCase):
 
 class VolumeTableTest(unittest.TestCase):
     def test_buckets_and_verdicts(self):
-        rows = [trade(-1, "1.0")] * 20 + [trade(1, "1.6")] * 15 + [trade(2, "2.5")] * 15 + [{"kind": "candidate"}, trade(1, "abc"), trade(1, "NaN"), trade(None, "2")]
+        rows = [trade(-1, "1.0")] * 30 + [trade(1, "1.6")] * 30 + [trade(2, "2.5")] * 15 \
+            + [{"kind": "candidate"}, trade(1, "abc"), trade(1, "NaN"), trade(None, "2")]
         vt = tuning.volume_table(rows, 1.5)
         b = {x["label"]: x for x in vt["buckets"]}
-        self.assertEqual((b["<1.5배"]["n"], b["<1.5배"]["totalR"]), (20, -20.0))
-        self.assertEqual((b["1.5–2배"]["n"], b["1.5–2배"]["win"]), (15, 1.0))
+        self.assertEqual((b["<1.5배"]["n"], b["<1.5배"]["totalR"]), (30, -30.0))
+        self.assertEqual((b["1.5–2배"]["n"], b["1.5–2배"]["win"]), (30, 1.0))
         self.assertAlmostEqual(b["≥2배"]["avgR"], 2.0)
         th = {c["x"]: c for c in vt["thresholds"]}
         self.assertEqual(th[1.5]["verdict"], "현재")
-        self.assertEqual(th[0.0]["verdict"], "개선 부족")  # 평균 R 이 낮아짐
-        self.assertEqual(th[2.0]["verdict"], "데이터 부족")  # 15건 < 30
+        self.assertEqual((th[0.0]["verdict"], th[2.0]["verdict"]), ("데이터 부족", "데이터 부족"))  # ≥2배 구간 15건 < 30
+        self.assertEqual(th[2.0]["thin"], ["≥2배"])
+        rows += [trade(2, "2.5")] * 15
+        th = {c["x"]: c for c in tuning.volume_table(rows, 1.5)["thresholds"]}
+        self.assertEqual(th[0.0]["verdict"], "개선 부족")  # 모든 구간 30건 이상, 평균 R 이 낮아짐
+        self.assertEqual(th[2.0]["verdict"], "제안 후보")
+        th = {c["x"]: c for c in tuning.volume_table(rows[30:], 2.0)["thresholds"]}
+        self.assertEqual(th[1.5]["verdict"], "개선 부족")  # <1.5배 구간이 비어도 1.5 vs 2 비교엔 안 걸림
 
     def test_proposal_needs_both_samples(self):
         rows = [trade(-1, "1.0")] * 10 + [trade(1, "2.0")] * 15  # 현재(0) 25건 → 데이터 부족
         notes = tuning.propose_week(PARAMS, table({"2R": (0.0, 40)}), rows)
-        self.assertTrue(any("데이터 부족" in n and "바꾸지 않음" in n for n in notes))
+        self.assertTrue(any("<1.5배 10건" in n and "데이터 부족" in n and "바꾸지 않음" in n for n in notes))
         self.assertFalse(any(n.startswith("제안:") for n in notes))
         self.assertTrue(any(n.startswith("거래량 배수 구간") and "합계" in n for n in notes))
 
