@@ -481,6 +481,10 @@
   .of-tags span { position: absolute; left: 0; top: 0; font-size: 10px; line-height: 1.1; padding: 1px 3px; color: #fff8e7; background: rgb(15 26 51 / .85);
     border-left: 3px solid var(--c); white-space: nowrap; pointer-events: none; will-change: transform; }
   .of-tags span.alert { background: #d8443a; } .of-tags span.say { background: #f2b533; color: #1f2a44; }
+  .of-led { position: absolute; left: 10.1%; top: 3.6%; width: 21.4%; height: 6.3%; display: flex; align-items: center; overflow: hidden; background: #0f1a33; box-shadow: 0 0 0 2px #3a3f55; pointer-events: none; }
+  .of-led.off { background: #161a28; }   /* 장중(봇이 지켜볼 때)만 켜짐 */
+  .of-led span { flex: none; white-space: nowrap; color: #8ff0a4; font: 700 clamp(8px, 1.5vw, 13px)/1 ui-monospace, monospace; animation: px-led var(--dur, 30s) linear infinite; }
+  @media (max-width: 560px) { .of-tags span { font-size: 11px; padding: 1px 2px; } .of-list .of-st { font-size: 0.72rem; } .of-list p { font-size: 0.78rem; } }
   .of-scene canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #1e2235; }
   .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
   .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; }
@@ -493,7 +497,7 @@
   @keyframes px-spin { to { transform: rotate(360deg); } }
   @keyframes px-led { from { transform: translateX(0); } to { transform: translateX(-50%); } }
   @media (prefers-reduced-motion: reduce) {
-    .a, .room .sec, .room .led span { animation: none !important; }
+    .a, .room .sec, .room .led span, .of-led span { animation: none !important; }
   }
 
   /* 토론룸 (7안): 봇의 규칙 판단 기록을 캐릭터 대사로. 말풍선이 차례로 뜨고 찬반 게이지가 움직이다 결론 도장 */
@@ -2030,15 +2034,24 @@
   // 지도: 16px 타일 21×14 (office.png 와 같은 배치, docs/office-art/tools/layout.json). # = 못 지나감, s = 의자(도착지로만)
   const OF_T = 16, OF_MAP = [
     '#####################', '#####################', '#xxxxxxxxx..#..xxx..#', '#xxxxxxxxx.x#.sxxxs.#', '#.s..s..s...#..xxx..#', '#...........#.sxxxs.#', '#...........#.ssss..#',
-    '#.xxx...xxx.........#', '#sxxxs.sxxxs...ss..x#', '#.xxx...xxx...sxxs..#', '#sxxxs.sxxxs..sxxs..#', '#.................xx#', '#x.........x.x....xx#', '#####################'];
+    '#.xxx...xxx.........#', '#sxxxs.sxxxs...ss..x#', '#.xxx...xxx...sxxs.x#', '#sxxxs.sxxxs..sxxs..#', '#.................xx#', '#x.........x.x....xx#', '#####################'];
   const OF_W = 21 * OF_T, OF_H = 14 * OF_T;
   const OF_SEAT = [[5, 4, 'up'], [8, 4, 'up'], [1, 8, 'right'], [1, 10, 'right'], [5, 8, 'left'], [5, 10, 'left'], [7, 8, 'right'], [11, 8, 'left'], [2, 4, 'up']];   // 담당별 자기 자리
   const OF_PC = [[2, 2, 0], [5, 2, 0], [8, 2, 0], [2, 7, 1], [2, 9, 1], [4, 7, -1], [4, 9, -1], [8, 7, 1], [8, 9, 1], [10, 7, -1], [10, 9, -1]];   // [열, 행, 0 앞 / 1 옆 / -1 옆 뒤집음]
   const OF_PC_OF = [1, 2, 3, 4, 5, 6, 7, 9, 0];   // 담당 → 자기 모니터 (OF_PC 번호)
   const OF_MEET = [[14, 3, 'right'], [18, 3, 'left'], [14, 5, 'right'], [18, 5, 'left'], [15, 6, 'up'], [16, 6, 'up'], [17, 6, 'up'], [14, 6, 'up']];
-  const OF_REST = [[15, 8, 'down', 1], [16, 8, 'down', 1], [14, 9, 'right', 1], [17, 9, 'left', 1], [14, 10, 'right', 1], [17, 10, 'left', 1], [19, 10, 'left'], [16, 11, 'up'], [13, 10, 'down']];
+  // 생활 동작 자리 [열, 행, 방향, 자세, 소품]. 일이 없을 때만 씀 (봇이 안 한 업무로 보이지 않게 모니터는 꺼진 채)
+  const OF_SOFA = [[15, 8, 'down'], [16, 8, 'down'], [14, 9, 'right'], [17, 9, 'left'], [14, 10, 'right'], [17, 10, 'left']];
+  const OF_LIFE = {
+    coffee: [[18, 10, 'down', 'stand', 'cup']], water: [[19, 10, 'up', 'stand', 'cup']],
+    sofa: OF_SOFA.map(s => [...s, 'sit']), paper: OF_SOFA.map(s => [...s, 'read', 'paper']), lunch: OF_SOFA.slice(2).map(s => [...s, 'sit', 'lunch']),
+    board: [[13, 2, 'right', 'stand']], shelf: [[10, 2, 'up', 'read']], plant: [[10, 3, 'right', 'stand', 'can']],
+    pace: [[2, 11, 'up', 'stand'], [4, 11, 'up', 'stand']], review: OF_MEET.map(([c, r, f]) => [c, r, f, 'sit']),
+    floor: [[16, 11, 'up', 'stand'], [13, 10, 'down', 'stand'], [13, 8, 'down', 'stand'], [6, 11, 'up', 'stand']],
+  };
+  const OF_IDLE = [['coffee', 'sofa'], ['water', 'sofa'], ['sofa', 'coffee'], ['shelf', 'sofa'], ['calc', 'water'], ['board', 'sofa'], ['sofa', 'water'], ['paper', 'sofa'], ['quiet']];   // 담당별 (DESKS 순서)
   const OF_ART = /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname) && location.port !== '8765' ? 'docs/office-art/' : 'https://choy1379.github.io/infinite-buy-bot/docs/office-art/';
-  const OF_IMG = {}, OF = { want: null, chars: null, meetN: 0, t: 0, ready: false };
+  const OF_IMG = {}, OF = { want: null, chars: null, cat: null, talk: [], ny: ["", 0, ""], ph: "", t: 0, ready: false };
   (() => {   // 그림을 다 받으면 그리기 시작. 못 받으면 캔버스만 숨고 아래 목록은 그대로
     const names = ['office', 'pc_front_off', 'pc_front_on_1', 'pc_front_on_2', 'pc_front_on_3', 'pc_side', ...DESKS.map((_, i) => `characters/char_${i}`)];
     let left = names.length;
@@ -2047,91 +2060,190 @@
   })();
   const ofReduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   // 타일 길찾기 (BFS). 의자·소파 칸은 도착지일 때만 들어감
-  function ofPath(c0, r0, c1, r1) {
+  function ofPath(c0, r0, c1, r1, avoid) {   // avoid: 다른 사람이 서 있거나 가려는 칸 (막히면 무시하고 다시 찾음)
     const key = (c, r) => r * 21 + c, prev = new Map([[key(c0, r0), null]]), q = [[c0, r0]];
     while (q.length) {
       const [c, r] = q.shift();
       if (c === c1 && r === r1) break;
       for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nc = c + dc, nr = r + dr, ch = (OF_MAP[nr] || '')[nc], k = key(nc, nr);
-        if (prev.has(k) || !ch || ch === '#' || ch === 'x' || (ch === 's' && !(nc === c1 && nr === r1))) continue;
+        if (prev.has(k) || !ch || ch === '#' || ch === 'x' || (!(nc === c1 && nr === r1) && (ch === 's' || (avoid && avoid.has(`${nc},${nr}`))))) continue;
         prev.set(k, [c, r]); q.push([nc, nr]);
       }
     }
-    if (!prev.has(key(c1, r1))) return [[c1, r1]];   // 길이 없으면 순간 이동 (지도 실수 대비)
+    if (!prev.has(key(c1, r1))) return avoid ? ofPath(c0, r0, c1, r1) : [[c1, r1]];   // 길이 없으면 순간 이동 (지도 실수 대비)
     const out = []; for (let p = [c1, r1]; p && !(p[0] === c0 && p[1] === r0); p = prev.get(key(...p))) out.unshift(p);
     return out;
   }
   // 시트: 128×96, 행 = 아래·위·오른쪽(왼쪽은 뒤집음), 열 = 걷기1-3·타이핑1-2·읽기1-2·앉기 (16×32)
+  const ofSitY = c => !c.path.length && c.pose !== 'stand' && c.pose !== 'hi5' ? 6 : 0;   // 앉으면 6px 내려 그림
   function ofChar(g, c, i) {
-    const walk = c.path.length > 0, d = walk ? c.dir : c.face, row = { down: 0, up: 1, right: 2, left: 2 }[d];
-    const tick = OF.t, col = walk ? [0, 1, 2, 1][Math.floor(tick / 9) % 4] : c.pose === 'type' ? 3 + Math.floor(tick / 18) % 2 : c.pose === 'read' ? 5 + Math.floor(tick / 36) % 2 : c.pose === 'stand' ? 1 : 7;
-    const x = Math.round(c.x), y = Math.round(c.y) - OF_T + (!walk && c.pose !== 'stand' ? 6 : 0);
+    const walk = c.path.length > 0, d = walk ? c.dir : c.face, row = { down: 0, up: 1, right: 2, left: 2 }[d], pose = walk ? '' : c.pose;
+    const tick = OF.t, col = walk ? [0, 1, 2, 1][Math.floor(tick / 9) % 4] : pose === 'type' ? 3 + Math.floor(tick / 18) % 2 : pose === 'read' ? 5 + Math.floor(tick / 36) % 2 : pose === 'stand' || pose === 'hi5' ? 1 : 7;
+    const hop = pose === 'hi5' && Math.floor(tick / 10) % 2 ? -2 : 0;   // 체결 하이파이브: 깡충
+    const x = Math.round(c.x), y = Math.round(c.y) - OF_T + ofSitY(c) + hop;
     g.save(); if (d === 'left') { g.translate(x + 16, 0); g.scale(-1, 1); g.drawImage(OF_IMG[`characters/char_${i}`], col * 16, row * 32, 16, 32, 0, y, 16, 32); }
     else g.drawImage(OF_IMG[`characters/char_${i}`], col * 16, row * 32, 16, 32, x, y, 16, 32);
     g.restore();
+    if (!walk) ofProp(g, c, x, y, hop);
+  }
+  // 손에 든 소품 (작은 사각형만, 새 그림 파일 없음)
+  function ofProp(g, c, x, y, hop) {
+    const f = c.face, px = (dx, dy, w, h, col) => { g.fillStyle = col; g.fillRect(x + dx, y + dy, w, h); }, blink = n => Math.floor(OF.t / n) % 2;
+    if (hop) { px(7, 0, 3, 1, '#f2b533'); px(8, -1, 1, 3, '#f2b533'); }
+    if (c.prop === 'cup') { const hx = f === 'left' ? 1 : f === 'right' ? 12 : 11; px(hx, 19, 3, 3, '#fff8e7'); if (blink(15)) px(hx + 1, 16, 1, 2, 'rgb(255 255 255 / .6)'); }
+    else if (c.prop === 'paper' && f !== 'up') { px(3, 16, 10, 7, '#eeeae0'); px(4, 17, 8, 1, '#5b6f8f'); px(4, 19, 5, 1, '#8e9bb1'); px(4, 21, 6, 1, '#8e9bb1'); }
+    else if (c.prop === 'phone') px(f === 'left' ? 3 : 11, 10, 2, 4, '#1f2a44');
+    else if (c.prop === 'calc') { const cx = f === 'left' ? -7 : f === 'right' ? 18 : 12, cy = f === 'up' ? 12 : 18;
+      px(cx, cy, 5, 6, '#3a3f55'); px(cx + 1, cy + 1, 3, 1, '#8ff0a4'); px(cx + 1, cy + 3, 1, 1, '#c9cde6'); px(cx + 3, cy + 3, 1, 1, '#c9cde6'); if (blink(12)) px(cx + 2, cy + 4, 1, 1, '#f2b533'); }
+    else if (c.prop === 'bag') { const bx = f === 'left' ? 13 : -2; px(bx, 22, 5, 5, '#8a5a3a'); px(bx + 1, 21, 3, 1, '#5a3a22'); }
+    else if (c.prop === 'can') { px(12, 18, 4, 3, '#3d7bd9'); px(16, 17, 2, 1, '#3d7bd9'); px(18, 18 + Math.floor(OF.t / 8) % 3, 1, 1, '#9fdcef'); }
+    else if (c.prop === 'lunch') { const bx = f === 'right' ? 18 : -9; px(bx, 20, 7, 5, '#d8443a'); px(bx + 1, 21, 5, 3, '#fff8e7'); px(bx + 2, 22, 1, 1, '#2f9e44'); }
   }
   // 이름표: 캔버스 위 HTML (휴대폰에서도 읽히게). 겹치면 뒤(위쪽) 사람 것이 위로 비켜 쌓임. 확인 필요 = 빨강, 회의에서 말하는 차례 = 노랑
   const OF_TAG = ['스캐너', '진입', '청산', '타임머신', '예산', '리스크', '주문', '뉴스', 'TECL'];
-  function ofTags(cv) {
+  const ofSpeaker = () => OF.talk.length ? OF.chars.find(c => !c.path.length && c.talk >= 0 && c.talk === OF.talk[Math.floor(OF.t / 48) % OF.talk.length]) : null;
+  function ofTags(cv, sp) {
     const box = cv.parentElement.querySelector('.of-tags'), k = cv.clientWidth / OF_W, placed = [];
     if (!box) return;
     OF.chars.map((c, i) => [c, i]).sort((a, b) => b[0].y - a[0].y).forEach(([c, i]) => {
       const t = box.children[i], walk = c.path.length > 0, w = t.offsetWidth, h = t.offsetHeight, x = (c.x + 8) * k;
       const hit = y => placed.some(p => Math.abs(p.x - x) < (p.w + w) / 2 + 1 && Math.abs(p.y - y) < h + 1);
-      let y = (c.y - OF_T + (!walk && c.pose !== 'stand' ? 6 : 0) + 3) * k;
+      let y = (c.y - OF_T + ofSitY(c) + 3) * k;
       const below = (c.y + OF_T + 2) * k + h;   // 머리 위가 막히면 발밑, 그것도 막히면 위로 쌓음
       if (hit(y) && !hit(below) && below <= cv.clientHeight) y = below;
       else while (hit(y)) y -= h + 1;
       placed.push({ x, y, w });
       t.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-      t.className = !walk && c.alert ? 'alert' : !walk && c.talk >= 0 && Math.floor(OF.t / 48) % OF.meetN === c.talk ? 'say' : '';
+      t.className = !walk && c.alert ? 'alert' : c === sp ? 'say' : '';
     });
   }
+  // 벽·소품: 창(뉴욕 시각 하늘), 벽시계 바늘(뉴욕 시각), 정수기, 커피머신, 스탠드
+  const OF_LAMP = [[20, 36], [140, 36], [38, 114], [134, 114], [313, 191]];
+  function ofDecor(g) {
+    const m = OF.ny[1], h = m / 60, dark = h < 6 || h >= 20, px = (x, y, w, hh, c) => { g.fillStyle = c; g.fillRect(x, y, w, hh); };
+    px(210, 9, 26, 18, '#c9cde6'); px(212, 11, 22, 14, dark ? '#141c3a' : h < 8 ? '#f2b57a' : h < 17 ? '#8fd0f0' : '#e07a5a');
+    if (dark) { px(216, 14, 1, 1, '#fff8e7'); px(229, 20, 1, 1, '#fff8e7'); px(226, 13, 2, 2, '#ece6c2'); }
+    px(222, 11, 2, 14, '#c9cde6'); px(212, 17, 22, 1, '#c9cde6');
+    px(116, 14, 8, 5, '#ededed'); px(117, 13, 4, 1, '#ededed'); px(118, 19, 4, 1, '#ededed');
+    const hand = (a, len, c) => { for (let k = 1; k <= len; k++) px(Math.round(119.5 + Math.sin(a) * k - .5), Math.round(16 - Math.cos(a) * k * .7), 1, 1, c); };
+    hand(m % 60 / 60 * 2 * Math.PI, 4, '#3a3f55'); hand(m % 720 / 720 * 2 * Math.PI, 2, '#d8443a'); px(119, 16, 1, 1, '#1f2a44');
+    px(307, 141, 10, 18, '#e6ecf2'); px(307, 157, 10, 2, '#8e9bb1'); px(308, 132, 8, 9, '#7cc3db'); px(309, 133, 2, 6, '#b8e4f2'); px(309, 147, 2, 2, '#3d7bd9'); px(313, 147, 2, 2, '#d8443a');
+    px(290, 177, 11, 14, '#3a3f55'); px(290, 176, 11, 2, '#5b6f8f'); px(292, 179, 7, 3, '#1f2a44'); px(299, 180, 1, 1, '#8fd18f'); px(294, 186, 3, 3, '#fff8e7');
+    OF_LAMP.forEach(([x, y]) => { px(x - 2, y - 6, 5, 3, '#f2b533'); px(x, y - 3, 1, 3, '#3a3f55'); px(x - 1, y, 3, 1, '#3a3f55'); });
+  }
+  function ofNight(g) {   // 밤: 어둡게 하고 스탠드 불빛만
+    g.fillStyle = 'rgb(8 10 30 / .55)'; g.fillRect(0, 0, OF_W, OF_H);
+    g.save(); g.globalCompositeOperation = 'lighter';
+    OF_LAMP.forEach(([x, y]) => { const r = g.createRadialGradient(x, y - 4, 1, x, y - 4, 30); r.addColorStop(0, 'rgb(255 200 110 / .45)'); r.addColorStop(1, 'rgb(255 200 110 / 0)'); g.fillStyle = r; g.fillRect(x - 30, y - 34, 60, 60); });
+    g.restore(); g.fillStyle = '#ffe08a'; OF_LAMP.forEach(([x, y]) => g.fillRect(x - 2, y - 6, 5, 3));
+  }
+  // 고양이: 가끔 빈 칸으로 걸어가거나 빈 소파에서 잠. 사람이 있거나 가려는 칸은 피함
+  const OF_CAT = [...OF_SOFA, [13, 9], [6, 11], [16, 11], [12, 12], [3, 12], [9, 11]];
+  function ofCat(init) {
+    const C = OF.cat || (OF.cat = { x: 0, y: 0, path: [], dir: 'right', until: 0 });
+    if (!init && (C.path.length || OF.t < C.until)) return;
+    const used = new Set(OF.chars.flatMap(o => [o.goal.join(), [Math.round(o.x / OF_T), Math.round(o.y / OF_T)].join()]));
+    const free = OF_CAT.filter(([c, r]) => !used.has(`${c},${r}`) && !(C.goal && C.goal.join() === `${c},${r}`)), sofa = free.filter(s => s.length > 2);
+    const [c, r] = (init || Math.random() < .5) && sofa.length ? sofa[init ? 0 : Math.floor(Math.random() * sofa.length)] : free[Math.floor(Math.random() * free.length)] || C.goal || [3, 12];
+    C.goal = [c, r]; C.sleep = OF_SOFA.some(s => s[0] === c && s[1] === r);
+    if (init) [C.x, C.y] = [c * OF_T, r * OF_T]; else C.path = ofPath(Math.round(C.x / OF_T), Math.round(C.y / OF_T), c, r, used);
+    C.until = OF.t + 450 + Math.random() * 600;   // 15~35초마다
+  }
+  function ofCatDraw(g) {
+    const C = OF.cat, walk = C.path.length > 0, nap = !walk && C.sleep, x = Math.round(C.x) + 4, y = Math.round(C.y) + (nap ? 0 : 8), o = '#e8a25a', d = '#b8692e';
+    const px = (dx, dy, w, h, c) => { g.fillStyle = c; g.fillRect(x + dx, y + dy, w, h); };
+    if (nap) { px(0, 3, 8, 3, o); px(1, 2, 6, 1, o); px(5, 1, 3, 3, o); px(5, 0, 1, 1, o); px(7, 0, 1, 1, o); px(2, 3, 1, 3, d); px(4, 3, 1, 2, d); px(0, 5, 3, 1, d);
+      if (Math.floor(OF.t / 30) % 2) px(9, -3, 2, 1, '#fff8e7'); return; }
+    const L = C.dir === 'left', step = walk && Math.floor(OF.t / 6) % 2;
+    px(0, 2, 7, 3, o); px(L ? -2 : 6, 0, 3, 3, o); px(L ? -2 : 8, -1, 1, 1, o); px(L ? 0 : 6, -1, 1, 1, o); px(L ? 7 : -1, -1, 1, 3, d);
+    px(step ? 1 : 0, 5, 1, 2, d); px(step ? 5 : 6, 5, 1, 2, d);
+  }
   function ofDraw(cv) {
-    const g = cv.getContext('2d'), on = OF.want.map(w => w.at === 'desk');
+    const g = cv.getContext('2d'), on = OF.want.map(w => w.at === 'desk' || w.lit);
     g.imageSmoothingEnabled = false;
-    g.drawImage(OF_IMG.office, 0, 0);
+    g.drawImage(OF_IMG.office, 0, 0); ofDecor(g);
     OF_PC.forEach(([c, r, side], k) => { const who = OF_PC_OF.indexOf(k), lit = who >= 0 && on[who];
       const im = side ? OF_IMG.pc_side : OF_IMG[lit ? `pc_front_on_${1 + Math.floor(OF.t / 8) % 3}` : 'pc_front_off'];
       g.save(); if (side < 0) { g.translate(c * OF_T * 2 + 16, 0); g.scale(-1, 1); } g.drawImage(im, c * OF_T, r * OF_T); g.restore(); });
-    OF.chars.map((c, i) => [c, i]).sort((a, b) => a[0].y - b[0].y).forEach(([c, i]) => ofChar(g, c, i));
-    ofTags(cv);
+    [...OF.chars.map((c, i) => [c.y, () => ofChar(g, c, i)]), [OF.cat.y - 1, () => ofCatDraw(g)]].sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
+    const sp = ofSpeaker();
+    if (sp) { const x = Math.round(sp.x) + 13, y = Math.round(sp.y) - OF_T + 4; g.fillStyle = '#fff8e7'; g.fillRect(x, y, 9, 6); g.fillRect(x + 1, y + 6, 2, 1);
+      g.fillStyle = '#1f2a44'; [1, 4, 7].forEach((d, k) => { if (Math.floor(OF.t / 8) % 4 > k) g.fillRect(x + d, y + 2, 1, 2); }); }
+    if (OF.ph === 'night') ofNight(g);
+    ofTags(cv, sp);
   }
   const OF_SPEED = 48 / 30;   // pixel-agents 걷기 48px/초, 30프레임
-  function ofStep() {
-    OF.chars.forEach(c => {
-      if (!c.path.length) return;
-      const tx = c.path[0][0] * OF_T, ty = c.path[0][1] * OF_T, dx = tx - c.x, dy = ty - c.y, dist = Math.hypot(dx, dy);
-      if (dist <= OF_SPEED) { c.x = tx; c.y = ty; c.path.shift(); return; }
-      c.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
-      c.x += dx / dist * OF_SPEED; c.y += dy / dist * OF_SPEED;
+  function ofMove(c, sp) {
+    if (!c.path.length) return;
+    const tx = c.path[0][0] * OF_T, ty = c.path[0][1] * OF_T, dx = tx - c.x, dy = ty - c.y, dist = Math.hypot(dx, dy);
+    if (dist <= sp) { c.x = tx; c.y = ty; c.path.shift(); return; }
+    c.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+    c.x += dx / dist * sp; c.y += dy / dist * sp;
+  }
+  const ofDur = d => d === Infinity ? Infinity : (d === 'short' ? 60 : 240) * (1 + Math.random());   // 프레임 (30/초): 보통 8~16초, 서성이기 2~4초
+  function ofLife() {   // 생활 동작: 시간이 되면 잠깐 일어났다가 목록의 다음 동작 자리로
+    OF.chars.forEach((ch, i) => {
+      const w = OF.want[i];
+      if (w.at !== 'life' || ch.path.length || OF.t < ch.until) return;
+      if (!ch.leaving && ch.pose !== 'stand') { Object.assign(ch, { leaving: true, pose: 'stand', prop: '', until: OF.t + 40 }); return; }
+      ch.leaving = false; ofGo(ch, ofPick(ch, i, w.list)); ch.until = OF.t + ofDur(w.dur);
     });
+    ofCat();
   }
   let ofLast = 0;
   function ofLoop(ts) {
     requestAnimationFrame(ofLoop);
     const cv = el('ofc');
     if (!cv || !OF.ready || !OF.chars || !cv.offsetParent || ts - ofLast < 33) return;   // 안 보이면 안 그림
+    const b = cv.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) return;   // 스크롤로 화면 밖이어도
     ofLast = ts;
-    if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; OF.chars.forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
-    else { OF.t++; ofStep(); }
+    if (!OF.nyAt || ts - OF.nyAt > 10000) { OF.ny = ofNy(); OF.nyAt = ts; }
+    if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; [...OF.chars, OF.cat].forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
+    else { OF.t++; ofLife(); OF.chars.forEach(c => ofMove(c, OF_SPEED)); ofMove(OF.cat, OF_SPEED / 2); }
     ofDraw(cv); cv.dataset.drawn = String(cv.clientWidth);   // 폭이 바뀌면(화면 회전) 동작 줄이기에서도 이름표 다시 놓음
   }
   requestAnimationFrame(ofLoop);
-  // 새 상태 → 목표 자리. 처음 열 때는 걷지 않고 바로 그 자리 (봇이 안 한 이동을 보이지 않게)
-  function ofSet(want) {
-    const spot = (w, i) => w.at === 'desk' ? OF_SEAT[i] : w.at === 'meet' ? OF_MEET[w.seat] : OF_REST[i];
-    if (!OF.chars) OF.chars = want.map((w, i) => { const [c, r, face] = spot(w, i); return { x: c * OF_T, y: r * OF_T, face, dir: face, path: [] }; });
-    want.forEach((w, i) => {
-      const ch = OF.chars[i], [c, r, face] = spot(w, i), end = ch.path.length ? ch.path[ch.path.length - 1] : [Math.round(ch.x / OF_T), Math.round(ch.y / OF_T)];
-      if (end[0] !== c || end[1] !== r) ch.path = ofPath(Math.round(ch.x / OF_T), Math.round(ch.y / OF_T), c, r);
-      Object.assign(ch, { face, pose: w.at === 'rest' ? (OF_REST[i][3] ? 'sit' : 'stand') : w.at === 'meet' ? 'sit' : w.pose, alert: !!w.alert, talk: w.at === 'meet' ? w.seat : -1 });
-    });
-    OF.want = want; OF.meetN = want.filter(w => w.at === 'meet').length;
+  // 자리로 가기. 다른 사람이 서 있거나 가려는 칸은 돌아감
+  function ofGo(ch, [c, r, face, pose, prop = ''], walk = true) {
+    Object.assign(ch, { goal: [c, r], face, pose, prop });
+    if (!walk) { [ch.x, ch.y, ch.path] = [c * OF_T, r * OF_T, []]; return; }
+    const at = [Math.round(ch.x / OF_T), Math.round(ch.y / OF_T)], end = ch.path.length ? ch.path[ch.path.length - 1] : at;
+    if (end[0] === c && end[1] === r) return;
+    const avoid = new Set(OF.chars.filter(o => o !== ch && o.goal).flatMap(o => [o.goal.join(), [Math.round(o.x / OF_T), Math.round(o.y / OF_T)].join()]));
+    ch.path = ofPath(at[0], at[1], c, r, avoid);
   }
-  const ofNy = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value]));
-    return [`${p.year}-${p.month}-${p.day}`, +p.hour * 60 + +p.minute]; };
+  const ofSpots = (k, i) => { const [c, r, f] = OF_SEAT[i];   // 자기 책상에서 하는 생활 동작 (모니터는 꺼진 채)
+    return { calc: [[c, r, f, 'type', 'calc']], phone: [[c, r, f, 'sit', 'phone']], bag: [[c, r, f, 'sit', 'bag']], quiet: [[c, r, f, 'sit']] }[k] || OF_LIFE[k]; };
+  function ofPick(ch, i, keys) {   // 다른 사람·고양이가 안 쓰는 칸. 같은 동작이 이어지면 다른 칸 (서성이기)
+    const used = new Set(OF.chars.filter(o => o !== ch && o.goal).map(o => o.goal.join()));
+    if (OF.cat) used.add(OF.cat.goal.join());
+    for (const k of [...keys.slice(ch.li), ...keys.slice(0, ch.li), 'floor']) {
+      const ok = ofSpots(k, i).filter(s => !used.has(`${s[0]},${s[1]}`)), s = ok.find(s => !ch.goal || `${s[0]},${s[1]}` !== ch.goal.join()) || ok[0];
+      if (s) { ch.li = (keys.indexOf(k) + 1) % keys.length; return s; }
+    }
+    return [...ch.goal, ch.face, 'stand'];
+  }
+  // 새 상태 → 목표 자리. 처음 열 때는 걷지 않고 바로 그 자리 (봇이 안 한 이동을 보이지 않게)
+  // want: { at: 'desk'|'meet'|'life', pose, seat, list(생활 동작), dur, lit(모니터 켬), alert }
+  function ofSet(want, ph) {
+    const init = !OF.chars;
+    if (init) OF.chars = want.map(() => ({ x: 0, y: 0, path: [], face: 'down', dir: 'down', li: 0 }));
+    OF.want = want; OF.ph = ph;
+    want.map((w, i) => i).sort((a, b) => (want[a].at === 'life') - (want[b].at === 'life')).forEach(i => {   // 일하는 자리 먼저, 생활 자리는 남은 칸에서
+      const w = want[i], ch = OF.chars[i];
+      Object.assign(ch, { alert: !!w.alert, talk: w.at === 'meet' ? w.seat : -1 });
+      if (w.at !== 'life') { Object.assign(ch, { sig: '', leaving: false }); const [c, r, f] = w.at === 'desk' ? OF_SEAT[i] : OF_MEET[w.seat]; ofGo(ch, [c, r, f, w.pose || 'sit'], !init); return; }
+      const sig = `${w.list}|${w.dur}`;
+      if (ch.sig === sig) return;   // 같은 생활 목록이면 하던 동작 계속
+      Object.assign(ch, { sig, li: 0, leaving: false }); ofGo(ch, ofPick(ch, i, w.list), !init); ch.until = OF.t + ofDur(w.dur);
+    });
+    const e = want[1].at === 'meet' ? want[1].seat : -1, rest = want.filter((w, i) => i !== 1 && w.at === 'meet').map(w => w.seat);
+    OF.talk = e < 0 ? rest : rest.length ? rest.flatMap(k => [e, k]) : [e];   // 회의 때 진입 담당이 한 번 걸러 말함
+    if (init) ofCat(true);
+  }
+  const ofNy = (t = new Date()) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value]));
+    return [`${p.year}-${p.month}-${p.day}`, +p.hour * 60 + +p.minute, p.weekday]; };
   const OF_MEET_MIN = 10;   // 봇이 진입 판단을 남긴 뒤 몇 분 동안 회의 테이블에 모여 있나
   // 지금 회의 중인 판단: 오늘(뉴욕) journal·보유에 남은 가장 최근 판단이 10분 안. 참석자는 그 판단이 실제로 거친 단계 담당만 (engine _try 순서, DB_STAGE)
   function ofMeeting(L, v) {
@@ -2142,7 +2254,7 @@
     const st = d.kind === 'skip' ? dbStage(d.reason) : 9, who = [0, 1];
     if (st < 0) { if (/^하루 진입 수 한도/.test(d.reason)) who.push(5); }
     else { who.push(2); if (d.odds) who.push(3); if (st >= 1) who.push(4); if (st >= 2) who.push(5); if (st >= 4) who.push(7); if (st >= 7) who.push(6); }
-    return { d, who };
+    return { d, who, age };
   }
   // 상태 줄: [글, 자리에서 일하나?] 9개. 금액은 잠금 해제(v)일 때만
   function officeHtml(L, v, W, wout) {
@@ -2164,23 +2276,36 @@
       [newsHit[0] ? `${newsHit[0].symbol} ${NEWS[newsHit[0].news]} → 안 삼` : newsSkip ? `${newsSkip.symbol || ''} ${newsSkip.reason}` : on ? '진입 직전 야후 24시간 확인' : '쉬는 중', on && !!newsHit[0]],
       [t === null ? '보유 없음 · 다음 장 대기' : `T ${t.toFixed(2)}/${data.splits}${ns ? ` · 주문 ${kst(ns.orderAt).split(' ').pop()}` : ''}`, true],
     ];
-    const M = ofMeeting(L, v), POSE = ['type', 'type', 'type', 'read', 'type', 'type', 'type', 'read', 'type'];
-    const want = lines.map(([, busy], i) => {
+    const M = ofMeeting(L, v), POSE = ['read', 'type', 'type', 'read', 'type', 'type', 'type', 'read', 'sit'];   // 스캐너는 모니터 보기, TECL 은 자리에서 조용히
+    const [day, nm, wd] = ofNy(), today = dbDecisions(L, v).filter(d => d.date === day).length;
+    // 시간대(뉴욕): 쉬는 날 > 밤 > 장 전 > 점심 > 장중 > 장 마감 뒤. shortcut: 휴장일은 봇이 올린 다음 정규장 날짜로 짐작 (조기 폐장일 오후도 쉬는 날로 보임)
+    const ph = /Sat|Sun/.test(wd) || (nm < 960 && ns && ns.date > day) ? 'off' : nm < 420 || nm >= 1200 ? 'night' : nm < 570 ? 'pre' : nm >= 720 && nm < 780 ? 'lunch' : nm < 960 ? 'open' : 'post';
+    const fresh = M && M.d.kind !== 'skip' && M.age <= 3;   // 체결 3분 안: 진입·주문 담당이 일어나 하이파이브
+    let idle = 0;
+    const want = lines.map(([, busy], i) => {   // 일이 없을 때는 역할·시간대별 생활 동작 (모니터 꺼진 채)
       const seat = M ? M.who.indexOf(i) : -1;
-      if (seat >= 0) return { at: 'meet', seat };
+      if (seat >= 0) return fresh && (i === 1 || i === 6) ? { at: 'meet', seat, pose: 'hi5', word: '체결 하이파이브' } : { at: 'meet', seat };
       const alert = (i === 5 && s.status === 'paused') || (i === 7 && !!newsHit.find(it => it.news === 'fail'));
-      return busy ? { at: 'desk', pose: POSE[i], alert } : { at: 'rest' };
+      if (busy && i === 2) return { at: 'life', list: ['pace'], dur: 'short', lit: true, word: '책상 앞 서성임' };   // 보유 중
+      if (busy) return { at: 'desk', pose: POSE[i], alert };
+      const k = idle++;
+      if (ph === 'off') return k ? { at: 'life', list: ['sofa'], dur: Infinity, word: '쉬는 날' } : { at: 'life', list: ['plant', 'sofa'], word: '식물 물주기' };
+      if (ph === 'post' && today) return { at: 'life', list: ['review'], dur: Infinity, word: '오늘 판단 복기' };
+      if (ph === 'pre') return { at: 'life', list: ['bag', 'coffee'], word: '출근 · 커피 준비' };
+      if (ph === 'lunch' && k % 2 === 0) return { at: 'life', list: ['lunch'], dur: Infinity, word: '점심' };
+      return { at: 'life', list: i === 7 && on ? ['paper', 'phone'] : OF_IDLE[i], word: '쉬는 중' };
     });
-    ofSet(want);
-    const WORD = { desk: '자리에서 일함', meet: '회의 테이블', rest: '휴게실' }, n = want.filter(w => w.at !== 'rest').length, max = num(s.maxTrades) || 0;
+    ofSet(want, ph);
+    const work = w => w.at !== 'life' || w.lit, n = want.filter(work).length, max = num(s.maxTrades) || 0;
+    const led = on ? [...items.map(it => `${it.symbol} ${it.error ? '확인 실패' : it.spent ? '이미 돌파' : num(it.pctOver) > 0 ? '돌파' : '대기'}`), ...pos.map(q => `${q.symbol} 보유`), ...(t === null ? [] : [`TECL T ${t.toFixed(2)}`])] : [];   // 전광판: 공개 데이터에 있는 종목·상태만
     const hp = v && num(v.maxDailyLoss) ? Math.max(0, Math.min(1, (num(v.maxDailyLoss) + Math.min(0, num(v.todayPnl) || 0)) / num(v.maxDailyLoss))) : null;
     const mt = M && M.d, meetLine = mt ? `<p class="of-meet"><b>회의 중</b> ${esc(mt.symbol)} ${mt.kind === 'skip' ? '건너뛰기' : '진입'} 판단 · 한국 ${esc(kt(mt.date, mt.time))} <button type="button" class="ghost" id="ofMeet" data-day="${esc(mt.date)}" data-key="${esc(mt.key)}">토론룸에서 보기</button></p>` : '';
     return `<section class="office" aria-label="트레이딩룸 상태">
       <h2 class="sign">트레이딩룸 · ${n}명 근무 중</h2>
       <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
-      <div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 자리 ${want.filter(w => w.at === 'desk').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 휴게실 ${want.filter(w => w.at === 'rest').length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" aria-hidden="true">${DESKS.map((k, i) => `<span style="--c:${k[2]}">${OF_TAG[i]}</span>`).join('')}</div></div>${meetLine}
-      <ul class="of-list">${DESKS.map((k, i) => `<li class="${want[i].at}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>${k[0]}</b> <small>${k[1]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : WORD[want[i].at]}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
+      <div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-led${led.length ? '' : ' off'}" aria-hidden="true">${led.length ? `<span style="--dur:${Math.max(12, led.length * 4)}s">${esc(led.join(' · '))} · ${esc(led.join(' · '))} · </span>` : ''}</div><div class="of-tags" aria-hidden="true">${DESKS.map((k, i) => `<span style="--c:${k[2]}">${OF_TAG[i]}</span>`).join('')}</div></div>${meetLine}
+      <ul class="of-list">${DESKS.map((k, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>${k[0]}</b> <small>${k[1]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
   }
 
   // trader-timemachine 판정 첫 줄(영문) → 한글
