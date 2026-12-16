@@ -539,6 +539,7 @@
   @media (prefers-reduced-motion: reduce) {
     .db-line, .db-verdict, .db-g i, .db-spk { animation: none !important; }
   }
+  .db-done .db-line, .db-done .db-verdict, .db-done .db-g i, .db-done .db-spk { animation: none !important; }   /* 한 번 다 나온 안건 */
 
   /* 아침 신문: 미국장 아침 요약 (GitHub Actions 가 morning-data 브랜치에 올리는 morning.json) */
   .paper { background: #f4ecd8; color: #2a241a; }
@@ -2129,6 +2130,10 @@
   }
   let dbPick = null, dbDay = null, dbRun = 0;
   const DB_OPEN_KEY = 'db-open';   // 접힌 상태를 브라우저에 기억
+  // 한 번 끝까지 나온 안건은 다시 그려도(데이터 갱신·탭 전환·접었다 펴기·새로고침) 애니메이션 없이 다 보인 상태로. 최근 50개 기억
+  const DB_SEEN_KEY = 'db-seen';
+  const dbSeen = () => { try { return JSON.parse(localStorage.getItem(DB_SEEN_KEY)) || []; } catch (e) { return []; } };
+  const dbMark = (k, on) => { try { const a = dbSeen().filter(x => x !== k); if (on) a.push(k); localStorage.setItem(DB_SEEN_KEY, JSON.stringify(a.slice(-50))); } catch (e) {} };
   const dbOpen = () => { try { return localStorage.getItem(DB_OPEN_KEY) !== '0'; } catch (e) { return true; } };
   const DB_DAYS = 10;   // 고를 수 있는 최근 거래일 수
   function debateHtml(L, v) {
@@ -2161,9 +2166,14 @@
     const did = d.kind === 'open' ? '진입, 지금 보유 중' : d.kind === 'trade' ? '진입' : d.reason === '주문 상태 모름' ? '주문 상태 모름으로 기록 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '건너뜀';
     const result = d.kind === 'trade' ? `결과: ${esc(DB_EXIT[d.exitReason] || d.exitReason || '청산')} <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b>${d.exitTime ? ` · 청산 한국 ${esc(kt(d.date, d.exitTime))}` : ''} · 최대 불리 ${dbR(d.maeR)} / 유리 ${dbR(d.mfeR)}` : '';
     const label = x => `${x.time ? kt(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${x.reason})` : x.kind === 'open' ? '진입 (보유 중)' : `진입 → ${DB_EXIT[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
+    const done = dbSeen().includes(d.key);
+    if (!done) {   // 이번이 처음: 다 나오면 끝난 상태로 고정 (그 사이 다른 안건으로 바뀌었으면 건드리지 않음)
+      dbMark(d.key, true);
+      setTimeout(() => { const n = el('dt-debate'); if (n && n.dataset.key === d.key) n.querySelector('.db').classList.add('db-done'); }, (lines.length + 1) * 1400);
+    }
     const sig = [d.key, dbRun, all.map(x => x.key).join(','), lines.map(l => l.text).join('/'), did].join('#');
-    return `<section class="card" id="dt-debate" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록"><details id="dbFold"${dbOpen() ? ' open' : ''}>
-      <summary class="db-sum"><h2 style="margin:0;display:inline">토론룸 · 안건 ${esc(d.symbol)}</h2> <small class="muted">${esc(dayStat(day))} · 눌러서 접기/펼치기</small></summary><div class="db">
+    return `<section class="card" id="dt-debate" data-key="${esc(d.key)}" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록"><details id="dbFold"${dbOpen() ? ' open' : ''}>
+      <summary class="db-sum"><h2 style="margin:0;display:inline">토론룸 · 안건 ${esc(d.symbol)}</h2> <small class="muted">${esc(dayStat(day))} · 눌러서 접기/펼치기</small></summary><div class="db${done ? ' db-done' : ''}">
       <div class="ctl"><label for="dbDay">날짜</label><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></div>
       <div class="ctl"><label for="dbPick">판단 <small class="muted">(한국 시각)</small></label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
@@ -2419,7 +2429,7 @@
     if (fold) fold.ontoggle = () => { try { localStorage.setItem(DB_OPEN_KEY, fold.open ? '1' : '0'); } catch (e) {} };
     const day = el('dbDay');
     if (day) day.onchange = () => { dbDay = day.value; dbPick = null; renderDaytrade(); };
-    if (again) again.onclick = () => { dbRun++; renderDaytrade(); };
+    if (again) again.onclick = () => { const n = el('dt-debate'); if (n) dbMark(n.dataset.key, false); dbRun++; renderDaytrade(); };
   }
 
   async function load() {
