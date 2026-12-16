@@ -2252,7 +2252,7 @@
   // 상태·동작 계산(ofSet·ofLife·탑다운 길찾기)은 그대로 돌리고, 목표 칸(c.goal)만 단면 자리 [층, x(캐릭터 가운데), 방향]으로 바꿔 그림. 층 사이는 왼쪽 엘리베이터
   const CUT_W = 440, CUT_FH = 130, CUT_H = 2 * CUT_FH, CUT_Y = 116, CUT_DOOR = 16;   // CUT_Y: 층 안 바닥선
   const cutDesk = i => 46 + i * 40;   // 담당 i 책상 의자 (캐릭터 가운데)
-  const CUT_MEET = [[44, 'right'], [208, 'left'], [72, 'down'], [100, 'down'], [128, 'down'], [156, 'down'], [184, 'down'], [228, 'left']];   // OF_MEET 순서. down = 테이블 뒤
+  const CUT_MEET = [[44, 'right'], [208, 'left'], [72, 'down'], [100, 'down'], [128, 'down'], [156, 'down'], [184, 'down'], [224, 'left']];   // OF_MEET 순서. down = 테이블 뒤
   const CUT_SOFA = [292, 310, 328, 346, 364, 382];   // OF_SOFA 순서
   const CUT_AT = new Map([
     ...OF_SEAT.map(([c, r], i) => [`${c},${r}`, [0, cutDesk(i), 'right']]),
@@ -2260,10 +2260,10 @@
     ...OF_SOFA.map(([c, r], k) => [`${c},${r}`, [1, CUT_SOFA[k], 'down']]),
     ...OF_LIFE.pace.map(([c, r]) => [`${c},${r}`, [0, 'desk', 'right']]),   // 자기 책상 앞에 서서
     ['18,10', [1, 407, 'up']], ['19,10', [1, 427, 'up']], ['13,2', [1, 128, 'up']], ['10,2', [1, 259, 'up']], ['10,3', [1, 262, 'right']],   // 커피·정수기·전광판·책장·화분
-    ['16,11', [1, 240, 'down']], ['13,10', [0, 22, 'right']], ['13,8', [0, 412, 'left']], ['6,11', [1, 200, 'down']],   // 서성이기
+    ['16,11', [1, 252, 'down']], ['13,10', [0, 22, 'right']], ['13,8', [0, 412, 'left']], ['6,11', [1, 200, 'down']],   // 서성이기
     ['13,9', [1, 232, 'left']], ['12,12', [1, 120, 'right']], ['3,12', [1, 170, 'left']], ['9,11', [0, 424, 'left']],   // 고양이만
   ]);
-  const cutGoal = (c, i) => { const s = (c.goal && CUT_AT.get(c.goal.join())) || [1, 240, 'down']; return s[1] === 'desk' ? [0, cutDesk(i), 'right'] : s; };
+  const cutGoal = (c, i) => { const s = (c.goal && CUT_AT.get(c.goal.join())) || [1, 252, 'down']; return s[1] === 'desk' ? [0, cutDesk(i), 'right'] : s; };
   function cutMove(c, i, snap) {   // 가로로만 걷고, 층이 다르면 엘리베이터까지 가서 층만 바꿈
     const [f, x, face] = cutGoal(c, i);
     if (snap || c.cf === undefined) { Object.assign(c, { cf: f, cx: x, cd: face, cw: false }); return; }
