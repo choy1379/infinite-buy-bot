@@ -487,8 +487,9 @@
   @media (max-width: 560px) { .of-tags span { font-size: 11px; padding: 1px 2px; } .of-list .of-st { font-size: 0.72rem; } .of-list p { font-size: 0.78rem; } }
   .of-scene canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #1e2235; }
   .of-sky { display: block; margin: 0 4px -14px; max-width: 896px; width: calc(100% - 8px); height: auto; image-rendering: pixelated; background: #0b1030;
-    box-shadow: 0 -4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }   /* 사무실 위 통창 (pixtuoid 느낌). .office 의 gap 만큼 붙여 그림과 이어지게 */
-  .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 880px; font: 0.78rem ui-monospace, monospace; color: #c9cde6; background: #0b0f1e; font-variant-numeric: tabular-nums; }
+    box-shadow: 0 -4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
+  .of-sky[hidden] { display: none; }   /* 사무실 위 통창 (pixtuoid 느낌). .office 의 gap 만큼 붙여 그림과 이어지게 */
+  .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 896px; font: 0.78rem ui-monospace, monospace; color: #c9cde6; background: #0b0f1e; font-variant-numeric: tabular-nums; }
   .of-clock::before { content: '● '; color: #8ff0a4; }
   .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
   .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; }
@@ -2072,7 +2073,7 @@
     const names = ['office', 'pc_front_off', 'pc_front_on_1', 'pc_front_on_2', 'pc_front_on_3', 'pc_side', ...DESKS.map((_, i) => `characters/char_${i}`)];
     let left = names.length;
     names.forEach(n => { const im = new Image(); im.onload = () => { if (!--left) OF_US.ready = true; };
-      im.onerror = () => { OF_US.fail = true; document.querySelectorAll('.of-scene').forEach(s => { s.hidden = true; }); }; im.src = n === 'characters/char_5' ? OF_RISK_ART : n === 'characters/char_3' ? OF_KAGURA_ART : `${OF_ART}${n}.png`; OF_IMG[n] = im; });
+      im.onerror = () => { OF_US.fail = true; document.querySelectorAll('.of-scene, .of-sky').forEach(s => { s.hidden = true; }); }; im.src = n === 'characters/char_5' ? OF_RISK_ART : n === 'characters/char_3' ? OF_KAGURA_ART : `${OF_ART}${n}.png`; OF_IMG[n] = im; });
   })();
   const ofReduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   // 타일 길찾기 (BFS). 의자·소파 칸은 도착지일 때만 들어감
@@ -2182,7 +2183,6 @@
     g.setTransform(OF_X, 0, 0, OF_X, 0, 0);
     const [top, low] = night ? ['#0b1030', '#26285a'] : h < 8 ? ['#f2b57a', '#f7d9a8'] : h < 17 ? ['#6fb6e8', '#c4e6f7'] : ['#c9604a', '#f2b57a'];
     const gr = g.createLinearGradient(0, 0, 0, OF_SKY_H); gr.addColorStop(0, top); gr.addColorStop(1, low); g.fillStyle = gr; g.fillRect(0, 0, OF_W, OF_SKY_H);
-    if (night) { for (let i = 0; i < 16; i++) px(rnd() * OF_W | 0, rnd() * 14 | 0, 1, 1, '#fff8e7'); px(262, 5, 5, 5, '#ece6c2'); px(262, 5, 2, 2, '#fff8e7'); }
     const lit = night ? (h >= 19 ? .45 : .15) : .12;   // 늦은 밤일수록 불 꺼진 창이 많음
     for (let x = 0; x < OF_W;) {
       const w = 10 + rnd() * 18 | 0, y0 = 8 + rnd() * 24 | 0;
@@ -2190,6 +2190,7 @@
       for (let y = y0 + 2; y < OF_SKY_H - 1; y += 3) for (let k = x + 2; k < x + w - 3; k += 3) if (rnd() < lit) px(k, y, 1, 1, night ? '#ffd27a' : '#a9bdd6');
       x += w;
     }
+    if (night) { for (let i = 0; i < 16; i++) { const x = rnd() * OF_W | 0, y = rnd() * 14 | 0; const [r, gg] = g.getImageData(x * OF_X, y * OF_X, 1, 1).data; if (!(r === 21 && gg === 26) && r < 200) px(x, y, 1, 1, '#fff8e7'); } px(262, 5, 5, 5, '#ece6c2'); px(262, 5, 2, 2, '#fff8e7'); }   // 별·달은 건물 다음 (건물 난수 순서가 낮·밤 같게), 별은 하늘에만
     for (let x = 0; x <= OF_W; x += 48) px(x - 1, 0, 2, OF_SKY_H, '#2a2f45');   // 창틀 세로살
     px(OF_T * 12, 0, OF_T, OF_SKY_H, '#2a2f45');   // 두 방 사이 벽
   }
