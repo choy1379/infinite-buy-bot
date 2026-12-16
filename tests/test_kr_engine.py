@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import tempfile
 import unittest
@@ -203,7 +204,12 @@ class KrSeparationTest(unittest.TestCase):
     def test_adapter_env_and_inputs(self):
         with tempfile.TemporaryDirectory() as d:
             s = S.KrSkill(Path(d), kt(skill={"max_loss_per_trade_krw": 30000}), "id", "sec")
-            env = s.env()
+            os.environ["KRX_API_KEY"] = "k"  # 있어도 넘기지 않는다: KRX 대신 토스
+            try:
+                env = s.env()
+            finally:
+                del os.environ["KRX_API_KEY"]
+            self.assertNotIn("KRX_API_KEY", env)
             self.assertEqual(env["USERPROFILE"], str(Path(d) / "home"))
             self.assertEqual((env["TOSS_CLIENT_ID"], env["DART_API_KEY"]), ("id", "d"))
             self.assertNotIn("KIS_APP_KEY", env)

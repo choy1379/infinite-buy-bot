@@ -118,7 +118,7 @@ scan_sec = 300               # 스킬 today.py 스캔 간격(초)
 toss_client_id = ""          # 시세 읽기용. 비우면 [toss] 키를 같이 씀 (vendor 시세 클라이언트는 GET 만)
 toss_client_secret = ""
 dart_api_key = ""            # OpenDART (환경변수 DART_API_KEY). 없으면 공시 확인 실패 → 진입 안 함
-krx_api_key = ""             # KRX Open API (환경변수 KRX_API_KEY). 지금 봇 흐름(장중 시가 범위 돌파)에는 안 쓰임
+# KRX Open API 키는 쓰지 않는다: 국장 봇은 시세·종목을 모두 토스에서 받는다 (환경변수 KRX_API_KEY 도 넘기지 않음).
 # 한국투자증권 모의투자 키는 넣지 않는다: 스킬의 broker 는 주문마다 사람이 "네" 라고 답해야 해서 자동 봇에 안 맞고,
 # 이 봇은 내부 모의 체결을 쓴다.
 

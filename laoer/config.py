@@ -126,7 +126,6 @@ class KrtradeConfig:
     toss_client_id: str = field(default="", repr=False)      # 시세 읽기 전용. 비면 [toss] 키
     toss_client_secret: str = field(default="", repr=False)
     dart_api_key: str = field(default="", repr=False)
-    krx_api_key: str = field(default="", repr=False)
     watch_sec: int = 5          # 손절 감시 간격(초)
     scan_sec: int = 300         # today.py 스캔 간격(초)
     live_orders: bool = False   # 실거래 스위치. 지금은 켜면 설정 오류 (실거래 경로 없음, 승인 전 금지)
@@ -270,7 +269,6 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         toss_client_id=str(_val(kt, "toss_client_id", None, "")),
         toss_client_secret=str(_val(kt, "toss_client_secret", None, "")),
         dart_api_key=str(_val(kt, "dart_api_key", "DART_API_KEY", "")),
-        krx_api_key=str(_val(kt, "krx_api_key", "KRX_API_KEY", "")),
         watch_sec=watch,
         scan_sec=scan,
     )

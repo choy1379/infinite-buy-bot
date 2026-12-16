@@ -6,7 +6,7 @@
 
 모든 스크립트는 cwd=workdir 로 돌아 기본 경로 trader-kr/... 가 workdir/trader-kr/... 가 된다.
 HOME/USERPROFILE 을 workdir/home 으로 바꿔서, 스킬이 ~ 아래에 두는 토큰·키 파일이 미장 봇이나 사용자 파일과 섞이지 않는다.
-키는 config.toml 에서 환경변수로만 넘긴다 (파일로 쓰지 않음).
+키는 config.toml 에서 환경변수로만 넘긴다 (파일로 쓰지 않음). KRX 키는 넘기지 않아 스킬이 KRX 대신 토스 자료를 쓴다.
 
 | 메서드 | 명령 | 쓰는 것 |
 | --- | --- | --- |
@@ -66,9 +66,7 @@ class KrSkill:
                  TOSS_CLIENT_ID=self.toss[0], TOSS_CLIENT_SECRET=self.toss[1])
         if self.kt.dart_api_key:
             e["DART_API_KEY"] = self.kt.dart_api_key
-        if self.kt.krx_api_key:
-            e["KRX_API_KEY"] = self.kt.krx_api_key
-        return e  # KIS 키는 넘기지 않는다: 주문은 봇 안의 모의 체결뿐
+        return e  # KRX 키는 넘기지 않는다(시세·종목은 모두 토스), KIS 키도 안 넘김(주문은 봇 안의 모의 체결뿐)
 
     def _cmd(self, rel: str, args: list[str]) -> list[str]:
         return [self.python, str(VENDOR / rel), *args]
