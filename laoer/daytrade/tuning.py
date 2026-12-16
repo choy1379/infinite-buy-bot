@@ -14,6 +14,7 @@ MENU: dict[str, tuple[str, ...]] = {
 }
 MIN_SAMPLES = 30
 MIN_GAIN = 0.02
+SKIP_LOOK_R = 0.2   # 이 거름 사유로 건너뛴 후보가 샀다면 평균 이만큼 이상이면 '살펴볼 만함' (제안만)
 
 
 def _norm(key: str, value) -> str | float | None:
@@ -52,7 +53,7 @@ def evaluate(current: dict, candidate: dict,
 def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows: list[dict]) -> list[str]:
     """주 1회 규칙 수정안: 한 번에 변수 하나만 바꾼 후보들을 재현(손절·목표)과 journal(거래량 배수)로 재 보고,
     표본 MIN_SAMPLES 이상이고 MIN_GAIN R 이상 나은 것 하나만 제안한다. 적용은 하지 않는다 (사용자 승인 뒤 config 에서)."""
-    from .journal import stats
+    from .journal import public_text, stats
     trades = [r for r in rows if r.get("kind") == "trade"]
     st = stats(trades)
     notes = [f"journal 거래 표본 {st['n']}" + (f" · 승률 {st['win'] * 100:.0f}% · 평균 {st['avg_r']:+.2f}R" if st["n"] else "")]
@@ -75,7 +76,20 @@ def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows
                 continue
             tried.append((r - cur_r, n >= MIN_SAMPLES,
                           f"{key} {params.get(key)} → {val}: 재현 기대값 {cur_r:+.2f}R → {r:+.2f}R, 표본 {n}세션"))
-    known = [t for t in trades if (t.get("entry_evidence") or {}).get("volX") not in (None, "") and t.get("pnl_r") is not None]
+    # 건너뛴 후보 '샀다면' (장 마감 뒤 그날 실제 봉 재현): 거래량 배수 비교 표본에 더하고, 거름 사유별로 따로 보여 준다
+    wi = [{**r, "kind": "trade"} for r in rows if r.get("kind") == "whatif" and r.get("pnl_r") is not None]
+    if wi:
+        by: dict[str, list[dict]] = {}
+        for r in wi:
+            by.setdefault(public_text(r.get("reject_reason")) or "사유 없음", []).append(r)
+        parts = sorted(((k, stats(v)) for k, v in by.items()), key=lambda kv: -kv[1]["n"])
+        notes.append("건너뛴 후보를 샀다면 (그날 실제 5분봉 재현, 참고): " +
+                     " · ".join(f"{k} {s['n']}건 평균 {s['avg_r']:+.2f}R" for k, s in parts[:4]))
+        for k, s in parts:
+            if s["n"] >= MIN_SAMPLES and s["avg_r"] >= SKIP_LOOK_R:
+                notes.append(f"점검: '{k}' 로 건너뛴 후보가 표본 {s['n']}건에서 평균 {s['avg_r']:+.2f}R — "
+                             "이 거름 조건이 좋은 거래를 막는지 살펴볼 만함 (자동으로 바꾸지 않음)")
+    known = [t for t in trades + wi if (t.get("entry_evidence") or {}).get("volX") not in (None, "") and t.get("pnl_r") is not None]
     cur_x = float(params.get("min_volume_x") or 0)
     base = [t for t in known if float(t["entry_evidence"]["volX"]) >= cur_x]
     b = stats(base)
@@ -86,7 +100,7 @@ def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows
         if not sub["n"]:
             continue
         tried.append((sub["avg_r"] - b["avg_r"], sub["n"] >= MIN_SAMPLES,
-                      f"min_volume_x {cur_x:g} → {x:g}: journal 평균 {b['avg_r']:+.2f}R (표본 {b['n']}) → "
+                      f"min_volume_x {cur_x:g} → {x:g}: journal{'(거래+샀다면)' if wi else ''} 평균 {b['avg_r']:+.2f}R (표본 {b['n']}) → "
                       f"{sub['avg_r']:+.2f}R (표본 {sub['n']}), 승률 {sub['win'] * 100:.0f}%"))
     ok = [t for t in tried if t[1] and t[0] >= MIN_GAIN - 1e-9]
     if ok:

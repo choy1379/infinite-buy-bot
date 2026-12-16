@@ -34,6 +34,7 @@
 from __future__ import annotations
 
 import datetime as _dt
+import importlib.util
 import json
 import os
 import subprocess
@@ -153,6 +154,14 @@ def _dec(x) -> Decimal:
     return Decimal(str(x))
 
 
+def _timemachine():
+    """trader-timemachine 모듈 (차트 받기·봉 정리·opening range·손절 반올림을 그대로 쓴다)."""
+    spec = importlib.util.spec_from_file_location("dt_timemachine", VENDOR / SCRIPTS["timemachine"])
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 # ---------------------------------------------------------------- the adapter
 
 class Skill:
@@ -165,6 +174,7 @@ class Skill:
         self.runner = runner
         self.clock = clock
         self.offline = {k: str(v) for k, v in (offline or {}).items()}
+        self._charts: dict = {}
 
     # -------------------------------------------------- plumbing
 
@@ -317,6 +327,56 @@ class Skill:
                         entry_time=doc.get("entry_time") or "", stop_rule=doc.get("stop_rule") or "",
                         target_r=float(doc.get("target_r") or 0), flat_by=doc.get("flat_by") or "",
                         volume_x=None if volume_x is None else float(volume_x))
+
+    # -------------------------------------------------- what if (장 마감 뒤 복기용)
+
+    def whatif(self, symbol: str, date: str, bar: str, stop_rule: str, target_r: float, slip_pct: Decimal,
+               until: str = REPLAY_UNTIL) -> dict | None:
+        """건너뛴 후보를 그 봉(bar = 뉴욕 봉 시작 HH:MM) 종가 + slip_pct% 지정가에 샀다면 (모의처럼 바로 체결).
+        그날 실제 5분봉으로 trader-timemachine history 재현과 같은 규칙: 손절·목표가 한 봉에 같이 닿으면 손절,
+        아니면 until 에 정리. 목표 = 진입가 + R × 위험 (trader-exit). 학습 표본용이며 판단·주문에는 안 쓴다.
+        atr 손절·가격 목표는 재현 규칙이 없어 None. 데이터가 없거나 장이 덜 끝났어도 None."""
+        rule = str(stop_rule or "").strip().lower().replace("-", "_")
+        if rule not in ("or_mid", "or_low") or not target_r or target_r <= 0:
+            return None
+        tm = _timemachine()
+        if self._charts.get("date") != date:  # 한 번 마감 복기에서 종목마다 야후 한 번
+            self._charts = {"date": date}
+        if symbol not in self._charts:
+            off = self.offline.get("timemachine")
+            self._charts[symbol] = tm.read_offline(off, symbol) if off else tm.fetch_chart(symbol)
+        _, bars, _ = tm.parse_bars(tm.chart_result(self._charts[symbol], symbol), _utc_naive(self._now()))
+        D = tm.split_sessions(bars).get(date) or {}
+        hh, mm = (int(x) for x in bar.split(":"))
+        k = (hh * 60 + mm - (OPEN.hour * 60 + OPEN.minute)) // 5
+        uh, um = (int(x) for x in until.split(":"))
+        last = (uh * 60 + um - (OPEN.hour * 60 + OPEN.minute)) // 5 - 1  # until 에 끝나는 봉
+        n = OR_MINUTES // 5
+        if not (n <= k < last) or any(i not in D for i in range(last + 1)):
+            return None
+        oh, ol = tm.opening_range(D, n)
+        entry = (Decimal(str(D[k]["c"])) * (1 + Decimal(slip_pct) / 100)).quantize(Decimal("0.01"))
+        stop = Decimal(str(tm.rule_stop({"stop_rule": rule}, oh, ol, float(entry), True)))
+        risk = entry - stop
+        if risk <= 0:
+            return None
+        target = (entry + Decimal(str(target_r)) * risk).quantize(Decimal("0.01"), "ROUND_HALF_UP")
+        lo = hi = entry
+        out, at = None, last
+        for i in range(k + 1, last + 1):
+            b = D[i]
+            lo, hi = min(lo, max(Decimal(str(b["l"])), stop)), max(hi, min(Decimal(str(b["h"])), target))
+            if Decimal(str(b["l"])) <= stop:
+                out, at = "stop", i
+                break
+            if Decimal(str(b["h"])) >= target:
+                out, at = "target", i
+                break
+        px = stop if out == "stop" else target if out == "target" else Decimal(str(D[last]["c"]))
+        end = OPEN.hour * 60 + OPEN.minute + 5 * (at + 1)
+        r2 = lambda x: f"{(x - entry) / risk:.2f}"
+        return {"exit_reason": out or "flat", "exit_time": f"{end // 60:02d}:{end % 60:02d}",
+                "pnl_r": r2(px), "mae_r": r2(lo), "mfe_r": r2(hi)}
 
     # -------------------------------------------------- time machine
 

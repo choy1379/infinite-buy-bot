@@ -107,6 +107,12 @@ def candidate_row(*, date, symbol, entry_time, basis: dict | None, reason, param
             "rule_violation": "", "reject_reason": str(reason or "")[:300]}
 
 
+def whatif_row(cand: dict, w: dict) -> dict:
+    """건너뛴 후보를 샀다면 (장 마감 뒤, 그날 실제 5분봉 재현). 후보 줄은 그대로 두고 따로 한 줄. 가격 없이 R 만."""
+    return {**{k: cand.get(k) for k in FIELDS}, "kind": "whatif", "approved": False, "fill_price": None, "slippage": None,
+            **{k: w.get(k) for k in ("exit_time", "exit_reason", "pnl_r", "mae_r", "mfe_r")}}
+
+
 def append(path: Path, row: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8", newline="\n") as f:

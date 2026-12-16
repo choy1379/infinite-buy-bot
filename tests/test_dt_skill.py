@@ -260,3 +260,43 @@ class TestTimeout(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestWhatIf(Base):
+    """건너뛴 후보 '샀다면': 그날 실제 5분봉으로 trader-timemachine history 재현과 같은 규칙."""
+
+    def _chart(self, bars):
+        start = int(datetime(2026, 12, 15, 14, 30, tzinfo=timezone.utc).timestamp())  # 9:30 EST
+        q = {k: [b[i] for b in bars] for i, k in enumerate(("open", "high", "low", "close"))}
+        doc = {"chart": {"result": [{"meta": {"symbol": "XYZ", "dataGranularity": "5m"},
+                                     "timestamp": [start + 300 * i for i in range(len(bars))],
+                                     "indicators": {"quote": [{**q, "volume": [1000] * len(bars)}]}}]}}
+        p = self.wd / "XYZ-60d5m.json"
+        p.write_text(json.dumps(doc), encoding="utf-8")
+        return Skill(self.wd, clock=lambda: datetime(2026, 12, 15, 21, 5, tzinfo=timezone.utc), offline={"timemachine": p})
+
+    def _bars(self, path):
+        bars = [(100, 101, 99, 100)] * 3 + [(100, 100.5, 99.8, 100.2)] * 2 + [(100.2, 101.6, 100.1, 101.5)]
+        bars += path
+        return bars + [(101.4, 101.6, 101.2, 101.4)] * (78 - len(bars))
+
+    def test_target_first(self):
+        # OR 101/99 → or-mid 손절 100.00, 진입 101.5 × 1.002 = 101.70, 위험 1.70, 2R 목표 105.10
+        sk = self._chart(self._bars([(101.5, 102, 101, 101.8)] * 4 + [(101.8, 105.2, 101.7, 105)]))
+        w = sk.whatif("XYZ", "2026-12-15", "09:55", "or-mid", 2.0, Decimal("0.2"))
+        self.assertEqual(w, {"exit_reason": "target", "exit_time": "10:25", "pnl_r": "2.00", "mae_r": "-0.41", "mfe_r": "2.00"})
+
+    def test_flat_at_until_and_unknown_rules(self):
+        sk = self._chart(self._bars([]))
+        w = sk.whatif("XYZ", "2026-12-15", "09:55", "or-mid", 2.0, Decimal("0.2"))
+        self.assertEqual((w["exit_reason"], w["exit_time"], w["pnl_r"]), ("flat", "15:55", "-0.18"))
+        self.assertIsNone(sk.whatif("XYZ", "2026-12-15", "09:55", "atr:1", 2.0, Decimal("0.2")))  # atr 은 재현 규칙 없음
+        self.assertIsNone(sk.whatif("XYZ", "2026-12-14", "09:55", "or-mid", 2.0, Decimal("0.2")))  # 그날 봉 없음
+
+    def test_stop_wins_when_both_in_one_bar(self):
+        sk = self._chart(self._bars([(101.5, 106, 99.9, 101)]))
+        w = sk.whatif("XYZ", "2026-12-15", "09:55", "or-low", 2.0, Decimal("0.2"))
+        self.assertIsNotNone(w)  # or-low 손절 99.00 은 안 닿음 → 목표 (101.70 + 2 × 2.70 = 107.10) 도 안 닿음
+        self.assertEqual(w["exit_reason"], "flat")
+        w = sk.whatif("XYZ", "2026-12-15", "09:55", "or-mid", 2.0, Decimal("0.2"))
+        self.assertEqual((w["exit_reason"], w["pnl_r"], w["mae_r"]), ("stop", "-1.00", "-1.00"))

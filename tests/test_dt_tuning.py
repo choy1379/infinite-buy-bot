@@ -44,6 +44,19 @@ class ProposeTest(unittest.TestCase):
         self.assertIn("min_volume_x 0 → 1.5", prop[0])
         self.assertIn("표본 30", prop[0])
 
+    def test_whatif_rows_add_samples_and_skip_check(self):
+        params = dict(PARAMS)
+        wi = lambda r, volx, why: {"kind": "whatif", "pnl_r": str(r), "entry_evidence": {"volX": volx}, "reject_reason": why}
+        rows = [trade(-1, "1.0")] * 10 + [wi(1, "2.0", "risk BLOCK: x")] * 30 + [wi(-1, "1.0", "AI: 갭")] * 10
+        notes = tuning.propose_week(params, table({"2R": (0.0, 40)}), rows)
+        self.assertEqual(params, PARAMS)
+        self.assertTrue(notes[0].startswith("journal 거래 표본 10"))  # 실제 거래 수엔 안 섞임
+        self.assertIn("건너뛴 후보를 샀다면 (그날 실제 5분봉 재현, 참고): risk BLOCK 30건 평균 +1.00R · AI 10건 평균 -1.00R", notes)
+        self.assertTrue(any(n.startswith("점검: 'risk BLOCK'") for n in notes))
+        prop = [n for n in notes if n.startswith("제안:")]  # 거래량 비교에 샀다면 표본이 더해짐
+        self.assertEqual(len(prop), 1)
+        self.assertIn("journal(거래+샀다면) 평균", prop[0])
+
     def test_replay_failure_noted(self):
         def boom(p):
             raise RuntimeError("x")

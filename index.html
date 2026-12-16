@@ -361,6 +361,13 @@
   .fold > summary .fsum { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
   .fold > summary:has(.fsum)::after { margin-left: 0; }
   .card > .fold:not([open]) > summary { margin-bottom: 0; }
+  /* 모든 카드: 제목 줄을 누르면 접힘 (카드마다 이 브라우저에 기억) */
+  .cf-h { cursor: pointer; }
+  .cf-h::after { content: " ▴"; color: var(--muted); font-size: 0.75em; }
+  .cf-off .cf-h::after { content: " ▾"; }
+  .cf-h:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .cf-off > :not(.cf-head) { display: none !important; }
+  .cf-off > .cf-head, .cf-off .cf-h { margin-bottom: 0; }
   .more > summary { cursor: pointer; color: var(--muted); font-size: 0.8rem; margin-top: 10px; }
   /* 첫 화면 정리: 빈 알림 칸이 만들던 틈 제거, 상태·환율 한 묶음, 넓은 화면은 T값·사이클·다음 주문 한 줄, 계좌 행은 이름 아래 보유·평단·현재 */
   #notice:empty { display: none; }
@@ -1282,6 +1289,39 @@
     try { localStorage.setItem(FOLD_KEY, JSON.stringify(folds)); } catch (er) {}
   }, true);
 
+  // 모든 탭의 카드·섹션: 제목(h2) 줄을 누르면 접힘. 다시 그려져도(innerHTML) 그리기 직후 같은 상태로. 이미 details 로 접히는 칸·토론룸은 제외
+  const CF_KEY = 'card-folds';
+  const cfOff = new Set((() => { try { return JSON.parse(localStorage.getItem(CF_KEY)) || []; } catch (e) { return []; } })());
+  const cfName = (box, h) => { const tab = box.closest('.panel');   // 날짜·숫자가 바뀌어도 같은 카드로
+    return `${tab ? tab.id : 'top'}|${box.id || [...h.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/[\d/.:,%$+·-]/g, '').replace(/\s+/g, ' ').trim()}`; };
+  function cfApply() {
+    document.querySelectorAll('section, .card').forEach(box => {
+      if (box.id === 'dt-debate' || box.classList.contains('lock') || box.classList.contains('stats')) return;
+      const h = [...box.querySelectorAll('h2')].find(x => x.parentElement.closest('section, .card') === box && !x.closest('summary'));
+      if (!h) return;
+      let head = h; while (head.parentElement !== box) head = head.parentElement;
+      const k = cfName(box, h);
+      if (!k.split('|')[1]) return;
+      head.classList.add('cf-head'); h.classList.add('cf-h'); box.dataset.cf = k;
+      if (!h.hasAttribute('tabindex')) { h.tabIndex = 0; h.setAttribute('role', 'button'); }
+      const off = cfOff.has(k);
+      box.classList.toggle('cf-off', off); h.setAttribute('aria-expanded', String(!off));
+    });
+  }
+  const cfToggle = e => {
+    const h = e.target.closest('.cf-h');
+    if (!h || e.target.closest('a, input, select, button, label')) return;
+    if (e.type === 'keydown') { if (e.key !== 'Enter' && e.key !== ' ') return; e.preventDefault(); }
+    const k = h.closest('[data-cf]').dataset.cf;
+    cfOff.has(k) ? cfOff.delete(k) : cfOff.add(k);
+    try { localStorage.setItem(CF_KEY, JSON.stringify([...cfOff])); } catch (er) {}
+    cfApply();
+  };
+  document.addEventListener('click', cfToggle);
+  document.addEventListener('keydown', cfToggle);
+  new MutationObserver(cfApply).observe(document.body, { childList: true, subtree: true });   // 마이크로태스크라 화면에 펼친 채로 한 번 비치지 않음
+  cfApply();
+
   // 접기/펼치기 상태는 칸마다 이 브라우저에 기억
   function foldable(id, key, onToggle) {
     const d = el(id);
@@ -2075,11 +2115,13 @@
     const J = dtJournal, out = [];
     const rows = J && Array.isArray(J.rows) ? J.rows.filter(r => r.paper === undefined || r.paper === null || r.paper === J.paper) : [];
     const one = (list, date, sym) => { const m = (list || []).filter(t => t.symbol === sym && (!date || t.date === date)); return m.length === 1 ? m[0] : null; };
+    const wi = {};   // 장 마감 뒤 봇이 그날 실제 5분봉으로 재현한 '샀다면' (journal kind whatif)
+    rows.forEach(r => { if (r.kind === 'whatif') wi[`${r.date}|${r.symbol}|${r.entry_time}`] = r; });
     rows.forEach(r => {
       if (r.kind === 'trade') { const t = v && one(v.trades, r.date, r.symbol);
         out.push({ kind: 'trade', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, stopRule: r.stop_rule,
           targetR: r.target_r, exitReason: r.exit_reason, exitTime: r.exit_time, pnlR: r.pnl_r, maeR: r.mae_r, mfeR: r.mfe_r, bad: r.rule_violation, qty: t && t.qty }); }
-      else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, reason: r.reject_reason || '사유 없음' });
+      else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, reason: r.reject_reason || '사유 없음', wi: wi[`${r.date}|${r.symbol}|${r.entry_time}`] || null });
     });
     plist(L).forEach(q => {
       if (out.some(d => d.kind === 'trade' && d.date === L.date && d.symbol === q.symbol && d.time === q.opened)) return;   // 막 청산돼 journal 에도 있음
@@ -2131,6 +2173,7 @@
       say('mod', 'neutral', `복기: ${d.exitTime ? `한국 ${kt(d.date, d.exitTime)} ` : ''}${DB_EXIT[d.exitReason] || d.exitReason || '청산'}, ${dbR(d.pnlR)}. 보유 중 최대 불리 ${dbR(d.maeR)} · 최대 유리 ${dbR(d.mfeR)}.`);
       if (d.bad) say('risk', 'neutral', `규칙 위반 기록: ${d.bad}`);
     }
+    if (d.wi) say('mod', 'neutral', `복기: 샀다면 ${d.wi.exit_time ? `한국 ${kt(d.date, d.wi.exit_time)} ` : ''}${DB_EXIT[d.wi.exit_reason] || d.wi.exit_reason}, ${dbR(d.wi.pnl_r)}. 최대 불리 ${dbR(d.wi.mae_r)} · 최대 유리 ${dbR(d.wi.mfe_r)} (그날 봉 재현, 실제 거래 아님).`);
     return out;
   }
   let dbPick = null, dbDay = null, dbRun = 0;
@@ -2148,7 +2191,8 @@
     const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = dbLines(d), enter = d.kind !== 'skip';
     const dayStat = dt => { const xs = all.filter(x => x.date === dt), tr = xs.filter(x => x.kind === 'trade'), op = xs.filter(x => x.kind === 'open').length;
       const R = tr.reduce((a, x) => a + (num(x.pnlR) || 0), 0), w = tr.filter(x => num(x.pnlR) > 0).length;
-      return `진입 ${tr.length + op}${op ? `(보유 ${op})` : ''} · 건너뜀 ${xs.filter(x => x.kind === 'skip').length}${tr.length ? ` · ${w}승 ${tr.length - w}패 · 합계 ${dbR(R)}` : ''}`; };
+      const ws = xs.filter(x => x.wi).map(x => num(x.wi.pnl_r)).filter(x => x !== null), wR = ws.reduce((a, b) => a + b, 0);
+      return `진입 ${tr.length + op}${op ? `(보유 ${op})` : ''} · 건너뜀 ${xs.filter(x => x.kind === 'skip').length}${ws.length ? ` (샀다면 ${dbR(wR)})` : ''}${tr.length ? ` · ${w}승 ${tr.length - w}패 · 합계 ${dbR(R)}` : ''}`; };
     // 뉴욕 거래일 하루 = 한국 그날 밤 ~ 다음 날 아침
     const dayLabel = dt => `뉴욕 ${md(dt)} 장 (한국 ${md(new Date(Date.parse(dt) + 864e5).toISOString().slice(0, 10))} 아침) · ${dayStat(dt)}`;
     let p = 0, c = 0;
@@ -2169,8 +2213,8 @@
       <rect x="47" y="31" width="6" height="2" fill="#c98d1c"/>${bubbles}</svg>
       <div class="s" style="left:3%">찬성</div><div class="s" style="left:79%">반대</div></div>`;
     const did = d.kind === 'open' ? '진입, 지금 보유 중' : d.kind === 'trade' ? '진입' : d.reason === '주문 상태 모름' ? '주문 상태 모름으로 기록 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '건너뜀';
-    const result = d.kind === 'trade' ? `결과: ${esc(DB_EXIT[d.exitReason] || d.exitReason || '청산')} <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b>${d.exitTime ? ` · 청산 한국 ${esc(kt(d.date, d.exitTime))}` : ''} · 최대 불리 ${dbR(d.maeR)} / 유리 ${dbR(d.mfeR)}` : '';
-    const label = x => `${x.time ? kt(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${x.reason})` : x.kind === 'open' ? '진입 (보유 중)' : `진입 → ${DB_EXIT[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
+    const result = d.wi ? `샀다면: ${esc(DB_EXIT[d.wi.exit_reason] || d.wi.exit_reason)} <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b>${d.wi.exit_time ? ` · 한국 ${esc(kt(d.date, d.wi.exit_time))}` : ''} · 최대 불리 ${dbR(d.wi.mae_r)} / 유리 ${dbR(d.wi.mfe_r)} · 그날 봉 재현` : d.kind === 'trade' ? `결과: ${esc(DB_EXIT[d.exitReason] || d.exitReason || '청산')} <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b>${d.exitTime ? ` · 청산 한국 ${esc(kt(d.date, d.exitTime))}` : ''} · 최대 불리 ${dbR(d.maeR)} / 유리 ${dbR(d.mfeR)}` : '';
+    const label = x => `${x.time ? kt(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${x.reason})${x.wi ? ` → 샀다면 ${dbR(x.wi.pnl_r)}` : ''}` : x.kind === 'open' ? '진입 (보유 중)' : `진입 → ${DB_EXIT[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
     const done = dbSeen().includes(d.key);
     if (!done) {   // 이번이 처음: 다 나오면 끝난 상태로 고정 (그 사이 다른 안건으로 바뀌었으면 건드리지 않음)
       dbMark(d.key, true);
@@ -2255,8 +2299,13 @@
     const curve = pts.length ? `<svg viewBox="0 -4 ${W} ${H + 8}" style="width:100%;height:130px" role="img" aria-label="누적 R ${cum.toFixed(2)}R, 최대 낙폭 ${mdd.toFixed(2)}R">
       <line x1="0" x2="${W}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${pts.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/></svg>` : '';
     const list = T.slice().reverse().filter(r => !dtOnlyBad || r.rule_violation).slice(0, 60);
+    const C = rows.filter(r => r.kind === 'candidate'), WI = rows.filter(r => r.kind === 'whatif' && num(r.pnl_r) !== null);
+    const wg = {}; WI.forEach(r => { const k = String(r.reject_reason || '사유 없음'); (wg[k] = wg[k] || []).push(num(r.pnl_r)); });
+    const whatif = WI.length ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">건너뛴 후보를 샀다면 <small class="muted">장 마감 뒤 그날 실제 5분봉 재현 · 지정가에 바로 체결 가정 · 실제 거래 아님, 규칙은 안 바뀜</small></h3>
+      <div class="table-wrap"><table><thead><tr><th>건너뛴 사유</th><th class="num">표본</th><th class="num">승률</th><th class="num">평균 R</th></tr></thead><tbody>
+      ${row('전체', WI.map(r => num(r.pnl_r)))}${Object.entries(wg).sort((a, b) => b[1].length - a[1].length).map(([k, rs]) => row(k, rs)).join('')}</tbody></table></div>` : '';
     const url = f => esc(source(BRANCH, f));
-    return `<section class="card"><h2>journal 분석 <small class="muted">거래 ${T.length} · 탈락 후보 ${rows.length - T.length}</small></h2>
+    return `<section class="card"><h2>journal 분석 <small class="muted">거래 ${T.length} · 탈락 후보 ${C.length}${WI.length ? ` · 샀다면 재현 ${WI.length}` : ''}</small></h2>
       <p class="muted" style="margin:0 0 6px">R 은 수수료 전, 진입가−손절가 = 1R · 시각은 한국 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a></p>
       ${T.length ? `<dl class="kv"><div><dt>누적</dt><dd class="mono ${sign(cum)}">${cum >= 0 ? '+' : ''}${cum.toFixed(2)}R</dd></div><div><dt>최대 낙폭</dt><dd class="mono down">${mdd.toFixed(2)}R</dd></div></dl>${curve}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px">${tables}</div>
@@ -2264,7 +2313,7 @@
       <div class="table-wrap"><table><thead><tr><th>날짜</th><th>종목</th><th>진입 → 청산</th><th class="num">R</th><th class="num">MAE / MFE</th><th>위반</th></tr></thead><tbody>
       ${list.map(r => `<tr><td class="mono">${esc(md(r.date))}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(kt(r.date, r.entry_time) || '?')} → ${esc(kt(r.date, r.exit_time) || '?')}</td>
         <td class="num mono ${sign(r.pnl_r)}">${esc(r.pnl_r)}R</td><td class="num mono">${esc(r.mae_r ?? '–')} / ${esc(r.mfe_r ?? '–')}</td><td class="muted" style="font-size:0.85rem">${esc(r.rule_violation || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">없음</td></tr>'}
-      </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}</section>`;
+      </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}${whatif}</section>`;
   }
 
   function demoMorning() {
@@ -2287,6 +2336,8 @@
     rows.push({ kind: 'candidate', date: '2026-12-10', symbol: 'AAPL', setup: 'orb', entry_time: '10:10', approved: false, reject_reason: 'risk BLOCK' });
     rows.push({ kind: 'candidate', date: '2026-12-10', symbol: 'TSLA', setup: 'orb', entry_time: '10:10', approved: false, reject_reason: '하루 진입 수 한도',
       entry_evidence: { bar: '10:05', pctOver: '0.31' } });
+    rows.push({ kind: 'whatif', date: '2026-12-10', symbol: 'TSLA', setup: 'orb', entry_time: '10:10', approved: false, reject_reason: '하루 진입 수 한도',
+      entry_evidence: { bar: '10:05', pctOver: '0.31' }, exit_time: '11:20', exit_reason: 'target', pnl_r: '2.00', mae_r: '-0.35', mfe_r: '2.00' });
     return { version: 1, paper: true, rows };
   }
 

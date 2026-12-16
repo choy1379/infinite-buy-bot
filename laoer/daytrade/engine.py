@@ -503,10 +503,35 @@ class DayTrader:
                                      "mode": self.ledger.mode, "params": self.params(), "paper": self.paper})
             if review:
                 self._write_journal(date, review)
+        self._whatif(date)
         day["reviewed"] = True
         self.save()
         self._send(M.day_msg(date, trades, self.ledger.equity(), review, self.ai.cost_usd_today,
                              ai_on=self.ai.available, mode=self.ledger.mode, paper=self.paper))
+
+    def _whatif(self, date: str) -> int:
+        """그날 건너뛴 후보마다 '샀다면'을 journal 에 (학습 표본 늘리기, 판단·주문·규칙엔 안 씀). 실패해도 마감 처리는 계속."""
+        rows = J.read(self.journal_path)
+        seen = {(r.get("symbol"), r.get("entry_time")) for r in rows if r.get("kind") == "whatif" and r.get("date") == date}
+        n = 0
+        for r in rows:
+            key = (r.get("symbol"), r.get("entry_time"))
+            if r.get("kind") != "candidate" or r.get("date") != date or r.get("paper", self.paper) != self.paper \
+                    or key in seen or not r.get("entry_time") or str(r.get("reject_reason") or "").startswith(J.HELD):
+                continue  # 보유 종목은 공개본에서 빠지므로 샀다면도 안 남김
+            seen.add(key)
+            try:
+                w = self.skill.whatif(r["symbol"], date, r["entry_time"], r.get("stop_rule") or "",
+                                      float(r.get("target_r") or 0), self.dt.entry_slip_pct)
+            except Exception as e:  # noqa: BLE001 — 복기용
+                log.warning("샀다면 재현 실패 %s %s: %s", r["symbol"], r["entry_time"], e)
+                continue
+            if w:
+                J.append(self.journal_path, J.whatif_row(r, w))
+                n += 1
+        if n:
+            log.info("건너뛴 후보 %d건 '샀다면' 기록", n)
+        return n
 
     def _write_journal(self, date: str, text: str) -> None:
         self.journal_dir.mkdir(parents=True, exist_ok=True)

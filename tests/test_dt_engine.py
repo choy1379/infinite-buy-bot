@@ -224,6 +224,12 @@ class FakeSkill:
     def timemachine(self, plan):
         return "trade it"
 
+    def whatif(self, symbol, date, bar, stop_rule, target_r, slip):
+        self.whatifs = getattr(self, "whatifs", []) + [(symbol, date, bar, stop_rule, target_r, slip)]
+        if symbol == "BAD":
+            raise SkillError("timemachine: Yahoo 429")
+        return {"exit_reason": "target", "exit_time": "10:40", "pnl_r": "2.00", "mae_r": "-0.30", "mfe_r": "2.00"}
+
     def size(self, plan, cash, limits, budget=None):
         self.sizes.append((plan, cash, limits))
         self.budgets = getattr(self, "budgets", []) + [budget]
@@ -431,6 +437,18 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.broker.entered, [])
         self.assertEqual(self.skill.exit_calls, [])
 
+    def test_whatif_skips_held_and_survives_errors(self):
+        self.make()
+        from laoer.daytrade import journal as J
+        p = self.eng.params()
+        for sym, why in (("AAPL", J.HELD + " (이미 보유 중이라 진입 안 함)"), ("BAD", "risk BLOCK: x"), ("AMD", "수량 0")):
+            J.append(self.eng.journal_path, J.candidate_row(date=DAY, symbol=sym, entry_time="10:00", basis=None,
+                                                            reason=why, params=p, paper=self.eng.paper))
+        self.assertEqual(self.eng._whatif(DAY), 1)
+        self.assertEqual([s[0] for s in self.skill.whatifs], ["BAD", "AMD"])  # 보유 종목은 재현도 안 함
+        self.assertEqual([r["symbol"] for r in J.read(self.eng.journal_path) if r["kind"] == "whatif"], ["AMD"])
+        self.assertEqual(J.stats(J.read(self.eng.journal_path))["n"], 0)  # 실제 거래 통계엔 안 섞임
+
     def test_blocked_symbols(self):
         self.make()
         self.skill.hits = [hit("TECL", et(10, 0)), hit("AAPL", et(10, 0))]
@@ -471,6 +489,15 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([(r["kind"], r["symbol"], r["approved"], r["entry_time"]) for r in rows],
                          [("candidate", "NVDA", False, "09:55")])
         self.assertEqual(rows[0]["reject_reason"], self.eng.state["day"]["skipped"][0]["reason"])
+        # 장 마감 뒤: 건너뛴 후보를 '샀다면' 한 줄 더 (후보 줄은 그대로, 두 번 돌아도 한 번만)
+        self.at(et(16, 1))
+        self.eng._whatif(DAY)
+        rows = J.read(self.eng.journal_path)
+        self.assertEqual([r["kind"] for r in rows], ["candidate", "whatif"])
+        self.assertEqual(self.skill.whatifs, [("NVDA", DAY, "09:55", "or-mid", 2.0, self.eng.dt.entry_slip_pct)])
+        w = rows[1]
+        self.assertEqual((w["symbol"], w["entry_time"], w["exit_reason"], w["pnl_r"], w["approved"], w["reject_reason"]),
+                         ("NVDA", "09:55", "target", "2.00", False, rows[0]["reject_reason"]))
         self.assertEqual(rows[0]["entry_evidence"]["pctOver"], "1.01")
         return self.eng.state["day"]["skipped"][0]["reason"]
 
