@@ -2116,7 +2116,7 @@
     else g.drawImage(OF_IMG[`characters/char_${i}`], col * 16 * cs, row * 32 * cs, 16 * cs, 32 * cs, x, y, 16, 32);
     g.restore();
     if (i === 7) ofHeadset(g, x, y, d);   // 뉴스 감시
-    if (!walk) ofProp(g, c, x, y, hop);
+    if (!walk) ofProp(g, c, x, y, hop, d);
   }
   // 뉴스 감시 담당 에어팟 맥스풍 헤드폰: 큰 타원 이어컵과 밝은 메쉬 헤드밴드, 붐 마이크 없음
   function ofHeadset(g, x, y, d) {
@@ -2136,8 +2136,8 @@
     cup(1); cup(11);
   }
   // 손에 든 소품 (작은 사각형만, 새 그림 파일 없음)
-  function ofProp(g, c, x, y, hop) {
-    const f = c.face, px = (dx, dy, w, h, col) => { g.fillStyle = col; g.fillRect(x + dx, y + dy, w, h); }, blink = n => Math.floor(OF.t / n) % 2;
+  function ofProp(g, c, x, y, hop, f) {   // f: 보는 방향 (단면은 단면 방향)
+    const px = (dx, dy, w, h, col) => { g.fillStyle = col; g.fillRect(x + dx, y + dy, w, h); }, blink = n => Math.floor(OF.t / n) % 2;
     if (hop) { px(7, 0, 3, 1, '#f2b533'); px(8, -1, 1, 3, '#f2b533'); }
     if (c.prop === 'cup') { const hx = f === 'left' ? 1 : f === 'right' ? 12 : 11; px(hx, 19, 3, 3, '#fff8e7'); if (blink(15)) px(hx + 1, 16, 1, 2, 'rgb(255 255 255 / .6)'); }
     else if (c.prop === 'paper' && f !== 'up') { px(3, 16, 10, 7, '#eeeae0'); px(4, 17, 8, 1, '#5b6f8f'); px(4, 19, 5, 1, '#8e9bb1'); px(4, 21, 6, 1, '#8e9bb1'); }
@@ -2145,7 +2145,7 @@
     else if (c.prop === 'calc') { const cx = f === 'left' ? -7 : f === 'right' ? 18 : 12, cy = f === 'up' ? 12 : 18;
       px(cx, cy, 5, 6, '#3a3f55'); px(cx + 1, cy + 1, 3, 1, '#8ff0a4'); px(cx + 1, cy + 3, 1, 1, '#c9cde6'); px(cx + 3, cy + 3, 1, 1, '#c9cde6'); if (blink(12)) px(cx + 2, cy + 4, 1, 1, '#f2b533'); }
     else if (c.prop === 'bag') { const bx = f === 'left' ? 13 : -2; px(bx, 22, 5, 5, '#8a5a3a'); px(bx + 1, 21, 3, 1, '#5a3a22'); }
-    else if (c.prop === 'can') { px(12, 18, 4, 3, '#3d7bd9'); px(16, 17, 2, 1, '#3d7bd9'); px(18, 18 + Math.floor(OF.t / 8) % 3, 1, 1, '#9fdcef'); }
+    else if (c.prop === 'can') { const m = (dx, w) => f === 'left' ? 16 - dx - w : dx; px(m(12, 4), 18, 4, 3, '#3d7bd9'); px(m(16, 2), 17, 2, 1, '#3d7bd9'); px(m(18, 1), 18 + Math.floor(OF.t / 8) % 3, 1, 1, '#9fdcef'); }
     else if (c.prop === 'lunch') { const bx = f === 'right' ? 18 : -9; px(bx, 20, 7, 5, '#d8443a'); px(bx + 1, 21, 5, 3, '#fff8e7'); px(bx + 2, 22, 1, 1, '#2f9e44'); }
   }
   // 이름표: 캔버스 위 HTML (휴대폰에서도 읽히게). 겹치면 뒤(위쪽) 사람 것이 위로 비켜 쌓임. 확인 필요 = 빨강, 회의에서 말하는 차례 = 노랑
@@ -2251,17 +2251,17 @@
   // ---- 단면(cutaway) 사무실 (?cutaway=1): pixtuoid 처럼 옆에서 본 사무실. 위층 = 업무 공간(책상 줄), 아래층 = 회의 공간 · 휴게 공간
   // 상태·동작 계산(ofSet·ofLife·탑다운 길찾기)은 그대로 돌리고, 목표 칸(c.goal)만 단면 자리 [층, x(캐릭터 가운데), 방향]으로 바꿔 그림. 층 사이는 왼쪽 엘리베이터
   const CUT_W = 440, CUT_FH = 130, CUT_H = 2 * CUT_FH, CUT_Y = 116, CUT_DOOR = 16;   // CUT_Y: 층 안 바닥선
-  const cutDesk = i => 46 + i * 40;   // 담당 i 책상 의자 (캐릭터 가운데)
-  const CUT_MEET = [[44, 'right'], [208, 'left'], [72, 'down'], [100, 'down'], [128, 'down'], [156, 'down'], [184, 'down'], [224, 'left']];   // OF_MEET 순서. down = 테이블 뒤
+  const cutDesk = i => 46 + i * 40 + (OF.narrow && i > 4 ? 12 : 0);   // 담당 i 책상 의자 (캐릭터 가운데). 휴대폰: 5번부터 12px 띄워 접는 경계에 4·5번 책상이 같이 안 걸리게
+  const CUT_MEET = [[44, 'right'], [212, 'left'], [70, 'down'], [94, 'down'], [118, 'down'], [142, 'down'], [166, 'down'], [190, 'down']];   // OF_MEET 순서. down = 테이블 뒤
   const CUT_SOFA = [292, 310, 328, 346, 364, 382];   // OF_SOFA 순서
   const CUT_AT = new Map([
-    ...OF_SEAT.map(([c, r], i) => [`${c},${r}`, [0, cutDesk(i), 'right']]),
+    ...OF_SEAT.map(([c, r]) => [`${c},${r}`, [0, 'desk', 'right']]),
     ...OF_MEET.map(([c, r], k) => [`${c},${r}`, [1, ...CUT_MEET[k]]]),
     ...OF_SOFA.map(([c, r], k) => [`${c},${r}`, [1, CUT_SOFA[k], 'down']]),
     ...OF_LIFE.pace.map(([c, r]) => [`${c},${r}`, [0, 'desk', 'right']]),   // 자기 책상 앞에 서서
     ['18,10', [1, 407, 'up']], ['19,10', [1, 427, 'up']], ['13,2', [1, 128, 'up']], ['10,2', [1, 259, 'up']], ['10,3', [1, 262, 'right']],   // 커피·정수기·전광판·책장·화분
     ['16,11', [1, 252, 'down']], ['13,10', [0, 22, 'right']], ['13,8', [0, 412, 'left']], ['6,11', [1, 200, 'down']],   // 서성이기
-    ['13,9', [1, 232, 'left']], ['12,12', [1, 120, 'right']], ['3,12', [1, 170, 'left']], ['9,11', [0, 424, 'left']],   // 고양이만
+    ['13,9', [1, 226, 'left']], ['12,12', [1, 120, 'right']], ['3,12', [1, 170, 'left']], ['9,11', [0, 424, 'left']],   // 고양이만
   ]);
   const cutGoal = (c, i) => { const s = (c.goal && CUT_AT.get(c.goal.join())) || [1, 252, 'down']; return s[1] === 'desk' ? [0, cutDesk(i), 'right'] : s; };
   function cutMove(c, i, snap) {   // 가로로만 걷고, 층이 다르면 엘리베이터까지 가서 층만 바꿈
@@ -2275,19 +2275,25 @@
   const CUT_GLOW = { work: '#6fd3ff', idle: '#2b3350', alert: '#ff4d5e', meet: '#f2b533' };
   const cutGlow = w => !w ? 'idle' : w.alert ? 'alert' : w.at === 'meet' ? 'meet' : w.at === 'desk' || w.lit ? 'work' : 'idle';
   // 좁은 화면(휴대폰): 넓은 장면을 4줄로 접어 붙임 (업무 0~4 · 업무 5~8 · 회의 · 휴게). [원본 x, y, 폭, 붙일 x, y, 폭] — 폭 1 은 벽 한 줄을 늘려 빈칸 채움
-  const CUT_NW = 240, CUT_FOLD = [[0, 0, 240, 0, 0, 240], [29, 0, 1, 0, 130, 28], [228, 0, 212, 28, 130, 212], [0, 130, 240, 0, 260, 240], [29, 130, 1, 0, 390, 28], [240, 130, 200, 28, 390, 200], [439, 130, 1, 228, 390, 12]];
-  const cutFold = (f, x) => x < 236 ? [f * 2, x] : [f * 2 + 1, x - (f ? 212 : 200)];   // 넓은 장면 [층, x] → 접은 [줄, x]
+  const CUT_NW = 240, CUT_FOLD = [[0, 0, 240, 0, 0, 240], [29, 0, 1, 0, 130, 44], [244, 0, 196, 44, 130, 196], [0, 130, 240, 0, 260, 240], [29, 130, 1, 0, 390, 28], [240, 130, 200, 28, 390, 200], [439, 130, 1, 228, 390, 12]];
+  const cutSeam = f => f ? 240 : 242;   // 접는 자리: 위층은 0~240 | 244~, 아래층은 0~240 | 240~
+  const cutFold = (f, x) => x < cutSeam(f) ? [f * 2, x] : [f * 2 + 1, x - (f ? 212 : 200)];   // 넓은 장면 [층, x] → 접은 [줄, x]
   function cutDraw(cv) {
-    const narrow = cv.parentElement.clientWidth < 520, wide = narrow ? OF.wide || (OF.wide = document.createElement('canvas')) : cv;
+    const narrow = OF.narrow = cv.parentElement.clientWidth < 520, wide = narrow ? OF.wide || (OF.wide = document.createElement('canvas')) : cv;
     cv.parentElement.classList.toggle('narrow', narrow);
     [[cv, narrow ? CUT_NW : CUT_W, narrow ? 4 * CUT_FH : CUT_H], [wide, CUT_W, CUT_H]].forEach(([c, w, h]) => { if (c.width !== w * OF_X || c.height !== h * OF_X) { c.width = w * OF_X; c.height = h * OF_X; } });
     const g = wide.getContext('2d'), px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, n = OF.chars.length, night = OF.ph === 'night';
     g.setTransform(OF_X, 0, 0, OF_X, 0, 0); g.imageSmoothingEnabled = false;
-    const sit = c => !c.cw && c.pose !== 'stand' && c.pose !== 'hi5';
-    const chair = (x, Y, L, back) => { const m = (dx, w) => L ? x - dx - w : x + dx;   // 사무용 의자 (L = 왼쪽 봄). back: 등받이만, 아니면 앉은 다리를 가리는 앞부분
-      if (back) { px(m(-14, 5), Y - 46, 5, 26, '#2f3550'); return; }
-      px(m(-13, 22), Y - 22, 22, 5, '#4a5070'); px(m(-10, 17), Y - 17, 17, 10, '#3a3f55'); px(m(-3, 3), Y - 7, 3, 4, '#2a2f45'); px(m(-12, 24), Y - 4, 24, 2, '#2a2f45');
-      px(m(-12, 3), Y - 2, 3, 2, '#14182a'); px(m(9, 3), Y - 2, 3, 2, '#14182a'); };
+    const sit = c => !c.cw && c.pose !== 'stand' && c.pose !== 'hi5' && c.cd !== 'up';   // 뒤돌아 선 사람(책장·정수기)은 서 있는 것으로
+    const sitDy = (c, i) => !sit(c) ? 0 : c.cd !== 'down' ? (i === 3 ? 0 : 2) : c.cx > 280 ? -6 : -16;   // 옆 = 시트의 앉기 프레임 그대로 낮은 의자에, 정면 = 소파는 무릎이 방석에, 테이블은 어깨가 보이게
+    const side = (f, x) => !narrow ? [0, CUT_W] : x < cutSeam(f) ? [0, 240] : [f ? 240 : 244, CUT_W];   // 휴대폰: 접는 경계 근처는 자기 줄 쪽만 그려 두 줄에 겹쳐 안 보이게
+    const clip = (f, x) => { const [a, b] = side(f, x); g.beginPath(); g.rect(a, f * CUT_FH, b - a, CUT_FH); g.clip(); };
+    const shadow = (x, Y, w) => px(x, Y, w, 2, 'rgb(10 6 4 / .3)');
+    const chair = (x, Y, L) => { const m = (dx, w) => L ? x - dx - w : x + dx;   // 사무용 의자 옆모습 (L = 왼쪽 봄): 등받이 · 팔걸이 · 좌판 · 가스 실린더 · 다리 · 바퀴. 앉은 사람 뒤에 그림
+      shadow(m(-11, 18), Y, 18); px(m(-12, 4), Y - 32, 4, 22, '#2f3550'); px(m(-11, 2), Y - 31, 2, 20, '#3a4166'); px(m(-10, 2), Y - 11, 2, 4, '#2a2f45');
+      px(m(-5, 10), Y - 16, 10, 2, '#2a2f45'); px(m(-1, 2), Y - 14, 2, 6, '#2a2f45');
+      px(m(-10, 16), Y - 8, 16, 3, '#4a5070'); px(m(-10, 16), Y - 8, 16, 1, '#5d6488'); px(m(-3, 2), Y - 5, 2, 3, '#8e9bb1');
+      px(m(-9, 14), Y - 2, 14, 1, '#2a2f45'); px(m(-9, 2), Y - 1, 2, 1, '#14182a'); px(m(-3, 2), Y - 1, 2, 1, '#14182a'); px(m(3, 2), Y - 1, 2, 1, '#14182a'); };
     // 1) 배경: 벽 · 통창(창밖 도시) · 바닥 · 엘리베이터 · 붙박이 소품
     for (let f = 0; f < 2; f++) {
       const o = f * CUT_FH, Y = o + CUT_Y, wx = 30, ww = (f ? CUT_W - 4 : 404) - wx;
@@ -2301,50 +2307,59 @@
     }
     { const Y = CUT_Y, m = OF.ny[1], hand = (a, len, c) => { for (let k = 1; k <= len; k++) px(Math.round(422 + Math.sin(a) * k), Math.round(32 - Math.cos(a) * k), 1, 1, c); };   // 벽시계(그 사무실 시각) · 큰 화분
       px(413, 23, 19, 19, '#ededed'); px(414, 22, 17, 1, '#ededed'); px(414, 42, 17, 1, '#ededed'); hand(m % 60 / 60 * 2 * Math.PI, 7, '#3a3f55'); hand(m % 720 / 720 * 2 * Math.PI, 4, '#d8443a'); px(422, 32, 1, 1, '#1f2a44');
-      px(416, Y - 16, 14, 16, '#b8692e'); px(417, Y - 18, 12, 2, '#8a4a22'); [[-10, 18], [-4, 30], [2, 22], [6, 34]].forEach(([dx, h]) => px(423 + dx, Y - 16 - h, 4, h, '#2f9e44')); }
+      shadow(414, Y, 18); px(416, Y - 16, 14, 16, '#b8692e'); px(415, Y - 18, 16, 2, '#d0803c'); px(417, Y - 11, 12, 1, '#8a4a22'); [[-10, 18], [-4, 30], [2, 22], [6, 34]].forEach(([dx, h]) => px(423 + dx, Y - 16 - h, 4, h, '#2f9e44')); }
     { const Y = CUT_FH + CUT_Y;   // 아래층: 유리 칸막이 · 책장 · 화분 · 소파 등받이 · 커피머신 · 정수기 · 펜던트 등
       px(244, CUT_FH + 10, 3, CUT_Y - 10, '#8fb6d6'); px(247, CUT_FH + 10, 1, CUT_Y - 10, '#c4e6f7');
-      px(250, Y - 64, 20, 64, '#6a4329'); for (let k = 0; k < 4; k++) { px(252, Y - 62 + k * 16, 16, 13, '#3a2616'); [0, 4, 7, 11].forEach((dx, j) => px(253 + dx, Y - 60 + k * 16 + (j % 2), 3, 11 - (j % 2), ['#d8443a', '#3d7bd9', '#f2b533', '#8fd18f'][(j + k) % 4])); }
-      px(271, Y - 12, 10, 12, '#b8692e'); [[-4, 20], [0, 28], [4, 18]].forEach(([dx, h]) => px(275 + dx, Y - 12 - h, 3, h, '#2f9e44'));
-      px(284, Y - 42, 108, 18, '#8a3b5a'); px(284, Y - 42, 108, 2, '#a85277');
-      px(398, Y - 30, 18, 30, '#5b4636'); px(398, Y - 31, 18, 2, '#8a6a4a'); px(401, Y - 47, 12, 16, '#3a3f55'); px(403, Y - 44, 8, 4, '#1f2a44'); px(411, Y - 43, 1, 1, '#8fd18f'); px(405, Y - 36, 4, 4, '#fff8e7');
+      shadow(248, Y, 24); px(250, Y - 64, 20, 64, '#6a4329'); px(248, Y - 66, 24, 2, '#8a5a3a'); px(250, Y - 64, 1, 64, '#5a3a22'); px(250, Y - 3, 20, 3, '#4a2e1a');   // 책장: 위 몰딩 · 옆 그늘 · 걸레받이
+      for (let k = 0; k < 4; k++) { px(252, Y - 62 + k * 16, 16, 13, '#3a2616'); px(252, Y - 49 + k * 16, 16, 1, '#8a5a3a'); [0, 4, 7, 11].forEach((dx, j) => k === 3 && j === 3 ? px(264, Y - 13, 3, 10, '#8fd18f') : px(253 + dx, Y - 60 + k * 16 + (j % 2), 3, 11 - (j % 2), ['#d8443a', '#3d7bd9', '#f2b533', '#8fd18f'][(j + k) % 4])); px(254 + k % 2 * 6, Y - 60 + k * 16, 1, 9, '#fff8e7'); }
+      px(255, Y - 71, 6, 5, '#b8692e'); px(254, Y - 72, 8, 1, '#8a4a22'); px(255, Y - 77, 2, 5, '#2f9e44'); px(258, Y - 79, 2, 7, '#3fae54'); px(260, Y - 76, 2, 4, '#2f9e44');   // 책장 위 작은 화분
+      shadow(270, Y, 12); px(271, Y - 12, 10, 12, '#b8692e'); px(270, Y - 13, 12, 2, '#d0803c'); px(272, Y - 8, 8, 1, '#8a4a22'); [[-4, 20], [0, 28], [4, 18]].forEach(([dx, h]) => { px(275 + dx, Y - 12 - h, 3, h, '#2f9e44'); px(275 + dx, Y - 12 - h, 1, h, '#4cc266'); });
+      px(284, Y - 42, 108, 18, '#8a3b5a'); px(284, Y - 42, 108, 2, '#a85277'); [0, 36, 72].forEach(dx => { px(286 + dx, Y - 39, 32, 14, '#963f62'); px(286 + dx, Y - 39, 32, 1, '#b05a80'); px(301 + dx, Y - 33, 2, 2, '#6e2f48'); });   // 소파 등쿠션 3개 · 단추
+      shadow(396, Y, 22); px(398, Y - 30, 18, 30, '#5b4636'); px(398, Y - 31, 18, 2, '#8a6a4a'); px(406, Y - 27, 1, 24, '#4a3828'); px(403, Y - 16, 2, 1, '#c9a46a'); px(409, Y - 16, 2, 1, '#c9a46a'); shadow(418, Y, 18); px(401, Y - 47, 12, 16, '#3a3f55'); px(403, Y - 44, 8, 4, '#1f2a44'); px(411, Y - 43, 1, 1, '#8fd18f'); px(405, Y - 36, 4, 4, '#fff8e7');
       px(420, Y - 44, 14, 44, '#e6ecf2'); px(420, Y - 4, 14, 2, '#8e9bb1'); px(422, Y - 58, 10, 14, '#7cc3db'); px(423, Y - 57, 3, 11, '#b8e4f2'); px(422, Y - 34, 3, 3, '#3d7bd9'); px(429, Y - 34, 3, 3, '#d8443a');
       [[126, '#f2b533'], [336, '#ffd39b']].forEach(([x, c]) => { px(x, CUT_FH, 1, 10, '#3a3f55'); px(x - 6, CUT_FH + 10, 13, 4, '#3a3f55'); px(x - 4, CUT_FH + 14, 9, 1, c); }); }
-    // 2) 의자 등받이 · 테이블 뒤 의자 → 앉은 사람 → 책상 · 테이블 · 소파 앞 · 의자 앞 → 선 사람 · 걷는 사람 · 고양이
-    for (let i = 0; i < n; i++) chair(cutDesk(i), CUT_Y, false, true);
-    CUT_MEET.forEach(([x, d], k) => { const Y = CUT_FH + CUT_Y; if (d === 'down') px(x - 9, Y - 54, 18, 24, '#2f3550'); else if (k !== 7) chair(x, Y, d === 'left', true); });
-    const person = (c, i) => { const Y = c.cf * CUT_FH + CUT_Y, s = sit(c), dy = s && c.cd !== 'down' ? 10 : 0; g.save(); if (s) { g.beginPath(); g.rect(0, Y - 140, CUT_W, 136); g.clip(); }   // 의자에 앉으면 10px 낮추고 (테이블 뒤·소파는 그대로) 다리는 의자·책상 밑에서 잘라 바닥을 뚫지 않게
-      g.translate(Math.round(c.cx) - 16, Y - 64 + dy); g.scale(2, 2); ofChar(g, c, i, { walk: c.cw, d: c.cd }); g.restore(); };
+    // 2) 뒤 가구 (의자 · 책상 안쪽 다리 · 테이블 뒤 의자 · 소파 몸통) → 앉은 사람 → 앞 가구 (책상 · 테이블 · 소파 팔걸이) → 선 사람 · 걷는 사람 · 고양이
+    for (let i = 0; i < n; i++) { const x = cutDesk(i); shadow(x + 6, CUT_Y, 30); px(x + 9, CUT_Y - 25, 2, 25, '#5a3a22'); chair(x, CUT_Y, false); }
+    { const Y = CUT_FH + CUT_Y; shadow(54, Y, 144); shadow(280, Y, 116);
+      CUT_MEET.forEach(([x, d]) => { if (d !== 'down') return chair(x, Y, d === 'left'); px(x - 8, Y - 55, 16, 1, '#2f3550'); px(x - 9, Y - 54, 18, 24, '#2f3550'); px(x - 7, Y - 52, 14, 2, '#3a4166'); });
+      px(282, Y - 24, 112, 12, '#a3486c'); px(282, Y - 24, 112, 2, '#c0628a'); [318, 354].forEach(x => px(x, Y - 24, 1, 11, '#7e3352'));   // 소파 방석 3칸
+      px(284, Y - 12, 108, 8, '#6e2f48'); px(284, Y - 12, 108, 1, '#5a2238'); px(286, Y - 4, 3, 4, '#3a2616'); px(387, Y - 4, 3, 4, '#3a2616'); px(337, Y - 4, 3, 4, '#3a2616'); }
+    const person = (c, i) => { const Y = c.cf * CUT_FH + CUT_Y; g.save(); clip(c.cf, c.cx);
+      g.translate(Math.round(c.cx) - 16, Y - 64 + sitDy(c, i)); g.scale(2, 2); ofChar(g, c, i, { walk: c.cw, d: c.cd }); g.restore(); };
     const seated = OF.chars.map((c, i) => [c, i]).filter(([c]) => sit(c)), up = OF.chars.map((c, i) => [c, i]).filter(([c]) => !sit(c));
     seated.filter(([c]) => c.cd === 'down').forEach(([c, i]) => person(c, i));   // 테이블 뒤 · 소파
     seated.filter(([c]) => c.cd !== 'down').forEach(([c, i]) => person(c, i));
-    { const Y = CUT_FH + CUT_Y; px(56, Y - 30, 140, 4, '#b07a4a'); px(58, Y - 26, 136, 20, '#8a5a3a'); px(58, Y - 26, 136, 1, '#6a4329'); px(60, Y - 6, 4, 6, '#6a4329'); px(188, Y - 6, 4, 6, '#6a4329');
-      px(282, Y - 24, 112, 12, '#a3486c'); px(282, Y - 24, 112, 2, '#c0628a'); px(280, Y - 34, 7, 28, '#8a3b5a'); px(389, Y - 34, 7, 28, '#8a3b5a'); px(284, Y - 12, 108, 8, '#6e2f48'); px(286, Y - 4, 3, 4, '#3a2616'); px(387, Y - 4, 3, 4, '#3a2616');
-      CUT_MEET.forEach(([x, d], k) => { if (d !== 'down' && k !== 7) chair(x, Y, d === 'left'); }); }
+    { const Y = CUT_FH + CUT_Y;   // 회의 테이블: 상판 · 앞판 · 다리 · 위 소품, 소파 팔걸이
+      px(56, Y - 30, 140, 4, '#b07a4a'); px(56, Y - 30, 140, 1, '#c99360'); px(58, Y - 26, 136, 18, '#8a5a3a'); px(58, Y - 26, 136, 1, '#6a4329'); px(58, Y - 9, 136, 1, '#6a4329');
+      [92, 126, 160].forEach(x => px(x, Y - 25, 1, 16, '#7a4e32')); px(60, Y - 8, 4, 8, '#6a4329'); px(188, Y - 8, 4, 8, '#6a4329');
+      px(78, Y - 31, 9, 1, '#eeeae0'); px(80, Y - 32, 7, 1, '#fff8e7'); px(110, Y - 33, 3, 3, '#fff8e7'); px(113, Y - 32, 1, 1, '#fff8e7'); px(146, Y - 34, 12, 4, '#c9cde6'); px(147, Y - 33, 10, 2, '#8e9bb1'); px(174, Y - 33, 3, 3, '#3d7bd9');
+      px(279, Y - 37, 9, 3, '#a85277'); px(388, Y - 37, 9, 3, '#a85277'); px(280, Y - 34, 7, 28, '#8a3b5a'); px(389, Y - 34, 7, 28, '#8a3b5a'); px(280, Y - 34, 1, 28, '#6e2f48'); px(395, Y - 34, 1, 28, '#6e2f48');
+      px(281, Y - 6, 3, 6, '#3a2616'); px(392, Y - 6, 3, 6, '#3a2616'); }
     for (let i = 0; i < n; i++) {   // 책상 · 모니터
       const x = cutDesk(i), Y = CUT_Y, w = OF.want[i], st = cutGlow(w), col = st === 'alert' && Math.floor(OF.t / 15) % 2 ? '#7a2630' : CUT_GLOW[st];
-      chair(x, Y, false);
-      px(x + 8, Y - 28, 26, 3, '#b07a4a'); px(x + 8, Y - 25, 26, 1, '#8a5a3a'); px(x + 30, Y - 25, 3, 25, '#8a5a3a'); px(x + 18, Y - 25, 12, 14, '#6a4329'); px(x + 20, Y - 21, 8, 1, '#b07a4a');
-      px(x + 10, Y - 30, 8, 2, '#c9cde6');   // 키보드
-      px(x + 27, Y - 34, 2, 6, '#3a3f55'); px(x + 24, Y - 31, 8, 1, '#3a3f55'); px(x + 24, Y - 50, 6, 16, '#1f2433'); px(x + 24, Y - 49, 2, 14, col);
+      px(x + 8, Y - 28, 26, 3, '#b07a4a'); px(x + 8, Y - 28, 26, 1, '#c99360'); px(x + 8, Y - 25, 26, 1, '#8a5a3a'); px(x + 30, Y - 25, 3, 24, '#8a5a3a'); px(x + 29, Y - 1, 5, 1, '#5a3a22');   // 상판 · 앞 다리
+      px(x + 18, Y - 25, 12, 15, '#6a4329'); px(x + 18, Y - 18, 12, 1, '#5a3a22'); px(x + 22, Y - 22, 4, 1, '#d9b27a'); px(x + 22, Y - 14, 4, 1, '#d9b27a');   // 서랍 2칸 · 손잡이
+      px(x + 10, Y - 30, 8, 2, '#c9cde6'); px(x + 11, Y - 30, 6, 1, '#eef1f6');   // 키보드
+      px(x + 31, Y - 31, 2, 3, DESKS[i][2]); px(x + 33, Y - 30, 1, 1, DESKS[i][2]);   // 머그 (담당 색)
+      px(x + 27, Y - 34, 2, 6, '#3a3f55'); px(x + 24, Y - 31, 8, 1, '#3a3f55'); px(x + 24, Y - 50, 6, 16, '#1f2433'); px(x + 29, Y - 49, 1, 14, '#2a3146'); px(x + 24, Y - 49, 2, 14, col);
       if (st === 'work') for (let k = 0; k < 3; k++) px(x + 24, Y - 48 + (OF.t / 4 + k * 5) % 13, 2, 1, '#e8fbff');
     }
     up.forEach(([c, i]) => person(c, i));
-    { const C = OF.cat, nap = !C.cw && C.sleep, Y = C.cf * CUT_FH + CUT_Y; g.save(); g.translate(Math.round(C.cx) - 8, nap ? Y - 36 : Y - 30); g.scale(2, 2); ofCatDraw(g, { walk: C.cw, d: C.cd }); g.restore(); }
+    { const C = OF.cat, nap = !C.cw && C.sleep, Y = C.cf * CUT_FH + CUT_Y; g.save(); clip(C.cf, C.cx); g.translate(Math.round(C.cx) - 8, nap ? Y - 36 : Y - 30); g.scale(2, 2); ofCatDraw(g, { walk: C.cw, d: C.cd }); g.restore(); }
     const sp = ofSpeaker();
-    if (sp) { g.save(); g.translate(Math.round(sp.cx) + (sp.cx > CUT_W - 40 ? -26 : 8), sp.cf * CUT_FH + CUT_Y - 66); g.scale(2, 2); px(0, 0, 9, 6, '#fff8e7'); px(1, 6, 2, 1, '#fff8e7');
+    if (sp) { g.save(); clip(sp.cf, sp.cx); g.translate(Math.round(sp.cx) + (sp.cx > CUT_W - 40 ? -26 : 8), sp.cf * CUT_FH + CUT_Y - 66); g.scale(2, 2); px(0, 0, 9, 6, '#fff8e7'); px(1, 6, 2, 1, '#fff8e7');
       g.fillStyle = '#1f2a44'; [1, 4, 7].forEach((d, k) => { if (Math.floor(OF.t / 8) % 4 > k) g.fillRect(d, 2, 1, 2); }); g.restore(); }
     // 3) 밤: 어둡게, 모니터 · 펜던트 불빛만 (따뜻한 밤)
     if (night) { px(0, 0, CUT_W, CUT_H, 'rgb(20 12 30 / .55)'); }
     g.save(); g.globalCompositeOperation = 'lighter';
     const glow = (x, y, r, c, a) => { const gr = g.createRadialGradient(x, y, 1, x, y, r); gr.addColorStop(0, `rgb(${c} / ${a})`); gr.addColorStop(1, `rgb(${c} / 0)`); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); };
-    for (let i = 0; i < n; i++) { const st = cutGlow(OF.want[i]); if (st !== 'idle') glow(cutDesk(i) + 22, CUT_Y - 42, 22, { work: '111 211 255', alert: '255 77 94', meet: '242 181 51' }[st], night ? .45 : .18); }
+    for (let i = 0; i < n; i++) { const st = cutGlow(OF.want[i]); if (st !== 'idle') { g.save(); clip(0, cutDesk(i)); glow(cutDesk(i) + 22, CUT_Y - 42, 22, { work: '111 211 255', alert: '255 77 94', meet: '242 181 51' }[st], night ? .45 : .18); g.restore(); } }
     if (night) [[126, '255 200 110'], [336, '255 200 110']].forEach(([x, c]) => glow(x, CUT_FH + 20, 44, c, .35));
     g.restore();
     if (narrow) { const o = cv.getContext('2d'); o.setTransform(1, 0, 0, 1, 0, 0); o.imageSmoothingEnabled = false;
       CUT_FOLD.forEach(([sx, sy, sw, dx, dy, dw]) => o.drawImage(wide, sx * OF_X, sy * OF_X, sw * OF_X, CUT_FH * OF_X, dx * OF_X, dy * OF_X, dw * OF_X, CUT_FH * OF_X)); }
-    pxTags(cv, narrow ? CUT_NW : CUT_W, OF.chars.map(c => { const [f, x] = narrow ? cutFold(c.cf, c.cx) : [c.cf, c.cx], o = f * CUT_FH;
-      return { o: o + (sit(c) ? 0 : 1), x, y: o + CUT_Y - 54 + (sit(c) && c.cd !== 'down' ? 10 : 0), b: o + CUT_Y + 12, cls: !c.cw && c.alert ? 'alert' : c === sp ? 'say' : '' }; }));
+    pxTags(cv, narrow ? CUT_NW : CUT_W, OF.chars.map((c, i) => { const [f, x] = narrow ? cutFold(c.cf, c.cx) : [c.cf, c.cx], o = f * CUT_FH;
+      return { o: o + (sit(c) ? 0 : 1), x, y: o + CUT_Y - 54 + sitDy(c, i), b: o + CUT_Y + 12, cls: !c.cw && c.alert ? 'alert' : c === sp ? 'say' : '' }; }));
   }
   const ofWH = () => OF_CUT ? `width="${CUT_W * OF_X}" height="${CUT_H * OF_X}"` : `width="${OF_W * OF_X}" height="${OF_H * OF_X}"`;
   const OF_TAG_S = ['애널', '트레이더', '전략가', '퀀트', '펀드', '리스크', '딜러', '리서처', 'PM'];   // 단면 + 좁은 화면 이름표
