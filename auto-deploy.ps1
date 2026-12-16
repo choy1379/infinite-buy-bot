@@ -89,7 +89,8 @@ try {
         } catch { Write-Log "단타 상태를 못 읽어 미룸: $_"; exit 0 }
     }
     $kr = Join-Path $state 'krtrade\engine.json'
-    if (Test-Path $kr) {
+    & py -3 -m laoer krtrade --enabled-check *> $null
+    if ($LASTEXITCODE -eq 0 -and (Test-Path $kr)) {   # 꺼 둔 국장 단타의 남은 모의 포지션은 배포를 막지 않는다
         try {
             if (@((Get-Content $kr -Raw -Encoding UTF8 | ConvertFrom-Json).positions).Count -gt 0) { exit 0 }  # 국장 단타 포지션 중: 끝난 뒤에
         } catch { Write-Log "국장 단타 상태를 못 읽어 미룸: $_"; exit 0 }

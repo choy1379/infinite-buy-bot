@@ -86,7 +86,14 @@ class KrTrader:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.state_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.st, ensure_ascii=False, indent=1), encoding="utf-8")
-        tmp.replace(self.state_path)
+        for i in range(5):  # Windows: 대시보드·배포가 읽는 순간이면 잠깐 막힌다
+            try:
+                tmp.replace(self.state_path)
+                return
+            except PermissionError:
+                if i == 4:
+                    raise
+                time.sleep(0.2)
 
     def _send(self, msg: Message) -> None:
         try:
@@ -202,7 +209,7 @@ class KrTrader:
             return
         if p.poll() is None:
             if (now - self.today_started).total_seconds() > sk.TODAY_TIMEOUT:
-                p.kill()
+                sk.kill_tree(p)
                 self.today_proc = None
                 self._warn("스캔 시간 초과", f"today.py 가 {sk.TODAY_TIMEOUT}초를 넘어 멈췄습니다 (이번 스캔은 건너뜀)")
             return
@@ -215,6 +222,7 @@ class KrTrader:
         if doc.get("phase") == "entries" and "scan" not in doc:  # today.py 가 스캔을 못 함 (토스 키·연결)
             self._warn("스캔 실패", "today.py 가 시가 범위 스캔을 못 했습니다: state/krtrade/trader-kr/today/report.md 확인")
         for c in doc.get("candidates") or []:
+            self._watch(self.clock())  # 후보마다 DART·위험 점검이 길 수 있어, 그 사이에도 보유 종목 손절을 본다
             try:
                 self._candidate(c, now)
             except Exception as e:  # noqa: BLE001 — 후보 하나의 오류가 다른 후보·감시를 막지 않게
@@ -351,6 +359,11 @@ class KrTrader:
         """토요일: 최근 2주 journal 종목으로 스킬 실험실(lab)을 돌려 규칙 수정안을 '제안만' 한다. 설정은 바꾸지 않는다."""
         if self.lab_proc is not None:
             if self.lab_proc.poll() is None:
+                if (now - self.lab_started).total_seconds() <= sk.LAB_TIMEOUT:
+                    return
+                sk.kill_tree(self.lab_proc)
+                self.lab_proc = None
+                self._propose(now, self.st.get("week_symbols") or [], f"실험실 시간 초과 ({sk.LAB_TIMEOUT // 3600}시간)", None)
                 return
             self.lab_proc = None
             self._finish_week(now)
@@ -369,6 +382,7 @@ class KrTrader:
         self.st["week_symbols"] = syms
         self._write_inputs(now)
         self.lab_proc = self.skill.start_lab(syms)
+        self.lab_started = now  # shortcut: 도는 중 재시작하면 그 주 제안은 건너뜀 (week 를 먼저 적어서), 다음 주에 다시
 
     def _finish_week(self, now: datetime) -> None:
         syms = self.st.get("week_symbols") or []

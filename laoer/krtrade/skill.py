@@ -10,7 +10,7 @@ HOME/USERPROFILE 을 workdir/home 으로 바꿔서, 스킬이 ~ 아래에 두는
 
 | 메서드 | 명령 | 쓰는 것 |
 | --- | --- | --- |
-| start_today | trader-kr-today/today.py --max 3 --sim 1 | trader-kr/today.json `{phase, candidates:[{symbol, verdict, reasons, warnings, signal_time, signal_price, age, plan, size, sim, dir}]}` |
+| start_today | trader-kr-today/today.py --max 3 --sim 3 | trader-kr/today.json `{phase, candidates:[{symbol, verdict, reasons, warnings, signal_time, signal_price, age, plan, size, sim, dir}]}` |
 | risk_again | trader-kr-risk/check.py --orders <dir>/orders.json --out <dir>/risk-recheck.json --json | `{results:[{verdict, reasons, warnings}]}` (주문 직전 다시: VI·거래정지·시간·하루 한도) |
 | news | trader-kr-news/news.py --symbols S --all --dry-run --json | `{by_symbol:{S:[{hot, tags, report, rcept_no}]}}` 0=있음 1=없음 2=오류(DART 키 없음 등) |
 | start_lab | trader-kr-lab/lab.py run --symbols ... --json | 주간 규칙 검증 (제안만) |
@@ -102,13 +102,14 @@ class KrSkill:
 
     def write_inputs(self, cash: int, positions: list[dict], orders_today: list[dict]) -> None:
         """스킬이 읽는 설정·계좌·오늘 주문. send_orders 는 늘 false (스킬 broker 로 주문이 나가지 않게)."""
-        cfg = {**self.kt.skill, "budget": self.kt.budget_krw, "send_orders": False}
+        cfg = {**self.kt.skill, "budget": self.kt.budget_krw, "send_orders": False}  # 나머지는 스킬 기본값
         krx.write_json(str(self.trader / "config.json"), cfg)
         krx.write_json(str(self.trader / "portfolio.json"), {"cash": cash, "positions": positions})
         krx.write_json(str(self.trader / "state" / "broker.json"), {"orders": orders_today})
 
     def config(self) -> dict:
-        return krx.read_config(str(self.trader / "config.json"))
+        """지금 설정 (디스크의 지난 config.json 이 아니라 메모리 값: 재시작 직후에도 새 설정을 쓴다)."""
+        return {**krx.CONFIG_DEFAULTS, **self.kt.skill, "budget": self.kt.budget_krw, "send_orders": False}
 
     # ------------------------------------------------------------ today (스캔부터 위험 점검·타임머신까지)
 
@@ -117,7 +118,7 @@ class KrSkill:
         f = self.trader / "today.json"
         if f.exists():
             f.unlink()  # 지난 결과를 이번 결과로 읽지 않게
-        return self._start("trader-kr-today/today.py", ["--max", "3", "--sim", "1"], "today.log")
+        return self._start("trader-kr-today/today.py", ["--max", "3", "--sim", "3"], "today.log")  # PASS 후보마다 타임머신
 
     def read_today(self) -> dict:
         f = self.trader / "today.json"
@@ -171,6 +172,14 @@ class KrSkill:
             if q.get("symbol") == symbol and q.get("lastPrice") not in (None, ""):
                 return Decimal(str(q["lastPrice"]))
         return None
+
+
+def kill_tree(proc) -> None:
+    """자식(today.py·lab.py)과 그 아래 스크립트까지 (고아가 다음 스캔 파일을 같이 쓰지 않게)."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+    else:
+        proc.kill()
 
 
 def costs(entry, exit_price, qty: int, cfg: dict) -> int:
