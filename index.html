@@ -717,7 +717,7 @@
 
   // ---- '다른 종목이었다면': 이번 사이클에 TECL 보유·평단이 바뀐 날마다 같은 금액을 그 종목 그날 종가로 샀다고(판 날은 같은 비율로 팔았다고) 가정
   // 종가는 GitHub Actions 가 alt-data 브랜치에 올리는 alt.json (봇과 무관). 수동 매수·매도도 보유 변화로 잡힘
-  let dtJournal = null, dtOnlyBad = false;   // 공개 단타 journal (daytrade-journal.json)
+  let dtJournal = null, dtOnlyBad = false, dtMarket = localStorage.getItem('ibb-dt-market');   // 공개 단타 journal (daytrade-journal.json)
   let alt = null, heroSym = null, livePx = {};   // livePx: 봇 PC /api/market 의 실시간 시세 {종목: {price, at}}
   function whatIf(sym) {
     const px = alt && alt.closes && alt.closes[sym];
@@ -3035,6 +3035,27 @@
 
   // 보유 목록: positions (여러 종목). 예전 봇이 올린 데이터면 position 하나
   const plist = o => (o && (o.positions || (o.position ? [o.position] : []))) || [];
+  function dtMarketNow() {
+    if (dtMarket === 'us' || dtMarket === 'kr') return dtMarket;
+    const [, nm, wd] = ofNy(undefined, 'Asia/Seoul');
+    return !/Sat|Sun/.test(wd) && nm >= 540 && nm < 930 ? 'kr' : 'us';
+  }
+  function dtMarketTabs(market, L, K) {
+    const us = L ? `미장 진입 ${L.entries}건 · 보유 ${plist(L).length}종목` : '미장 기록 없음';
+    const kr = K ? `국장 진입 ${K.entries}건 · 보유 ${(K.positions || []).length}종목` : '국장 기록 없음';
+    return `<section class="card" style="padding:10px 12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <div class="tabs mini" role="tablist" aria-label="단타 시장">
+        <button type="button" role="tab" data-dt-market="us" aria-selected="${market === 'us'}">미장</button>
+        <button type="button" role="tab" data-dt-market="kr" aria-selected="${market === 'kr'}">국장</button>
+      </div><span class="muted" style="font-size:0.85rem">${us} · ${kr}</span></div></section>`;
+  }
+  function wireDtMarket() {
+    document.querySelectorAll('[data-dt-market]').forEach(b => b.addEventListener('click', () => {
+      dtMarket = b.dataset.dtMarket;
+      try { localStorage.setItem('ibb-dt-market', dtMarket); } catch (e) {}
+      renderDaytrade();
+    }));
+  }
   function renderDaytrade() {
     const box = el('dt');
     el('tabbtn-daytrade').hidden = !data.daytrade;
@@ -3120,7 +3141,8 @@
           : '<div class="empty"><strong>잠겨 있어요</strong>무한매수 탭에서 비밀번호를 넣으면 보여요</div>';
         return;
       }
-      box.innerHTML = `${officeHtml(L, null, W, wout)}${krOfficeHtml(data.krtradeLog)}${debateHtml(L, null)}
+      const market = dtMarketNow();
+      box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krOfficeHtml(data.krtradeLog) : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -3134,7 +3156,8 @@
           ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(kt(t.date, t.opened) || '?')} → ${esc(kt(t.date, t.closed) || '?')}</td>
             <td class="num mono ${sign(t.r)}">${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${volCard}${skippedCard}${journalCard()}`;
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${volCard}${skippedCard}${journalCard()}`);
+      wireDtMarket();
       wireJournal();
       return;
     }
@@ -3145,7 +3168,8 @@
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
-    box.innerHTML = `${officeHtml(L, v, W, wout)}${krOfficeHtml(data.krtradeLog)}${debateHtml(L, v)}
+    const market = dtMarketNow();
+    box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krOfficeHtml(data.krtradeLog) : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
@@ -3172,7 +3196,8 @@
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
             <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${volCard}${skippedCard}${journalCard()}`;
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${volCard}${skippedCard}${journalCard()}`);
+    wireDtMarket();
     wireJournal();
   }
 
