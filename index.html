@@ -478,15 +478,18 @@
   .office .coins i.on { background: #f2b533; }
   .of-scene { margin: 0 4px; max-width: 896px; box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
   .of-scene { position: relative; overflow: hidden; }
-  .of-tags span { position: absolute; left: 0; top: 0; font-size: 10px; line-height: 1.1; padding: 1px 3px; color: #fff8e7; background: rgb(15 26 51 / .85);
-    border-left: 3px solid var(--c); border-bottom: 2px solid var(--m); white-space: nowrap; pointer-events: none; will-change: transform; }
+  .of-tags span { position: absolute; left: 0; top: 0; font: 10px/1.1 ui-monospace, monospace; padding: 1px 3px; color: #fff8e7; background: rgb(11 15 30 / .9);
+    border: 1px solid var(--c); border-bottom: 2px solid var(--m); white-space: nowrap; pointer-events: none; will-change: transform; }
   .of-tags span.alert { background: #d8443a; } .of-tags span.say { background: #f2b533; color: #1f2a44; }
   .of-led { position: absolute; left: 10.1%; top: 3.6%; width: 21.4%; height: 6.3%; display: flex; align-items: center; overflow: hidden; background: #0f1a33; box-shadow: 0 0 0 2px #3a3f55; pointer-events: none; }
   .of-led.off { background: #161a28; }   /* 장중(봇이 지켜볼 때)만 켜짐 */
   .of-led span { flex: none; white-space: nowrap; color: #8ff0a4; font: 700 clamp(8px, 1.5vw, 13px)/1 ui-monospace, monospace; animation: px-led var(--dur, 30s) linear infinite; }
   @media (max-width: 560px) { .of-tags span { font-size: 11px; padding: 1px 2px; } .of-list .of-st { font-size: 0.72rem; } .of-list p { font-size: 0.78rem; } }
   .of-scene canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #1e2235; }
-  .of-clock { margin: 2px 4px 0; font-size: 0.8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .of-sky { display: block; margin: 0 4px -14px; max-width: 896px; width: calc(100% - 8px); height: auto; image-rendering: pixelated; background: #0b1030;
+    box-shadow: 0 -4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }   /* 사무실 위 통창 (pixtuoid 느낌). .office 의 gap 만큼 붙여 그림과 이어지게 */
+  .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 880px; font: 0.78rem ui-monospace, monospace; color: #c9cde6; background: #0b0f1e; font-variant-numeric: tabular-nums; }
+  .of-clock::before { content: '● '; color: #8ff0a4; }
   .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
   .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; }
   .of-list li { display: flex; gap: 6px; align-items: flex-start; background: var(--surface); padding: 6px; line-height: 1.3; min-width: 0; box-shadow: 0 0 0 2px var(--frame); }
@@ -634,7 +637,7 @@
     <p>실시간 계좌·시세: 봇 PC 켜짐 + 잠금 해제</p>
     <p>데이터 갱신: 주문·체결 때와 몇 시간마다 · 화면은 1분마다 새로고침</p>
     </details>
-    <p style="font-size:0.7rem;margin:6px 0 0">픽셀 오피스 그림: <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener">pixel-agents</a> (MIT) · 캐릭터 원본 <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener">JIK-A-4 Metro City</a> (CC0) · <a href="https://github.com/choy1379/infinite-buy-bot/tree/main/docs/office-art" target="_blank" rel="noopener">출처·라이선스</a></p>
+    <p style="font-size:0.7rem;margin:6px 0 0">픽셀 오피스 그림: <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener">pixel-agents</a> (MIT) · 캐릭터 원본 <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener">JIK-A-4 Metro City</a> (CC0) · 창밖 야경·이름표 스타일 참고 <a href="https://github.com/pixtuoid/pixtuoid" target="_blank" rel="noopener">pixtuoid</a> (MIT) · <a href="https://github.com/choy1379/infinite-buy-bot/tree/main/docs/office-art" target="_blank" rel="noopener">출처·라이선스</a></p>
   </footer>
   </div>
 
@@ -2169,8 +2172,29 @@
     px(290, 177, 11, 14, '#3a3f55'); px(290, 176, 11, 2, '#5b6f8f'); px(292, 179, 7, 3, '#1f2a44'); px(299, 180, 1, 1, '#8fd18f'); px(294, 186, 3, 3, '#fff8e7');
     OF_LAMP.forEach(([x, y]) => { px(x - 2, y - 6, 5, 3, '#f2b533'); px(x, y - 3, 1, 3, '#3a3f55'); px(x - 1, y, 3, 1, '#3a3f55'); });
   }
+  // 창밖 도시: pixtuoid(MIT, github.com/pixtuoid/pixtuoid)의 통창 야경을 참고한 자체 그림. 건물은 사무실마다 고정 난수, 하늘·불 켜진 창은 그 사무실 시각
+  const OF_SKY_H = 40;
+  function ofSky(cv) {
+    if (!cv || cv.dataset.m === String(OF.ny[1])) return;
+    cv.dataset.m = OF.ny[1];
+    const h = OF.ny[1] / 60, night = h < 6 || h >= 19, g = cv.getContext('2d'), px = (x, y, w, hh, c) => { g.fillStyle = c; g.fillRect(x, y, w, hh); };
+    let s = cv.id === 'skyk' ? 7 : 3; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+    g.setTransform(OF_X, 0, 0, OF_X, 0, 0);
+    const [top, low] = night ? ['#0b1030', '#26285a'] : h < 8 ? ['#f2b57a', '#f7d9a8'] : h < 17 ? ['#6fb6e8', '#c4e6f7'] : ['#c9604a', '#f2b57a'];
+    const gr = g.createLinearGradient(0, 0, 0, OF_SKY_H); gr.addColorStop(0, top); gr.addColorStop(1, low); g.fillStyle = gr; g.fillRect(0, 0, OF_W, OF_SKY_H);
+    if (night) { for (let i = 0; i < 16; i++) px(rnd() * OF_W | 0, rnd() * 14 | 0, 1, 1, '#fff8e7'); px(262, 5, 5, 5, '#ece6c2'); px(262, 5, 2, 2, '#fff8e7'); }
+    const lit = night ? (h >= 19 ? .45 : .15) : .12;   // 늦은 밤일수록 불 꺼진 창이 많음
+    for (let x = 0; x < OF_W;) {
+      const w = 10 + rnd() * 18 | 0, y0 = 8 + rnd() * 24 | 0;
+      px(x, y0, w - 1, OF_SKY_H - y0, night ? '#151a36' : '#5b6f8f'); if (rnd() < .3) px(x + (w >> 1) - 1, y0 - 4, 1, 4, night ? '#151a36' : '#5b6f8f');
+      for (let y = y0 + 2; y < OF_SKY_H - 1; y += 3) for (let k = x + 2; k < x + w - 3; k += 3) if (rnd() < lit) px(k, y, 1, 1, night ? '#ffd27a' : '#a9bdd6');
+      x += w;
+    }
+    for (let x = 0; x <= OF_W; x += 48) px(x - 1, 0, 2, OF_SKY_H, '#2a2f45');   // 창틀 세로살
+    px(OF_T * 12, 0, OF_T, OF_SKY_H, '#2a2f45');   // 두 방 사이 벽
+  }
   function ofNight(g) {   // 밤: 어둡게 하고 스탠드 불빛만
-    g.fillStyle = 'rgb(8 10 30 / .55)'; g.fillRect(0, 0, OF_W, OF_H);
+    g.fillStyle = 'rgb(20 12 30 / .55)'; g.fillRect(0, 0, OF_W, OF_H);   // 조금 따뜻한 밤
     g.save(); g.globalCompositeOperation = 'lighter';
     OF_LAMP.forEach(([x, y]) => { const r = g.createRadialGradient(x, y - 4, 1, x, y - 4, 30); r.addColorStop(0, 'rgb(255 200 110 / .45)'); r.addColorStop(1, 'rgb(255 200 110 / 0)'); g.fillStyle = r; g.fillRect(x - 30, y - 34, 60, 60); });
     g.restore(); g.fillStyle = '#ffe08a'; OF_LAMP.forEach(([x, y]) => g.fillRect(x - 2, y - 6, 5, 3));
@@ -2245,6 +2269,7 @@
     const b = cv.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) return;   // 스크롤로 화면 밖이어도
     OF.last = ts;
     if (!OF.nyAt || ts - OF.nyAt > 10000) { OF.ny = ofNy(undefined, OF.tz); OF.nyAt = ts; const ck = cv.closest('.office').querySelector('.of-clock'); if (ck) ck.textContent = ofClock(); }
+    ofSky(cv.closest('.office').querySelector('.of-sky'));   // 매 프레임: 목록이 다시 그려져 새 캔버스가 생겨도 바로 채움 (분이 같으면 그냥 넘어감)
     if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; [...OF.chars, OF.cat].forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
     else { OF.t++; ofLife(); OF.chars.forEach(c => ofMove(c, OF_SPEED)); ofMove(OF.cat, OF_SPEED / 2); }
     ofDraw(cv); cv.dataset.drawn = String(cv.clientWidth);   // 폭이 바뀌면(화면 회전) 동작 줄이기에서도 이름표 다시 놓음
@@ -2342,7 +2367,7 @@
     const work = w => w.at !== 'life' || w.lit, n = want.filter(work).length;
     return `<section class="office" aria-label="국장 트레이딩룸 상태">
       <h2 class="sign">국장 트레이딩룸 · 서울 · ${n}명 근무 중</h2>
-      <div class="of-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="ofk" width="${OF_W * OF_X}" height="${OF_H * OF_X}" role="img" aria-label="국장 픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" style="--m:#e8546a" aria-hidden="true">${lines.map((_, i) => `<span style="--c:${DESKS[i][2]}">${OF_TAG[i]}</span>`).join('')}</div></div><p class="of-clock"${OF_US.fail ? ' hidden' : ''}>${ofClock()}</p>${M ? `<p class="of-meet"><b>회의 중</b> ${esc(M.symbol || '')} ${M.skip ? '건너뛰기' : '진입'} 판단 · 서울 ${esc(M.time)}</p>` : ''}
+      <canvas class="of-sky" id="skyk" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF_US.fail ? ' hidden' : ''}></canvas><div class="of-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="ofk" width="${OF_W * OF_X}" height="${OF_H * OF_X}" role="img" aria-label="국장 픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" style="--m:#e8546a" aria-hidden="true">${lines.map((_, i) => `<span style="--c:${DESKS[i][2]}">${OF_TAG[i]}</span>`).join('')}</div></div><p class="of-clock"${OF_US.fail ? ' hidden' : ''}>${ofClock()}</p>${M ? `<p class="of-meet"><b>회의 중</b> ${esc(M.symbol || '')} ${M.skip ? '건너뛰기' : '진입'} 판단 · 서울 ${esc(M.time)}</p>` : ''}
       <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>`;
   }
   // 상태 줄: [글, 자리에서 일하나?] 9개. 금액은 잠금 해제(v)일 때만
@@ -2388,7 +2413,7 @@
       <h2 class="sign">미장 트레이딩룸 · 뉴욕 · ${n}명 근무 중</h2>
       <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
-      <div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W * OF_X}" height="${OF_H * OF_X}" role="img" aria-label="픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-led${led.length ? '' : ' off'}" aria-hidden="true">${led.length ? `<span style="--dur:${Math.max(12, led.length * 4)}s">${esc(led.join(' · '))} · ${esc(led.join(' · '))} · </span>` : ''}</div><div class="of-tags" style="--m:#3d7bd9" aria-hidden="true">${DESKS.map((k, i) => `<span style="--c:${k[2]}">${OF_TAG[i]}</span>`).join('')}</div></div><p class="of-clock"${OF.fail ? ' hidden' : ''}>${ofClock()}</p>${meetLine}
+      <canvas class="of-sky" id="skyc" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF.fail ? ' hidden' : ''}></canvas><div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W * OF_X}" height="${OF_H * OF_X}" role="img" aria-label="픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-led${led.length ? '' : ' off'}" aria-hidden="true">${led.length ? `<span style="--dur:${Math.max(12, led.length * 4)}s">${esc(led.join(' · '))} · ${esc(led.join(' · '))} · </span>` : ''}</div><div class="of-tags" style="--m:#3d7bd9" aria-hidden="true">${DESKS.map((k, i) => `<span style="--c:${k[2]}">${OF_TAG[i]}</span>`).join('')}</div></div><p class="of-clock"${OF.fail ? ' hidden' : ''}>${ofClock()}</p>${meetLine}
       <ul class="of-list">${DESKS.map((k, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>${OF_TAG[i]}</b> <small>${k[0]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
   }
 

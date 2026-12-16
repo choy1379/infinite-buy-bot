@@ -10,6 +10,8 @@
 - **캐릭터 원본 그림**: pixel-agents 의 캐릭터는 [JIK-A-4, Metro City](https://jik-a-4.itch.io/metrocity-free-topdown-character-pack) 를 바탕으로 함
   - itch.io 페이지 표기: Creative Commons Zero v1.0 Universal (CC0). 출처 표기는 필수 아님(부탁)
 - 이 폴더의 그림은 위 그림을 그대로 쓰거나, 색을 입혀 합친 것(아래 굽기)입니다.
+- **창밖 도시 풍경·이름표·하단 상태줄 스타일**: [pixtuoid](https://github.com/pixtuoid/pixtuoid) 의 사무실 화면을 참고 (2026-12-16 확인: 코드·스프라이트 MIT, Copyright (c) 2026 Ivan Wang / 폰트 Fusion Pixel 은 OFL-1.1)
+  - 파일은 가져오지 않았습니다. 창밖 건물은 `index.html` 의 `ofSky` 가 캔버스에 직접 그리는 자체 그림입니다.
 
 ## 파일
 
