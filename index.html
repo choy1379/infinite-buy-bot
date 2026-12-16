@@ -2064,6 +2064,10 @@
   // 공개 사유 분류(':' 앞) → 엔진 _try 단계: 0 차트 계획(trader-exit) · 1 수량(trader-budget) · 2 위험(trader-risk) · 3 토스 재확인 · 4 뉴스 · 5 AI · 6 시간 · 7 주문.
   // 그 앞 단계는 통과한 것, 뒤 단계는 안 간 것 (단계 순서는 engine.py _try 그대로)
   const DB_STAGE = [[/^(토스 거절|주문 상태 모름|미체결 취소)/, 7], [/^(exit 실패|스킬 진입 조건 미달)/, 0], [/^(size 실패|수량 0)/, 1], [/^risk/, 2], [/^토스/, 3], [/^뉴스/, 4], [/^AI/, 5], [/^후보 처리 시간 초과/, 6]];
+  // 진입 판단(재현·수량·리스크) 전에 빠진 후보: 공개 journal 은 ':'·'(' 앞 분류만 남는다
+  const DB_PRE = [[/^하루 진입 수 한도/, 'risk', '오늘 진입 수 한도를 다 써서 점검 없이 건너뛰었어요 (trader-risk 하루 진입 수).'],
+    [/^스캔 늦음/, 'bear', '봉이 닫히고 60초 넘게 지나 스캔이 끝났어요. 늦은 진입은 다른 거래라 건너뛰었어요.'],
+    [/^처리 못 함/, 'bear', '같은 봉 앞 후보를 처리하다 시간이 다 돼, 이 후보는 점검까지 가지 못했어요.']];
   const dbStage = r => (DB_STAGE.find(([re]) => re.test(r || '')) || [null, -1])[1];
   const NEWS_SINCE = '2026-12-16';   // 진입 직전 뉴스 확인(trader-news)이 들어간 첫 뉴욕 거래일
   // 최근 판단: 공개 journal 의 거래·탈락 후보 + 아직 journal 에 없는 보유(청산 때 거래 줄이 생김). 잠금 해제(v)면 수량·최대 손실·재현 판정을 더함
@@ -2118,7 +2122,8 @@
       if (enter) {
         if (num(d.targetR) !== null) say('bull', 'pro', `맞으면 목표 +${num(d.targetR)}R 이에요.`);
         if (d.stopRule) say('bear', 'con', `틀리면 손절(${d.stopRule})에서 -1R 이에요.`);
-      } else if (st !== 2 && st !== 4) say('bear', 'con', `건너뛸 사유: ${d.reason}`);
+      } else if (st !== 2 && st !== 4) { const pre = DB_PRE.find(([re]) => re.test(d.reason));
+        if (pre) say(pre[1], 'con', pre[2]); else say('bear', 'con', `건너뛸 사유: ${d.reason}`); }
       say('mod', 'neutral', enter ? '결론은 진입이에요. 규칙 점검을 모두 통과했어요.' : d.reason === '주문 상태 모름' ? '주문은 냈지만 상태를 몰라 건너뜀으로 적었어요. 체결 여부는 토스에서 다시 확인해요.' : `결론은 보류예요. ${d.reason}에서 멈췄어요.`);
     }
     // 복기 (청산 뒤 journal 값 그대로, 찬반에는 안 셈)
@@ -2280,6 +2285,8 @@
       entry_evidence: { bar: '10:00', pctOver: ['0.12', '0.40', '0.70', '1.30'][i % 4], tossPctOver: '0.40', volX: ['0.8', '1.2', '1.7', '2.4', null][i % 5], minVolX: '0' },
       rule_violation: r === '-1.31' ? '손절 미끄러짐 (-1.31R)' : '' }));
     rows.push({ kind: 'candidate', date: '2026-12-10', symbol: 'AAPL', setup: 'orb', entry_time: '10:10', approved: false, reject_reason: 'risk BLOCK' });
+    rows.push({ kind: 'candidate', date: '2026-12-10', symbol: 'TSLA', setup: 'orb', entry_time: '10:10', approved: false, reject_reason: '하루 진입 수 한도',
+      entry_evidence: { bar: '10:05', pctOver: '0.31' } });
     return { version: 1, paper: true, rows };
   }
 
