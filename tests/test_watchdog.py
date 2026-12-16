@@ -64,6 +64,17 @@ class WatchdogTest(unittest.TestCase):
         self.assertEqual(sent[0]["username"], "Claude")
         self.assertIn("55분", json.dumps(sent[0], ensure_ascii=False))
 
+    def test_daytrade_process_down_alerts(self):
+        def doc(dt):
+            d = json.loads(alive_json(5))
+            d["daytrade"] = dt
+            return json.dumps(d).encode()
+        ok = {"https://t.example/api/market": b"ok"}
+        code, sent = self.run_main({"https://a.test/alive.json": doc(False), **ok})
+        self.assertEqual(code, 1)
+        self.assertIn("단타 프로세스가 꺼져", json.dumps(sent[0], ensure_ascii=False))
+        self.assertEqual(self.run_main({"https://a.test/alive.json": doc(True), **ok})[0], 0)
+
     def test_tunnel_down_alerts_but_4xx_is_alive(self):
         code, sent = self.run_main({"https://a.test/alive.json": alive_json(5), "https://t.example/api/market": 530})
         self.assertEqual(code, 1)

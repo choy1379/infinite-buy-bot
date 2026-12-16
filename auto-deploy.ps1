@@ -31,15 +31,37 @@ function Test-BotAlive {
     return [bool](Get-Process -Id $id -ErrorAction SilentlyContinue)
 }
 
+function Test-DaytradeAlive {   # state\daytrade.pid 의 프로세스가 살아 있고 단타 명령줄인지 (pid 재사용 구분)
+    $f = Join-Path $state 'daytrade.pid'
+    if (-not (Test-Path $f)) { return $false }
+    $id = [int](Get-Content $f -Raw).Trim()
+    $c = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue).CommandLine
+    return [bool]($c -and $c -match 'laoer' -and $c -match 'daytrade')
+}
+
+# 결과: '' = 성공, 'tecl' = TECL 봇이 안 켜짐, 'daytrade' = TECL 은 켜졌는데 [daytrade] enabled=true 인 단타가 안 켜짐
 function Restart-Bots($short) {
+    $up = $false
     for ($try = 1; $try -le 2; $try++) {
         cmd /c "start.cmd quiet <nul" *> $null
         Start-Sleep -Seconds 15
-        if (Test-BotAlive) { return $true }
+        if (Test-BotAlive) { $up = $true; break }
         Write-Log "재시작 확인 실패 ($short, $try 번째)"
     }
-    return $false
+    if (-not $up) { return 'tecl' }
+    & py -3 -m laoer daytrade --enabled-check *> $null
+    if ($LASTEXITCODE -ne 0) { return '' }   # 단타 꺼짐
+    for ($try = 1; $try -le 2; $try++) {   # 단타만 다시 켠다 (TECL 은 다시 재시작하지 않음)
+        if (Test-DaytradeAlive) { return '' }
+        Write-Log "단타 재시작 확인 실패 ($short, $try 번째)"
+        cmd /c "start-daytrade.cmd <nul" *> $null
+        Start-Sleep -Seconds 15
+    }
+    if (Test-DaytradeAlive) { return '' }
+    return 'daytrade'
 }
+$daytradeDown = '[배포] TECL 봇은 켜졌는데 단타 프로세스가 안 켜짐 — 배포 미완료. state\daytrade.log 확인 후 start-daytrade.cmd 를 직접 실행해 주세요'
+
 
 $lock = Join-Path $state 'deploy.lock'
 if ((Test-Path $lock) -and (Get-Item $lock).LastWriteTime -gt (Get-Date).AddMinutes(-30)) { exit 0 }
@@ -63,10 +85,15 @@ try {
     $head = (git rev-parse HEAD).Trim()
     if ((Read-Text $pending) -eq $head) {   # 지난번 가져온 뒤 재시작을 못 끝냄
         $short = $head.Substring(0, 7)
-        if (Restart-Bots $short) {
+        $fail = Restart-Bots $short
+        if (-not $fail) {
             Remove-Item $pending
             Write-Log "밀린 재시작 완료 ($short)"
             Send-Note "[배포] 밀린 재시작 완료 ($short)" 'success'
+        } elseif ($fail -eq 'daytrade') {   # TECL 은 새 코드로 켜짐: 다시 재시작하지 않게 pending 은 지운다
+            Remove-Item $pending
+            Write-Log "밀린 재시작: 단타 안 켜짐 ($short)"
+            Send-Note "$daytradeDown ($short)" 'error'
         } elseif ((Read-Text (Join-Path $state 'deploy-restartfail.txt')) -ne $head) {   # 알림은 커밋마다 한 번
             Set-Content -Path (Join-Path $state 'deploy-restartfail.txt') -Value $head
             Send-Note "[배포] 봇 재시작 실패 ($short) — 봇이 꺼져 있을 수 있어요. start.cmd 를 직접 실행해 주세요" 'error'
@@ -119,7 +146,12 @@ try {
         Send-Note "[배포] 새 코드 점검 실패로 되돌림 ($short) — 봇은 이전 코드로 계속" 'error'
         exit 0
     }
-    if (Restart-Bots $short) {
+    $fail = Restart-Bots $short
+    if ($fail -eq 'daytrade') {
+        Remove-Item $pending
+        Write-Log "배포 미완료: 단타 안 켜짐 ($short): $($code -join ', ')"
+        Send-Note "$daytradeDown ($short)" 'error'
+    } elseif (-not $fail) {
         Remove-Item $pending
         Write-Log "배포 완료, 봇 재시작 ($short): $($code -join ', ')"
         Send-Note "[배포] 새 코드로 봇 재시작 ($short)`n$((git log --format='%s' -1 $new) -replace '\s+\(#\d+\)$', '')" 'success'

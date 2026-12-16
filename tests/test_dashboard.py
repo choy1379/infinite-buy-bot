@@ -284,6 +284,22 @@ class AccountRefreshTest(unittest.TestCase):
         self.assertTrue(pub.touches[0][1]["aliveAt"].startswith("2026-10-07T10:05"))
         self.assertFalse(dash.alive_due(bot.clock()))
 
+    def test_alive_reports_daytrade_process_only_when_enabled(self):
+        bot = self.make_bot()
+        dash = Dashboard(FakePublisher(), "pw-12345678", alive_minutes=5)
+        self.assertNotIn("daytrade", json.loads(dash.alive_bytes(bot)))  # 단타 설정 없음
+        bot.cfg = replace(bot.cfg, daytrade=DT)
+        sd = bot.cfg.run.state_dir
+        sd.mkdir(parents=True, exist_ok=True)
+        self.assertIs(json.loads(dash.alive_bytes(bot))["daytrade"], False)  # pid 파일 없음
+        (sd / "daytrade.pid").write_text("999999999")
+        self.assertIs(json.loads(dash.alive_bytes(bot))["daytrade"], False)  # 죽은 pid
+        from unittest import mock
+        (sd / "daytrade.pid").write_text("4242")
+        with mock.patch("laoer.__main__.pid_cmdline", return_value="python -m laoer daytrade"), \
+                mock.patch("laoer.__main__.pid_alive", return_value=True):
+            self.assertIs(json.loads(dash.alive_bytes(bot))["daytrade"], True)
+
     def test_alive_off_when_zero_and_failure_waits_for_next_interval(self):
         bot = self.make_bot()
         pub = FakePublisher()

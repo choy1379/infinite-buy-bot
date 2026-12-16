@@ -581,7 +581,13 @@ class Dashboard:
         self.last_alive = now
         url = getattr(bot, "live_url", None)
         tunnel = encrypt(self.password, url.encode("utf-8")) if url and self.password else None
-        return json.dumps({"aliveAt": now.isoformat(), "symbol": bot.symbol, "tunnel": tunnel}, ensure_ascii=False).encode("utf-8")
+        doc = {"aliveAt": now.isoformat(), "symbol": bot.symbol, "tunnel": tunnel}
+        cfg = getattr(bot, "cfg", None)
+        dt = getattr(cfg, "daytrade", None)
+        if dt is not None and dt.enabled:  # 단타만 죽은 경우도 PC 밖 감시가 잡게: 켜져 있어야 할 때 프로세스가 살아 있는지만 (true/false)
+            from .__main__ import live_daytrade_pid  # 순환 import 방지
+            doc["daytrade"] = live_daytrade_pid(cfg.run.state_dir / "daytrade.pid") is not None
+        return json.dumps(doc, ensure_ascii=False).encode("utf-8")
 
     def beat(self, bot) -> None:
         """살아있음 시각만 올린다. 대시보드 본문(dashboard.json)은 건드리지 않는다."""
