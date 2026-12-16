@@ -82,6 +82,10 @@ class JournalTest(unittest.TestCase):
             J.append(path, {"kind": "skip", "symbol": "B"})
             self.assertTrue(path.read_bytes().startswith(head))
             self.assertEqual([r["symbol"] for r in J.read(path)], ["A", "B"])
+            with open(path, "ab") as f:  # 한글 3바이트 글자 중간에서 잘림
+                f.write('{"kind": "skip", "reject_reason": "주문'.encode("utf-8")[:-1])
+            J.append(path, {"kind": "skip", "symbol": "C"})
+            self.assertEqual([r["symbol"] for r in J.read(path)], ["A", "B", "C"])
 
             def many(i):
                 for n in range(20):
@@ -92,8 +96,8 @@ class JournalTest(unittest.TestCase):
             for t in ts:
                 t.join()
             rows = J.read(path)
-            self.assertEqual(len(rows), 2 + 6 * 20)
-            self.assertEqual(path.read_bytes().count(b"\n"), len(rows) + 1)  # +1 = 반쪽 줄 뒤에 넣은 줄바꿈
+            self.assertEqual(len(rows), 3 + 6 * 20)
+            self.assertEqual(path.read_bytes().count(b"\n"), len(rows) + 2)  # +2 = 반쪽 줄 두 개 뒤에 넣은 줄바꿈
 
     def test_stats(self):
         s = J.stats([{"kind": "trade", "pnl_r": "2"}, {"kind": "trade", "pnl_r": "-1"}, {"kind": "candidate"}])

@@ -77,7 +77,7 @@ try {
             $doc = Get-Content $eng -Raw -Encoding UTF8 | ConvertFrom-Json
             foreach ($k in 'paper', 'live') {
                 $s = $doc.$k
-                if ($s -and ($s.position -or $s.pending_entry -or $s.entry_watch)) { exit 0 }  # 단타 포지션 중: 끝난 뒤에
+                if ($s -and ($s.position -or @($s.positions).Count -gt 0 -or $s.pending_entry -or $s.entry_watch)) { exit 0 }  # 단타 포지션 중: 끝난 뒤에
             }
         } catch { Write-Log "단타 상태를 못 읽어 미룸: $_"; exit 0 }
     }

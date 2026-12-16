@@ -158,7 +158,7 @@ def append(path: Path, row: dict) -> None:
 
 def read(path: Path) -> list[dict]:
     try:
-        text = Path(path).read_text(encoding="utf-8")
+        text = Path(path).read_text(encoding="utf-8", errors="replace")  # 정전으로 글자 중간에서 잘린 줄도 그 줄만 버리게
     except OSError:
         return []
     out = []
