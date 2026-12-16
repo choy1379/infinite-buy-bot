@@ -10,6 +10,7 @@ from laoer.config import load_config
 from laoer.daytrade.ai import Change, Decision
 from laoer.daytrade.broker import BrokerError, DtBroker, PaperBroker, Position
 from laoer.daytrade.engine import DayTrader, StartRefused
+from laoer.daytrade import journal as J
 from laoer.daytrade.ledger import Ledger
 from laoer.daytrade.skill import ExitPlan, Hit, SkillError
 from laoer.notify import Message
@@ -211,11 +212,13 @@ class FakeSkill:
             raise self.hits
         return list(self.hits)
 
-    def exit_plan(self, h, stop, target, mvx):
+    def exit_plan(self, h, stop, target, mvx, entry=None):
         self.exit_calls.append(h.symbol)
+        self.exit_entries = getattr(self, "exit_entries", []) + [entry]
+        e = h.close if entry is None else entry
         mid = (h.range_high + h.range_low) / 2
-        r = h.close - mid
-        return ExitPlan(h.symbol, h.close, mid, h.close + 2 * r, r, date=DAY, entry_time="10:00 AM",
+        r = e - mid
+        return ExitPlan(h.symbol, e, mid, e + 2 * r, r, date=DAY, entry_time="10:00 AM",
                         stop_rule="or_mid", target_r=2.0, flat_by="15:55")
 
     def timemachine(self, plan):
@@ -364,7 +367,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(self.broker.entered, [("NVDA", 10, D("100.20"), DAY, 1)])
         self.assertEqual(wait, eng.dt.watch_sec)
         entry = [m for m in self.cap.msgs if "진입" in m.title][0]
-        self.assertTrue(entry.title.startswith("[단타] 진입 NVDA 10주 @ $100.20 · 손절 $98.50 · 목표 $103.00"))
+        self.assertTrue(entry.title.startswith("[단타] 진입 NVDA 10주 @ $100.20 · 손절 $98.50 · 목표 $103.60"))
         self.assertIn("@​everyone", entry.text())
         self.assertNotIn("@everyone", entry.text())
         self.assertIn(True, self.awake)
@@ -378,8 +381,8 @@ class EngineTest(unittest.TestCase):
         self.toss.prices["NVDA"] = D("104")
         self.at(et(10, 30))
         self.assertIsNone(pos1(eng))
-        self.assertTrue(any(t.startswith("[단타] 청산 NVDA 목표 도달 +$25.97 · 장부 $4,465.97") for t in self.cap.titles()))
-        self.assertEqual(eng.ledger.equity(), D("4465.97"))  # 모의 수수료 0.1%×2 = $2.03
+        self.assertTrue(any(t.startswith("[단타] 청산 NVDA 목표 도달 +$31.96 · 장부 $4,471.96") for t in self.cap.titles()))
+        self.assertEqual(eng.ledger.equity(), D("4471.96"))  # 모의 수수료 0.1%×2 = $2.04
         self.assertEqual(self.awake[-1], False)
         # 진입 근거: 판단에 쓴 값이 거래 기록에 남고, 알림에 한 줄로
         b = eng.ledger.trades[-1]["basis"]
@@ -399,7 +402,7 @@ class EngineTest(unittest.TestCase):
         self.at(et(16, 10))
         days = [m for m in self.cap.msgs if "오늘 결과" in m.title]
         self.assertEqual(len(days), 1)
-        self.assertEqual(days[0].title, "[단타] 오늘 결과 12/15 · 1건 · +$25.97 · 장부 $4,465.97")
+        self.assertEqual(days[0].title, "[단타] 오늘 결과 12/15 · 1건 · +$31.96 · 장부 $4,471.96")
         self.assertIn("AI 비용 오늘 $0.12", days[0].text())
         self.assertLess(len(days[0].text()), 1800)  # 복기는 잘린다
         self.assertEqual(len(self.ai.reviews), 1)
@@ -629,7 +632,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(len(self.broker.entered), 3)
         self.assertNotIn("AMD", [e[0] for e in self.broker.entered])
         pos = pos1(self.eng)
-        self.assertEqual((pos.symbol, pos.qty, pos.stop, pos.target), ("NVDA", 10, D("98.5"), D("103")))
+        self.assertEqual((pos.symbol, pos.qty, pos.stop, pos.target), ("NVDA", 10, D("98.5"), D("103.60")))
         self.assertTrue(any("보유 10주 확인" in t for t in self.cap.titles()))
         before = self.broker.checks
         self.at(et(10, 0, 10))
@@ -797,7 +800,11 @@ class EngineTest(unittest.TestCase):
                 self.assertIsNone(pos1(eng))
         self.assertEqual([e[0] for e in self.broker.entered], ["NVDA", "AMD", "MSFT"])
         self.assertEqual([e[4] for e in self.broker.entered], [1, 2, 3])
-        self.assertEqual(self.skill.orb_calls, 3)  # 3건 뒤엔 엔진이 스캔부터 안 함
+        self.assertEqual(self.skill.orb_calls, 4)  # 3건 뒤에도 스캔은 돌려 후보를 사유와 함께 남긴다
+        rows = J.read(eng.journal_path)
+        self.assertTrue(any(r["symbol"] == "META" and r["reject_reason"].startswith("하루 진입 수 한도")
+                            and r["entry_evidence"] for r in rows))
+        self.assertEqual(self.eng.state["day"]["watch"]["note"], "max_trades")
 
     def test_three_trades_skill_block_still_applies(self):
         self.make()
@@ -1039,7 +1046,7 @@ class FinalFixTest(unittest.TestCase):
         st = json.loads((self.cfg.run.state_dir / "daytrade_engine.json").read_text(encoding="utf-8"))["live"]
         pe = st["pending_entry"]
         self.assertEqual((pe["symbol"], pe["n"], pe["qty"], pe["limit"], pe["before"]), ("NVDA", 1, 10, "100.20", 0))
-        self.assertEqual((D(pe["stop"]), D(pe["target"])), (D("98.5"), D("103")))
+        self.assertEqual((D(pe["stop"]), D(pe["target"])), (D("98.5"), D("103.60")))
         self.assertTrue(pe["cid"].startswith("dt-20261215-NVDA-1-buy"))
         return [oid for oid, o in self.toss.orders.items() if o["side"] == "BUY"][0]
 
@@ -1227,6 +1234,30 @@ class FinalFixTest(unittest.TestCase):
         self.skill.on_orb = lambda: self.clock.sleep(70)
         self.at(et(10, 5, 5))
         self.assertEqual(self.eng.state["day"]["watch"]["note"], "late")
+
+    def test_late_and_held_hits_journaled(self):
+        """trader-risk: 건너뛴 후보는 사유와 함께 journal 에. 보유 종목은 공개본에서 뺀다."""
+        eng = self.make()
+        self.toss.items = [{"symbol": "AAPL"}]
+        self.skill.hits = [hit("AAPL", et(10, 0)), hit("NVDA", et(10, 0))]
+        self.skill.on_orb = lambda: self.clock.sleep(70)
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        rows = {r["symbol"]: r["reject_reason"] for r in J.read(eng.journal_path)}
+        self.assertTrue(rows["AAPL"].startswith("보유 종목"))
+        self.assertTrue(rows["NVDA"].startswith("스캔 늦음"))
+        self.assertEqual([r["symbol"] for r in J.public(J.read(eng.journal_path))], ["NVDA"])
+        self.assertEqual(self.broker.entered, [])
+
+    def test_exit_plan_gets_limit_entry(self):
+        """trader-exit: 목표가 = 실제 진입가(지정가) + R x 위험."""
+        self.make()
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        h = hit("NVDA", et(10, 0))
+        self.assertEqual(self.skill.exit_entries[0], (h.close * D("1.002")).quantize(D("0.01")))
 
     def test_holding_still_scans_and_enters_another_symbol(self):
         """daytrader 스킬엔 동시 보유 제한이 없다: 보유 중에도 다음 봉 스캔, 다른 종목이면 스킬 size·risk 를 거쳐 진입."""

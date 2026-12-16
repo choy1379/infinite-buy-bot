@@ -278,7 +278,9 @@ class Skill:
 
     # -------------------------------------------------- entry / exit
 
-    def exit_plan(self, hit: Hit, stop: str, target: str, min_volume_x: float) -> ExitPlan | None:
+    def exit_plan(self, hit: Hit, stop: str, target: str, min_volume_x: float,
+                  entry: Decimal | None = None) -> ExitPlan | None:
+        """entry = 실제 진입가(지정가). 없으면 돌파 봉 종가."""
         end = to_ny(hit.bar_end).replace(tzinfo=None)
         bar = int((end - _dt.datetime.combine(end.date(), OPEN)).total_seconds() // 300) - 1
         if min_volume_x:
@@ -300,7 +302,7 @@ class Skill:
                         volume_x = trig.get("volume_x")
                 except Exception:  # noqa: BLE001
                     volume_x = None
-        args = ["plan", "--symbol", hit.symbol, "--entry", str(hit.close), "--or-high", str(hit.range_high),
+        args = ["plan", "--symbol", hit.symbol, "--entry", str(hit.close if entry is None else entry), "--or-high", str(hit.range_high),
                 "--or-low", str(hit.range_low), "--setup", "orb", "--date", end.date().isoformat(),
                 "--time", _ampm(end), "--entry-bar", str(bar), "--stop", stop, "--target", target, "--json",
                 *self._now_args(), *self._offline_args("exit")]

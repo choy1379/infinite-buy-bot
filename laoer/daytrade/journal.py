@@ -21,6 +21,7 @@ EVIDENCE = ("bar", "pctOver", "tossPctOver", "volX", "minVolX")
 STOP_SLIP_R = Decimal("-1.25")   # 손절인데 이보다 나쁘면 미끄러짐 위반
 FLAT_GRACE_SEC = 120
 
+HELD = "보유 종목"  # 이 사유로 건너뛴 후보는 공개본에서 뺀다: 사용자가 토스에서 직접 든 종목이 드러나지 않게
 Q = Decimal("0.01")
 # 탈락 사유는 ':' 앞 분류만 공개 (뒤에는 가격·수량·금액이 섞일 수 있음)
 
@@ -128,7 +129,8 @@ def read(path: Path) -> list[dict]:
 
 def public(rows: list[dict]) -> list[dict]:
     return [{k: (public_text(v) if k in ("reject_reason", "timemachine_odds") else v)
-             for k, v in r.items() if k not in PRIVATE} for r in rows]
+             for k, v in r.items() if k not in PRIVATE} for r in rows
+            if not str(r.get("reject_reason") or "").startswith(HELD)]
 
 
 def to_csv(rows: list[dict]) -> str:

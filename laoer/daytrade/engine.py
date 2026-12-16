@@ -559,8 +559,8 @@ class DayTrader:
         self._scan = {"until": _iso(w.entry_end)}  # 감시 현황에 같이 남김: 스캔이 언제까지 도는지·이번 스캔 걸린 초
         if self.unsettled() or not self.ledger.can_enter() or day.get("entry_blocked"):
             return self._set_watch(bar_end, "pending" if self.unsettled() else "paused")
-        if len(day["entries"]) >= self.dt.max_trades_per_day:  # 스킬 risk 전에 엔진에서도 막는다
-            return self._set_watch(bar_end, "max_trades")
+        # 스킬 risk 전에 엔진에서도 막는다. 다 써도 스캔은 돌려 돌파 후보를 사유와 함께 journal 에 남긴다 (trader-risk: BLOCK 은 사유와 함께)
+        full = len(day["entries"]) >= self.dt.max_trades_per_day
         wl = self._watchlist(w)[:WATCHLIST_MAX]  # daily_watchlist 는 거래대금 순
         if not wl:  # orb_hits([]) 는 스킬 기본 목록을 쓰므로 부르지 않는다
             log.info("감시 목록이 비어 스캔 건너뜀")
@@ -574,21 +574,37 @@ class DayTrader:
         scan_sec = round(time.monotonic() - t0, 1)
         log.info("orb 스캔 %d종목 %.1f초", len(wl), scan_sec)
         self._scan["scanSec"] = scan_sec
-        if self.clock() - bar_end > SCAN_LATE:  # 스캔이 늦게 끝났다: 그 봉의 진입은 이미 다른 거래
-            log.info("%s 봉 스캔이 늦게 끝나(%d초) 후보 건너뜀", bar_end.strftime("%H:%M"),
-                     (self.clock() - bar_end).total_seconds())
-            return self._set_watch(bar_end, "late")
-        cands = [h for h in hits if h.bar_end == bar_end and h.symbol.upper() not in blocked]
+        late_sec = (self.clock() - bar_end).total_seconds()
+        late = self.clock() - bar_end > SCAN_LATE
+        cands = []
+        for h in (h for h in hits if h.bar_end == bar_end):
+            if h.symbol.upper() in blocked:  # 공개 journal 에는 안 나간다 (사용자 보유 종목이 드러나지 않게)
+                self._skip_hit(h, J.HELD + " (이미 보유 중이라 진입 안 함)")
+            elif late:  # 스캔이 늦게 끝났다: 그 봉의 진입은 이미 다른 거래
+                self._skip_hit(h, f"스캔 늦음 (봉 마감 {late_sec:.0f}초 뒤)")
+            elif full:
+                self._skip_hit(h, f"하루 진입 수 한도 ({self.dt.max_trades_per_day}건 다 씀)")
+            else:
+                cands.append(h)
+        if late or full:
+            log.info("%s 봉 %s, 후보 건너뜀", bar_end.strftime("%H:%M"), f"스캔 늦음 {late_sec:.0f}초" if late else "진입 수 한도")
+            return self._set_watch(bar_end, "late" if late else "max_trades")
         log.info("%s 봉: hit %d, 후보 %s", bar_end.strftime("%H:%M"), len(hits), [h.symbol for h in cands])
-        for h in cands:
+        for i, h in enumerate(cands):
             self._watch_due()  # 후보 처리(AI 등) 동안 든 포지션의 손절·목표 확인이 밀리지 않게
             now = self.clock()
             if now >= w.entry_end or now - bar_end > CANDIDATE_LATE:
-                log.info("후보 처리 시간 초과 — 남은 후보 %s 건너뜀", h.symbol)
+                log.info("후보 처리 시간 초과 — 남은 후보 %s 건너뜀", [c.symbol for c in cands[i:]])
+                for c in cands[i:]:
+                    self._skip_hit(c, "처리 못 함: 앞 후보 처리 중 시간 초과")  # "후보 처리 시간 초과"(점검 다 통과)와 구분
                 break
             # 바로 위 감시에서 손실 청산으로 장부가 멈췄거나, 앞 후보 진입으로 하루 진입 수를 다 썼으면 그만
+            if len(day["entries"]) >= self.dt.max_trades_per_day:
+                for c in cands[i:]:
+                    self._skip_hit(c, f"하루 진입 수 한도 ({self.dt.max_trades_per_day}건 다 씀)")
+                break
             if self.unsettled() or not self.ledger.can_enter() or day.get("entry_blocked") \
-                    or len(day["entries"]) >= self.dt.max_trades_per_day or self._try(h, w) == "stop":
+                    or self._try(h, w) == "stop":
                 break
         if self.unsettled():
             return self._set_watch(bar_end, "pending")
@@ -646,6 +662,10 @@ class DayTrader:
         except Exception:  # noqa: BLE001 — 기록 실패가 매매를 막지 않게
             log.exception("journal 기록 실패")
 
+    def _skip_hit(self, h, reason: str) -> None:
+        self._hit = h
+        self._skip(h.symbol.upper(), reason)
+
     def _news_skip(self, symbol: str, code: str, reason: str) -> str:
         """뉴스로 건너뜀: 감시 현황에 꼬리표(earnings/halt/fail)만, 사유는 저널·건너뛴 후보에."""
         self.state["day"].setdefault("news", {})[symbol] = code
@@ -663,16 +683,15 @@ class DayTrader:
         sym = h.symbol.upper()
         self._hit = h
         p = self.params()
-        try:
-            plan = self.skill.exit_plan(h, p["stop"], p["target"], float(p["min_volume_x"]))
+        limit = (h.close * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
+        try:  # trader-exit 는 실제 진입가(지정가)로: 위험 = 지정가 - 손절, 목표 = 지정가 + R x 위험
+            plan = self.skill.exit_plan(h, p["stop"], p["target"], float(p["min_volume_x"]), entry=limit)
         except SkillError as e:
             self._skip(sym, f"exit 실패: {e}")
             return "next"
         if plan is None:
             self._skip(sym, "스킬 진입 조건 미달 (거래량 배수 또는 계획 거부)")
             return "next"
-        limit = (h.close * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
-        plan = replace(plan, entry=limit)  # 위험은 실제 지정가 기준
         try:
             verdict = self.skill.timemachine(plan)
         except SkillError as e:
