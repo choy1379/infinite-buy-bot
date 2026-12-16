@@ -250,6 +250,30 @@ def daytrade_public(state_dir, dt) -> dict | None:
     }
 
 
+def krtrade_public(state_dir, kt) -> dict | None:
+    """국장 단타 공개 상태 (미장 daytradeLog 와 따로, 섞지 않음). 금액·수량·가격 없이 종목·시각(한국)·사유·R·근거(%)만.
+    지금 화면(픽셀 오피스 포함)은 아직 안 그린다: 나중에 서울 팀을 붙일 때 이 키만 읽으면 된다."""
+    if kt is None or not kt.enabled:
+        return None
+    d = Path(state_dir) / "krtrade"
+    try:
+        eng = json.loads((d / "engine.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        eng = {}
+    rows = dt_journal.public(dt_journal.read(d / "journal.jsonl"))
+    day = eng.get("day")
+    return {
+        "market": "KR", "paper": True, "tz": "Asia/Seoul", "date": day,
+        "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
+        "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "evidence")}
+                      for p in eng.get("positions") or []],
+        "closed": [{"symbol": c.get("symbol"), "reason": c.get("reason"), "r": c.get("pnl_r")} for c in eng.get("closed") or []],
+        "skipped": [{"symbol": r.get("symbol"), "time": r.get("entry_time"), "reason": r.get("reject_reason")}
+                    for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
+        "recaps": dt_journal.recaps(rows, paper=True, limit=10),
+    }
+
+
 JOURNAL_JSON, JOURNAL_CSV = "daytrade-journal.json", "daytrade-journal.csv"
 
 
@@ -386,6 +410,7 @@ def build_payload(
         "symbol": cfg.symbol,
         "daytrade": bool(getattr(cfg, "daytrade", None) and cfg.daytrade.enabled),  # 단타 탭을 보일지만 (금액은 secret)
         "daytradeLog": daytrade_public(cfg.run.state_dir, getattr(cfg, "daytrade", None)),  # 금액 없는 단타 기록 (복기용)
+        "krtradeLog": krtrade_public(cfg.run.state_dir, getattr(cfg, "krtrade", None)),  # 국장 단타 (모의, 금액 없음). 미장과 따로
         "updatedAt": now.isoformat(),
         "mode": bot.mode_label(),
         "splits": cfg.params.splits,
@@ -611,7 +636,7 @@ class Dashboard:
     def _daytrade(bot) -> list:
         # 공개 기록(감시 현황·건너뛴 후보 등)도 비교: 장부가 그대로여도 5분 봉마다 바뀌는 감시 현황이 올라가게
         sd, dt = bot.cfg.run.state_dir, getattr(bot.cfg, "daytrade", None)
-        return [daytrade_view(sd, dt), daytrade_public(sd, dt)]
+        return [daytrade_view(sd, dt), daytrade_public(sd, dt), krtrade_public(sd, getattr(bot.cfg, "krtrade", None))]
 
     def refresh_account(self, bot) -> None:
         """계좌 전체·현금만 가볍게 조회해서, 마지막으로 올린 것과 다르면 대시보드를 다시 올린다.

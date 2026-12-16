@@ -319,6 +319,22 @@ TECL 봇과 프로세스·상태 파일·주문 ID(`dt-` 접두사)가 모두 �
 - **실거래**: `dry_run = false` 로 바꿔야 실제 주문이 나가며, 며칠 모의로 돌려 본 뒤 **직접 판단**해서 켜세요.
   단타는 원금 손실이 날 수 있고, 위험 한도(`max_loss_per_trade` 등)는 자기조정 대상이 아닙니다.
 
+## 국장 단타 (선택, 모의만)
+
+미장 단타와 **다른 프로세스**로 도는 한국 주식 단타 봇입니다 (`python -m laoer krtrade`). 규칙은
+[day-trader-skill-kr](https://github.com/sinkytiger/day-trader-skill-kr) (`vendor/day-trader-skill-kr`, MIT, 원본 그대로)를 따릅니다:
+스킬의 `today.py` 가 시가 범위 돌파 스캔 → 진입 확인 → 청산 계획(호가 단위, ±30% 가격제한, 수수료·매도세 뺀 손익비) → 수량 →
+위험 점검(09:15~14:50 진입, 투자경고·VI·거래정지 차단) → 타임머신을 돌리고, 봇은 PASS 후보만 DART 공시 확인 → 위험 점검 다시 →
+**봇 안에서 모의 체결**합니다. 손절·목표가·15:15 정리를 5초마다 봅니다.
+
+- **주문**: 모의 체결뿐입니다. 토스·한국투자증권으로 주문을 보내는 코드가 없고, `[krtrade] live_orders` 는 `false` 만 됩니다.
+- **설정**: `config.example.toml` 의 `[krtrade]`, `[krtrade.skill]` 을 `config.toml` 에 복사. DART 키가 없으면 공시를 확인할 수 없어 진입하지 않습니다.
+- **따로 도는 것**: `state\krtrade.pid`, 로그 `state\krtrade.log`, 상태·journal `state\krtrade\`, 주문 번호 `KR-...`. 미장 단타가 죽어도 국장 손절 감시는 계속되고 반대도 같습니다.
+- **켜기/끄기**: `start-krtrade.cmd` / `stop-krtrade.cmd`. `start.cmd` 는 `[krtrade] enabled = true` 일 때만 같이 켭니다.
+  자동 배포는 재시작 뒤 미장·국장 단타를 따로 확인하고, PC 밖 감시(alive.json)도 시장별로 알립니다.
+- **주간 점검**: 토요일에 최근 2주 종목으로 스킬 실험실(lab)을 돌려 `state\krtrade\proposals.jsonl` 과 알림으로 **제안만** 합니다. 설정은 바꾸지 않습니다.
+- 대시보드에는 `krtradeLog` 로 따로 올라갑니다 (금액·수량·가격 없음). 화면(픽셀 오피스 포함)은 아직 미장만 그립니다.
+
 ## 안전장치
 
 - `dry_run = true` 기본값 — 직접 꺼야 실거래

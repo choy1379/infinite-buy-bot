@@ -104,3 +104,29 @@ paper_fee_pct = 0.1          # 모의 수수료 (한쪽 %, 매수·매도 각각
 enabled = true
 model = "claude-opus-5-5"
 api_key = ""                 # 비우면 환경변수 ANTHROPIC_API_KEY, 그것도 없으면 SDK 기본 자격증명 (ant auth login)
+
+[krtrade]
+# 국장 단타 봇 (python -m laoer krtrade). TECL 봇·미장 단타와 별도 프로세스·별도 상태(state/krtrade/).
+# 규칙은 vendor/day-trader-skill-kr 그대로 (09:15~14:50 진입, 15:15 정리, 호가 단위·±30%, 수수료·매도세, 투자경고·VI·거래정지 차단).
+# 주문은 봇 안의 모의 체결뿐. 토스·한국투자증권으로 주문이 나가는 경로가 없다.
+enabled = false              # true 로 해야 krtrade 가 동작 (켜는 파일: start-krtrade.cmd)
+live_orders = false          # 실거래 스위치. false 만 됨 (true 면 설정 오류로 안 켜짐 — 승인 전 켜지 않음)
+budget_krw = 5000000         # 모의 예산 (원)
+watch_sec = 5                # 손절 감시 간격(초)
+scan_sec = 300               # 스킬 today.py 스캔 간격(초)
+# 키 — 실제 값은 config.toml 에만 (git 에 안 올라감). 비우면 환경변수.
+toss_client_id = ""          # 시세 읽기용. 비우면 [toss] 키를 같이 씀 (vendor 시세 클라이언트는 GET 만)
+toss_client_secret = ""
+dart_api_key = ""            # OpenDART (환경변수 DART_API_KEY). 없으면 공시 확인 실패 → 진입 안 함
+krx_api_key = ""             # KRX Open API (환경변수 KRX_API_KEY). 지금 봇 흐름(장중 시가 범위 돌파)에는 안 쓰임
+# 한국투자증권 모의투자 키는 넣지 않는다: 스킬의 broker 는 주문마다 사람이 "네" 라고 답해야 해서 자동 봇에 안 맞고,
+# 이 봇은 내부 모의 체결을 쓴다.
+
+[krtrade.skill]
+# vendor/day-trader-skill-kr/trader-kr-budget/config.example.json 의 키 (budget·send_orders 빼고). 비우면 스킬 기본값
+max_loss_per_trade_krw = 50000
+max_daily_loss_krw = 150000
+max_trades_per_day = 3
+max_order_krw = 4000000
+commission_rate = 0.00015    # 본인 계좌 수수료율로
+sell_tax_rate = 0.002        # 2026년 매도분 0.20%

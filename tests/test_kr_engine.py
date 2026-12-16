@@ -173,6 +173,18 @@ class KrEngineTest(unittest.TestCase):
         self.eng.tick()
         self.assertEqual(len(self.rows("proposals.jsonl")), 1)  # 한 주 한 번
 
+    def test_public_state_has_no_money_and_is_separate(self):
+        from laoer.dashboard import krtrade_public
+        self.skill.prices["005930"] = D("72300")
+        self.run_scan(cand(), cand(symbol="000660", verdict="주문 없음", reasons=["가격이 올라 손실 한도 초과: 60,000 > 50,000원"]))
+        pub = krtrade_public(Path(self.tmp.name), kt())
+        text = json.dumps(pub, ensure_ascii=False)
+        self.assertEqual((pub["market"], pub["entries"], pub["positions"][0]["symbol"]), ("KR", 1, "005930"))
+        for leak in ("72,", "72300", "72400", "50,000", "qty", "cash", "5000000"):
+            self.assertNotIn(leak, text)
+        self.assertEqual(pub["skipped"][0]["reason"], "주문 없음")
+        self.assertIsNone(krtrade_public(Path(self.tmp.name), kt(enabled=False)))
+
     def test_state_survives_restart(self):
         self.skill.prices["005930"] = D("72300")
         self.run_scan(cand())
