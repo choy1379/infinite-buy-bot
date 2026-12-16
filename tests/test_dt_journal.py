@@ -71,6 +71,30 @@ class JournalTest(unittest.TestCase):
         self.assertTrue(csv.startswith("kind,paper,date,symbol,setup,entry_time,entry_evidence"))
         self.assertEqual(len(csv.strip().splitlines()), 5)
 
+    def test_append_after_half_written_line_and_concurrent(self):
+        """죽으면서 반쯤 쓴 마지막 줄이 있어도 새 줄은 온전히 남고, 기존 바이트는 그대로. 동시 append 도 줄이 섞이지 않음."""
+        import threading
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "j.jsonl"
+            J.append(path, {"kind": "skip", "symbol": "A"})
+            head = path.read_bytes() + b'{"kind": "skip", "sym'
+            path.write_bytes(head)  # 정전으로 반쪽만 남은 줄
+            J.append(path, {"kind": "skip", "symbol": "B"})
+            self.assertTrue(path.read_bytes().startswith(head))
+            self.assertEqual([r["symbol"] for r in J.read(path)], ["A", "B"])
+
+            def many(i):
+                for n in range(20):
+                    J.append(path, {"kind": "skip", "symbol": f"T{i}-{n}" + "x" * 3000})
+            ts = [threading.Thread(target=many, args=(i,)) for i in range(6)]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            rows = J.read(path)
+            self.assertEqual(len(rows), 2 + 6 * 20)
+            self.assertEqual(path.read_bytes().count(b"\n"), len(rows) + 1)  # +1 = 반쪽 줄 뒤에 넣은 줄바꿈
+
     def test_stats(self):
         s = J.stats([{"kind": "trade", "pnl_r": "2"}, {"kind": "trade", "pnl_r": "-1"}, {"kind": "candidate"}])
         self.assertEqual((s["n"], s["win"], s["avg_r"]), (2, 0.5, 0.5))

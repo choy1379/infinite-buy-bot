@@ -8,7 +8,9 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import re
+from contextlib import contextmanager
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -113,10 +115,45 @@ def whatif_row(cand: dict, w: dict) -> dict:
             **{k: w.get(k) for k in ("exit_time", "exit_reason", "pnl_r", "mae_r", "mfe_r")}}
 
 
+# 잠그는 바이트: 내용 밖(파일 끝 너머). Windows 잠금은 강제라 내용 바이트를 잠그면 그동안 대시보드 읽기가 실패한다
+_LOCK_AT = 2**31 - 2
+
+
+@contextmanager
+def _locked(f):
+    """다른 프로세스·스레드의 append 와 겹치지 않게 (Windows msvcrt 는 10초까지 기다린 뒤 OSError)."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(_LOCK_AT)
+        msvcrt.locking(f.fileno(), msvcrt.LK_LOCK, 1)
+        try:
+            yield
+        finally:
+            f.seek(_LOCK_AT)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def append(path: Path, row: dict) -> None:
+    """한 줄 덧붙이기 (기존 줄은 고치지 않음). 잠근 채 한 번에 쓰고 디스크까지 내린다(fsync): PC 가 꺼져도 앞 줄은 남고,
+    앞서 죽으면서 반쯤 쓴 줄이 있으면 줄을 바꿔 새 줄이 그 뒤에 붙어 같이 깨지지 않게 한다 (반쪽 줄은 read 가 건너뜀)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "a", encoding="utf-8", newline="\n") as f:
-        f.write(json.dumps({k: row.get(k) for k in FIELDS}, ensure_ascii=False) + "\n")
+    line = (json.dumps({k: row.get(k) for k in FIELDS}, ensure_ascii=False) + "\n").encode("utf-8")
+    with open(path, "a+b") as f, _locked(f):
+        end = f.seek(0, os.SEEK_END)
+        if end:
+            f.seek(end - 1)
+            if f.read(1) != b"\n":
+                line = b"\n" + line
+        f.write(line)  # "a" 모드라 위치와 상관없이 끝에 붙는다
+        f.flush()
+        os.fsync(f.fileno())
 
 
 def read(path: Path) -> list[dict]:
