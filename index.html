@@ -509,18 +509,19 @@
   .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; padding: 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
   .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
   .db-strip small { color: #f2b533; }
-  .db-scene { position: relative; background: var(--room); }
-  .db-scene svg { display: block; width: 100%; height: auto; }
-  .db-scene .s { position: absolute; top: 8.3%; width: 18%; height: 14.6%; display: grid; place-items: center; color: #fff8e7; font-weight: 700; font-size: 0.75rem; }
+  .db-scene { margin: 4px; max-width: 640px; justify-self: center; width: calc(100% - 8px); }   /* 회의실 그림·이름표는 픽셀 오피스(.of-scene, .of-tags) 그대로 */
+  .db-sign { position: absolute; top: 5.5%; width: 15%; padding: 2px 0; text-align: center; color: #fff8e7; font-weight: 700; font-size: clamp(10px, 2.4vw, 0.85rem);
+    text-shadow: 1px 1px 0 #141a2e; box-shadow: 0 0 0 2px #141a2e, inset 0 -3px 0 rgb(0 0 0 / .25); pointer-events: none; }
+  .db-sign.pro { left: 1.8%; background: #3d7bd9; } .db-sign.con { right: 1.8%; background: #d8443a; }
   .db-gl { display: flex; justify-content: space-between; font-weight: 700; font-size: 0.8rem; margin-bottom: 4px; }
-  .db-g { position: relative; height: 18px; background: repeating-linear-gradient(90deg, #d8443a 0 10px, #b8302a 10px 12px); box-shadow: 0 0 0 3px var(--frame); margin: 0 3px; }
+  .db-g { position: relative; height: 18px; background: repeating-linear-gradient(90deg, #d8443a 0 10px, #b8302a 10px 12px); box-shadow: 0 0 0 3px #141a2e, inset 0 -4px 0 rgb(0 0 0 / .2); margin: 0 3px; }
   .db-g i { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #3d7bd9 0 10px, #2b5fae 10px 12px); }
   .db-g::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: #fff8e7; }
   .db-talk { display: flex; flex-direction: column; gap: 10px; background: var(--soft); padding: 10px 8px; }
   .db-line { display: flex; gap: 6px; align-items: flex-end; padding-right: 28px; }
   .db-line.con { padding: 0 0 0 28px; } .db-line.con .db-who { justify-content: flex-end; }
   .db-line.mod { padding: 0 14px; }
-  .db-line svg { flex: 0 0 auto; width: 30px; height: 42px; }
+  .db-av { flex: 0 0 auto; width: 32px; height: 52px; background: no-repeat -32px -10px / 256px 192px; image-rendering: pixelated; }   /* 오피스 캐릭터 시트의 정면 서기 칸 */
   .db-say { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .db-who { display: flex; gap: 6px; align-items: center; font-size: 0.8rem; }
   .db-tag { color: #fff8e7; font-size: 0.68rem; padding: 0 4px; font-weight: 700; background: #5b6f8f; }
@@ -534,14 +535,12 @@
   .db-stamp.go { background: #8fd18f; box-shadow: 0 0 0 3px #2f9e44; }
   .db-line, .db-verdict { animation: db-in .3s steps(2) both; animation-delay: calc(var(--i) * 1.4s); }
   .db-g i { animation: db-show .01s both; animation-delay: calc(var(--i) * 1.4s); }   /* 대사마다 한 겹, 뒤 겹이 위 → 게이지가 움직임 */
-  .db-spk { opacity: 0; animation: db-spk 1.4s linear forwards; animation-delay: calc(var(--i) * 1.4s); }
   @keyframes db-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @keyframes db-show { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes db-spk { 0%, 99% { opacity: 1; } 100% { opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
-    .db-line, .db-verdict, .db-g i, .db-spk { animation: none !important; }
+    .db-line, .db-verdict, .db-g i { animation: none !important; }
   }
-  .db-done .db-line, .db-done .db-verdict, .db-done .db-g i, .db-done .db-spk { animation: none !important; }   /* 한 번 다 나온 안건 */
+  .db-done .db-line, .db-done .db-verdict, .db-done .db-g i { animation: none !important; }   /* 한 번 다 나온 안건 */
 
   /* 아침 신문: 미국장 아침 요약 (GitHub Actions 가 morning-data 브랜치에 올리는 morning.json) */
   .paper { background: #f4ecd8; color: #2a241a; }
@@ -2111,18 +2110,22 @@
   const OF_TAG = ['스캐너', '진입', '청산', '타임머신', '예산', '리스크', '주문', '뉴스', 'TECL'];
   const ofSpeaker = () => OF.talk.length ? OF.chars.find(c => !c.path.length && c.talk >= 0 && c.talk === OF.talk[Math.floor(OF.t / 48) % OF.talk.length]) : null;
   function ofTags(cv, sp) {
-    const box = cv.parentElement.querySelector('.of-tags'), k = cv.clientWidth / OF_W, placed = [];
+    pxTags(cv, OF_W, OF.chars.map(c => ({ o: c.y, x: c.x + 8, y: c.y - OF_T + ofSitY(c) + 3, b: c.y + OF_T + 2, cls: !c.path.length && c.alert ? 'alert' : c === sp ? 'say' : '' })));
+  }
+  // P[i] = box.children[i] 이름표 자리 (그림 px): x 가운데, y 머리 위, b 발밑, o 앞뒤 순서. 픽셀 오피스·토론룸 같이 씀
+  function pxTags(cv, W, P) {
+    const box = cv.parentElement.querySelector('.of-tags'), k = cv.clientWidth / W, placed = [];
     if (!box) return;
-    OF.chars.map((c, i) => [c, i]).sort((a, b) => b[0].y - a[0].y).forEach(([c, i]) => {
-      const t = box.children[i], walk = c.path.length > 0, w = t.offsetWidth, h = t.offsetHeight, x = (c.x + 8) * k;
-      const hit = y => placed.some(p => Math.abs(p.x - x) < (p.w + w) / 2 + 1 && Math.abs(p.y - y) < h + 1);
-      let y = (c.y - OF_T + ofSitY(c) + 3) * k;
-      const below = (c.y + OF_T + 2) * k + h;   // 머리 위가 막히면 발밑, 그것도 막히면 위로 쌓음
+    P.map((p, i) => [p, i]).sort((a, b) => b[0].o - a[0].o).forEach(([p, i]) => {
+      const t = box.children[i], w = t.offsetWidth, h = t.offsetHeight, x = p.x * k;
+      const hit = y => placed.some(q => Math.abs(q.x - x) < (q.w + w) / 2 + 1 && Math.abs(q.y - y) < h + 1);
+      let y = p.y * k;
+      const below = p.b * k + h;   // 머리 위가 막히면 발밑, 그것도 막히면 위로 쌓음
       if (hit(y) && !hit(below) && below <= cv.clientHeight) y = below;
       else while (hit(y)) y -= h + 1;
       placed.push({ x, y, w });
       t.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
-      t.className = !walk && c.alert ? 'alert' : c === sp ? 'say' : '';
+      t.className = p.cls;
     });
   }
   // 벽·소품: 창(뉴욕 시각 하늘), 벽시계 바늘(뉴욕 시각), 정수기, 커피머신, 스탠드
@@ -2207,7 +2210,7 @@
   function ofLoop(ts) {
     requestAnimationFrame(ofLoop);
     [['ofc', OF_US], ['ofk', OF_KR]].forEach(([id, S]) => { OF = S; ofFrame(el(id), ts); });
-    OF = OF_US;
+    OF = OF_US; dbFrame(el('dbc'), ts);
   }
   function ofFrame(cv, ts) {
     if (!cv || !OF_US.ready || !OF.chars || !cv.offsetParent || ts - (OF.last || 0) < 33) return;   // 안 보이면 안 그림
@@ -2366,23 +2369,22 @@
 
   // ---- 토론룸 (7안): 매수·건너뛰기 판단마다 봇이 이미 남긴 규칙 기록을 역할별 대사로 바꿔 보여줌 (새 계산·AI 호출 없음, 지어낸 의견 없음)
   // 대사 한 줄 = { role, text, stance: 'pro'|'con'|'neutral' }. 나중에 AI 토론이 같은 모양의 lines 를 주면 화면은 그대로 씀
-  const DB_TIE = '<rect x="4" y="8" width="2" height="4" fill="#f2b533"/>';
-  const DB_ROLES = {   // [이름, 셔츠, 머리, 소품, 무대 x, 말풍선 x, 대화 쪽]
-    mod: ['트레이더', '#2b3a6b', '#1f2a44', '<rect x="8" y="6" width="1" height="3" fill="#1f2a44"/><rect x="8" y="5" width="2" height="2" fill="#5b6f8f"/>', 46, 51, 'mod'],
-    chart: ['차트 분석가', '#3d7bd9', '#3a2214', '<rect x="2" y="4" width="3" height="1" fill="#1f2a44"/><rect x="5" y="4" width="3" height="1" fill="#1f2a44"/><rect x="3" y="4" width="1" height="1" fill="#9fdcef"/><rect x="6" y="4" width="1" height="1" fill="#9fdcef"/>', 4, 10, 'pro'],
-    bull: ['매수 연구원', '#2f9e44', '#8a5a3a', DB_TIE, 18, 24, 'pro'],
-    news: ['뉴스 분석가', '#8e9bb1', '#c98d1c', '<rect x="0" y="9" width="3" height="4" fill="#fff"/><rect x="0" y="10" width="2" height="1" fill="#5b6f8f"/>', 63, 69, 'pro'],
-    bear: ['매도 연구원', '#d8443a', '#1f2a44', DB_TIE, 77, 74, 'con'],
-    risk: ['리스크 관리자', '#6b4226', '#5b6f8f', '<rect x="7" y="9" width="3" height="3" fill="#f2b533"/><rect x="8" y="12" width="1" height="1" fill="#f2b533"/>', 90, 85, 'con'],
+  // 역할 = 픽셀 오피스 담당 (DESKS 번호, 같은 캐릭터 그림). 진입 타이머가 사회 (오피스 회의에서도 한 번 걸러 말함)
+  const DB_ROLES = { scan: 0, entry: 1, exit: 2, tm: 3, budget: 4, risk: 5, order: 6, news: 7 };
+  // 토론 장면: 오피스 그림의 회의실(office.png 열 13~19, 행 0~7)을 잘라 양옆을 바닥·벽으로 2칸씩 늘림 → 16px 타일 11×8
+  const DB_W = 11 * OF_T, DB_H = 8 * OF_T;
+  const DB_SEATS = {   // [열, 행, 방향, 서 있음] 장면 칸. 의자·벤치는 오피스 회의 자리(OF_MEET)를 옮긴 것, 모자라면 옆에 서서
+    pro: [[3, 3, 'right'], [3, 5, 'right'], [2, 4, 'right', 1], [1, 3, 'right', 1]],
+    con: [[7, 3, 'left'], [7, 5, 'left'], [8, 4, 'left', 1], [9, 3, 'left', 1]],
+    mid: [[4, 6, 'up'], [6, 6, 'up'], [3, 6, 'up'], [8, 6, 'left', 1], [2, 6, 'right', 1]],
   };
-  const dbFace = ([, shirt, hair, extra]) => `<rect x="1" y="8" width="8" height="6" fill="${shirt}"/><rect x="2" y="1" width="6" height="7" fill="#f1c27d"/><rect x="2" y="0" width="6" height="2" fill="${hair}"/><rect x="1" y="1" width="1" height="3" fill="${hair}"/><rect x="8" y="1" width="1" height="3" fill="${hair}"/><rect x="3" y="4" width="1" height="1" fill="#3a2214"/><rect x="6" y="4" width="1" height="1" fill="#3a2214"/><rect x="4" y="6" width="2" height="1" fill="#c0705a"/>${extra}`;
   // 공개 사유 분류(':' 앞) → 엔진 _try 단계: 0 차트 계획(trader-exit) · 1 수량(trader-budget) · 2 위험(trader-risk) · 3 토스 재확인 · 4 뉴스 · 5 AI · 6 시간 · 7 주문.
   // 그 앞 단계는 통과한 것, 뒤 단계는 안 간 것 (단계 순서는 engine.py _try 그대로)
   const DB_STAGE = [[/^(토스 거절|주문 상태 모름|미체결 취소)/, 7], [/^(exit 실패|스킬 진입 조건 미달)/, 0], [/^(size 실패|수량 0)/, 1], [/^risk/, 2], [/^토스/, 3], [/^뉴스/, 4], [/^AI/, 5], [/^후보 처리 시간 초과/, 6]];
   // 진입 판단(재현·수량·리스크) 전에 빠진 후보: 공개 journal 은 ':'·'(' 앞 분류만 남는다
   const DB_PRE = [[/^하루 진입 수 한도/, 'risk', '오늘 진입 수 한도를 다 써서 점검 없이 건너뛰었어요 (trader-risk 하루 진입 수).'],
-    [/^스캔 늦음/, 'bear', '봉이 닫히고 60초 넘게 지나 스캔이 끝났어요. 늦은 진입은 다른 거래라 건너뛰었어요.'],
-    [/^처리 못 함/, 'bear', '같은 봉 앞 후보를 처리하다 시간이 다 돼, 이 후보는 점검까지 가지 못했어요.']];
+    [/^스캔 늦음/, 'scan', '봉이 닫히고 60초 넘게 지나 스캔이 끝났어요. 늦은 진입은 다른 거래라 건너뛰었어요.'],
+    [/^처리 못 함/, 'entry', '같은 봉 앞 후보를 처리하다 시간이 다 돼, 이 후보는 점검까지 가지 못했어요.']];
   const dbStage = r => (DB_STAGE.find(([re]) => re.test(r || '')) || [null, -1])[1];
   const NEWS_SINCE = '2026-12-16';   // 진입 직전 뉴스 확인(trader-news)이 들어간 첫 뉴욕 거래일
   // 최근 판단: 공개 journal 의 거래·탈락 후보 + 아직 journal 에 없는 보유(청산 때 거래 줄이 생김). 잠금 해제(v)면 수량·최대 손실·재현 판정을 더함
@@ -2419,40 +2421,74 @@
     const out = [], say = (role, stance, text) => out.push({ role, stance, text });
     const e = d.ev || {}, enter = d.kind !== 'skip', st = enter ? 9 : dbStage(d.reason), past = k => st > k;
     const sp = x => `${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}%`;
-    say('mod', 'neutral', `안건은 ${d.symbol}${e.bar ? `, 한국 ${kt(d.date, e.bar)} 5분봉` : ''} 돌파 후보예요.`);
+    say('entry', 'neutral', `안건은 ${d.symbol}${e.bar ? `, 한국 ${kt(d.date, e.bar)} 5분봉` : ''} 돌파 후보예요.`);
     if (enter && !d.ev) {
-      say('bear', 'neutral', '진입 근거 기록이 없는 포지션이에요 (재시작으로 이어받음). 점검 내용은 말할 수 없어요.');
-      say('mod', 'neutral', '봇은 이 종목을 보유했어요.');
+      say('risk', 'neutral', '진입 근거 기록이 없는 포지션이에요 (재시작으로 이어받음). 점검 내용은 말할 수 없어요.');
+      say('entry', 'neutral', '봇은 이 종목을 보유했어요.');
     } else {
-      if (num(e.pctOver) !== null) say('chart', 'pro', `5분봉 종가가 레인지 고가보다 ${sp(e.pctOver)} 위로 마감했어요.`);
-      if (num(e.volX) !== null) say('chart', 'pro', `거래량 ${num(e.volX).toFixed(1)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`);
+      if (num(e.pctOver) !== null) say('scan', 'pro', `5분봉 종가가 레인지 고가보다 ${sp(e.pctOver)} 위로 마감했어요.`);
+      if (num(e.volX) !== null) say('scan', 'pro', `거래량 ${num(e.volX).toFixed(1)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`);
       const o = enter ? koOdds(d.odds) : '', on = enter ? dbOddsNum(d.odds) : null;
       const onum = on ? ` 한쪽에 닿은 재현 중 목표 먼저 ${on.did}% (${on.r}R 손익분기 ${on.need}%${on.tgt ? `, 전체 중 목표 먼저 ${on.tgt}% · 손절 먼저 ${on.stp}%` : ''}).` : '';
-      if (o === '목표 쪽') say('bull', 'pro', `과거 60일 재현(trader-timemachine)은 목표 쪽이에요.${onum}`);
-      else if (o === '손절 쪽') say('bear', 'con', `과거 60일 재현(trader-timemachine)은 손절 쪽이에요.${onum}`);
-      else if (o) say('bull', 'neutral', `과거 60일 재현(trader-timemachine)은 ${o}이에요.${onum}`);
-      if (past(1)) say('bull', 'pro', d.qty ? `trader-budget 으로 ${qty(d.qty)}주를 맞췄어요.` : 'trader-budget 수량 계산을 통과했어요.');
+      if (o === '목표 쪽') say('tm', 'pro', `과거 60일 재현(trader-timemachine)은 목표 쪽이에요.${onum}`);
+      else if (o === '손절 쪽') say('tm', 'con', `과거 60일 재현(trader-timemachine)은 손절 쪽이에요.${onum}`);
+      else if (o) say('tm', 'neutral', `과거 60일 재현(trader-timemachine)은 ${o}이에요.${onum}`);
+      if (past(1)) say('budget', 'pro', d.qty ? `trader-budget 으로 ${qty(d.qty)}주를 맞췄어요.` : 'trader-budget 수량 계산을 통과했어요.');
       if (past(2)) say('risk', 'pro', `trader-risk 통과: ${d.maxLoss !== null && d.maxLoss !== undefined ? `이 거래 최대 손실 ${usd(d.maxLoss)}, ` : '거래당 손실·'}종목 비중·현금 여유·하루 손실·진입 수 한도 안이에요.`);
       else if (st === 2) say('risk', 'con', `trader-risk 점검에서 막혔어요 (${d.reason}).`);
-      if (past(3)) say('chart', 'pro', num(e.tossPctOver) !== null ? `토스 1분봉으로도 ${sp(e.tossPctOver)} 돌파가 확인됐어요.` : '토스 1분봉 재확인도 통과했어요.');
+      if (past(3)) say('scan', 'pro', num(e.tossPctOver) !== null ? `토스 1분봉으로도 ${sp(e.tossPctOver)} 돌파가 확인됐어요.` : '토스 1분봉 재확인도 통과했어요.');
       if (past(4)) say('news', 'neutral', d.date >= NEWS_SINCE ? '최근 24시간 야후 헤드라인에 실적·거래정지 꼬리표가 없어요.' : '이때는 진입 직전 뉴스 확인 단계가 없었어요.');
       else if (st === 4) say('news', 'con', `${d.reason} → 사지 않아요.`);
       if (enter) {
-        if (num(d.targetR) !== null) say('bull', 'pro', `맞으면 목표 +${num(d.targetR)}R 이에요.`);
-        if (d.stopRule) say('bear', 'con', `틀리면 손절(${d.stopRule})에서 -1R 이에요.`);
+        if (num(d.targetR) !== null) say('exit', 'pro', `맞으면 목표 +${num(d.targetR)}R 이에요.`);
+        if (d.stopRule) say('exit', 'con', `틀리면 손절(${d.stopRule})에서 -1R 이에요.`);
       } else if (st !== 2 && st !== 4) { const pre = DB_PRE.find(([re]) => re.test(d.reason));
-        if (pre) say(pre[1], 'con', pre[2]); else say('bear', 'con', `건너뛸 사유: ${d.reason}`); }
-      say('mod', 'neutral', enter ? '결론은 진입이에요. 규칙 점검을 모두 통과했어요.' : d.reason === '주문 상태 모름' ? '주문은 냈지만 상태를 몰라 건너뜀으로 적었어요. 체결 여부는 토스에서 다시 확인해요.' : `결론은 보류예요. ${d.reason}에서 멈췄어요.`);
+        if (pre) say(pre[1], 'con', pre[2]); else say(st === 7 ? 'order' : st === 1 ? 'budget' : st === 3 ? 'scan' : /^exit/.test(d.reason) ? 'exit' : 'entry', 'con', `건너뛸 사유: ${d.reason}`); }
+      say('entry', 'neutral', enter ? '결론은 진입이에요. 규칙 점검을 모두 통과했어요.' : d.reason === '주문 상태 모름' ? '주문은 냈지만 상태를 몰라 건너뜀으로 적었어요. 체결 여부는 토스에서 다시 확인해요.' : `결론은 보류예요. ${d.reason}에서 멈췄어요.`);
     }
     // 복기 (청산 뒤 journal 값 그대로, 찬반에는 안 셈)
     if (d.kind === 'trade') {
-      say('mod', 'neutral', `복기: ${d.exitTime ? `한국 ${kt(d.date, d.exitTime)} ` : ''}${DB_EXIT[d.exitReason] || d.exitReason || '청산'}, ${dbR(d.pnlR)}. 보유 중 최대 불리 ${dbR(d.maeR)} · 최대 유리 ${dbR(d.mfeR)}.`);
+      say('entry', 'neutral', `복기: ${d.exitTime ? `한국 ${kt(d.date, d.exitTime)} ` : ''}${DB_EXIT[d.exitReason] || d.exitReason || '청산'}, ${dbR(d.pnlR)}. 보유 중 최대 불리 ${dbR(d.maeR)} · 최대 유리 ${dbR(d.mfeR)}.`);
       if (d.bad) say('risk', 'neutral', `규칙 위반 기록: ${d.bad}`);
     }
-    if (d.wi) say('mod', 'neutral', `복기: 샀다면 ${d.wi.exit_time ? `한국 ${kt(d.date, d.wi.exit_time)} ` : ''}${DB_EXIT[d.wi.exit_reason] || d.wi.exit_reason}, ${dbR(d.wi.pnl_r)}. 최대 불리 ${dbR(d.wi.mae_r)} · 최대 유리 ${dbR(d.wi.mfe_r)} (그날 봉 재현, 실제 거래 아님).`);
+    if (d.wi) say('entry', 'neutral', `복기: 샀다면 ${d.wi.exit_time ? `한국 ${kt(d.date, d.wi.exit_time)} ` : ''}${DB_EXIT[d.wi.exit_reason] || d.wi.exit_reason}, ${dbR(d.wi.pnl_r)}. 최대 불리 ${dbR(d.wi.mae_r)} · 최대 유리 ${dbR(d.wi.mfe_r)} (그날 봉 재현, 실제 거래 아님).`);
     return out;
   }
   let dbPick = null, dbDay = null, dbRun = 0;
+  let dbS = null;   // 지금 토론 장면: people [담당 번호, 열, 행, 방향, 서 있음], spk 대사마다 말하는 사람 (people 번호)
+  // 회의실 그림 + 화이트보드 차트 + 캐릭터. sp = 말하는 사람 (-1 없음), t = 프레임
+  function dbDraw(cv, sp, t) {
+    const g = cv.getContext('2d'), im = OF_IMG.office, px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    g.imageSmoothingEnabled = false;
+    [0, 1, 9, 10].forEach(c => g.drawImage(im, 13 * OF_T, 0, OF_T, DB_H, c * OF_T, 0, OF_T, DB_H));   // 늘린 칸: 회의실 맨 왼쪽 열(빈 벽·바닥) 반복
+    g.drawImage(im, 13 * OF_T, 0, 7 * OF_T, DB_H, 2 * OF_T, 0, 7 * OF_T, DB_H);
+    px(61, 6, 38, 21, '#3a3f55'); px(62, 7, 36, 19, '#f4f6fa');   // 화이트보드 차트: 레인지 고가(노란 선) 위로 돌파하는 5분봉
+    [[65, 18, 5, 1], [69, 17, 5, 1], [73, 19, 3, 0], [77, 15, 6, 1], [81, 14, 4, 1], [85, 15, 3, 0], [89, 10, 6, 1], [93, 9, 4, 1]]
+      .forEach(([x, y, h, up]) => { px(x + 1, y - 1, 1, h + 2, '#5b6f8f'); px(x, y, 3, h, up ? '#2f9e44' : '#d8443a'); });
+    for (let x = 63; x < 97; x += 3) px(x, 13, 2, 1, '#f2b533');
+    const at = dbS.people.map(([i, c, r, f, stand], k) => ({ i, f, stand, k, x: c * OF_T, y: r * OF_T - OF_T + (stand ? 0 : 6) - (k === sp && Math.floor(t / 8) % 2 ? 1 : 0) }));
+    [...at].sort((a, b) => a.y - b.y).forEach(({ i, f, stand, x, y }) => {
+      const row = { down: 0, up: 1, right: 2, left: 2 }[f], col = stand ? 1 : 7, src = OF_IMG[`characters/char_${i}`];
+      g.save(); if (f === 'left') { g.translate(x * 2 + 16, 0); g.scale(-1, 1); } g.drawImage(src, col * 16, row * 32, 16, 32, x, y, 16, 32); g.restore(); });
+    if (sp >= 0) { const { x: X, y: Y } = at[sp], x = X + 13 > DB_W - 10 ? X - 7 : X + 13, y = Y + 4;   // 말풍선 (오피스 회의와 같은 점 세 개)
+      px(x, y, 9, 6, '#fff8e7'); px(x + 1, y + 6, 2, 1, '#fff8e7');
+      [1, 4, 7].forEach((d, k) => { if (Math.floor(t / 8) % 4 > k) px(x + d, y + 2, 1, 2, '#1f2a44'); }); }
+    pxTags(cv, DB_W, at.map(p => ({ o: p.y, x: p.x + 8, y: p.y + 3, b: p.y + 34, cls: p.k === sp ? 'say' : '' })));
+  }
+  // 대사 하나 1.4초: 아래 대화 첫 줄의 CSS 애니메이션 시작 시각에 맞춤 (화면 밖이어도 같은 박자). 다 끝났거나 동작 줄이기면 정지 그림 한 번만
+  function dbFrame(cv, ts) {
+    if (!cv || !dbS || !OF_US.ready || !cv.offsetParent) return;
+    const b = cv.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) return;
+    if (ofReduce() || cv.closest('.db').classList.contains('db-done')) {
+      if (cv.dataset.drawn !== String(cv.clientWidth)) { dbDraw(cv, -1, 0); cv.dataset.drawn = String(cv.clientWidth); }
+      return;
+    }
+    if (ts - (cv._last || 0) < 33) return;
+    const l1 = cv._t0 ? null : cv.closest('.db').querySelector('.db-line'), a = l1 && l1.getAnimations ? l1.getAnimations()[0] : null;
+    cv._last = ts; cv._t0 = cv._t0 || (a && a.startTime !== null ? a.startTime : ts); cv.dataset.drawn = '';
+    const i = Math.floor((ts - cv._t0) / 1400);
+    dbDraw(cv, i < dbS.spk.length ? dbS.spk[i] : -1, Math.floor((ts - cv._t0) / 33));
+  }
   const DB_OPEN_KEY = 'db-open';   // 접힌 상태를 브라우저에 기억
   // 한 번 끝까지 나온 안건은 다시 그려도(데이터 갱신·탭 전환·접었다 펴기·새로고침) 애니메이션 없이 다 보인 상태로. 최근 50개 기억
   const DB_SEEN_KEY = 'db-seen';
@@ -2473,21 +2509,22 @@
     const dayLabel = dt => `뉴욕 ${md(dt)} 장 (한국 ${md(new Date(Date.parse(dt) + 864e5).toISOString().slice(0, 10))} 아침) · ${dayStat(dt)}`;
     let p = 0, c = 0;
     const g = lines.map(l => { p += l.stance === 'pro'; c += l.stance === 'con'; return p + c ? Math.round(p / (p + c) * 100) : 50; });
-    const tag = l => l.role === 'mod' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
-    const svg = r => `<svg width="30" height="42" viewBox="0 0 10 14" shape-rendering="crispEdges" aria-hidden="true">${dbFace(DB_ROLES[r])}</svg>`;
-    const talk = lines.map((l, i) => { const R = DB_ROLES[l.role], [cls, word] = tag(l), side = R[6] === 'con' ? 'con' : R[6] === 'mod' ? 'mod' : 'pro';
-      const say = `<div class="db-say"><div class="db-who"><b>${R[0]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}</p></div>`;
-      return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + svg(l.role) : svg(l.role) + say}</div>`; }).join('');
-    const bubbles = lines.map((l, i) => { const x = DB_ROLES[l.role][5], y = l.role === 'mod' ? 9 : 13;
-      return `<g class="db-spk" style="--i:${i}"><rect x="${x}" y="${y}" width="7" height="5" fill="#fff"/><rect x="${x + 1}" y="${y + 5}" width="2" height="1" fill="#fff"/><rect x="${x + 1}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/><rect x="${x + 3}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/><rect x="${x + 5}" y="${y + 2}" width="1" height="1" fill="#1f2a44"/></g>`; }).join('');
-    const people = Object.entries(DB_ROLES).map(([r, R]) => `<g transform="translate(${R[4]} ${r === 'mod' ? 16 : 19})">${dbFace(R)}</g>`).join('');
-    const scene = `<div class="db-scene"><svg viewBox="0 0 100 48" shape-rendering="crispEdges" role="img" aria-label="토론룸: 찬성 쪽 차트 분석가·매수 연구원, 가운데 사회자 트레이더, 중립 뉴스 분석가, 반대 쪽 매도 연구원·리스크 관리자가 테이블에 앉은 장면">
-      <rect x="0" y="0" width="100" height="2" fill="#c3cfdc"/><rect x="36" y="3" width="28" height="12" fill="#2b3a6b"/><rect x="37" y="4" width="26" height="10" fill="#fff"/>
-      <rect x="39" y="9" width="2" height="4" fill="#2f9e44"/><rect x="42" y="8" width="2" height="4" fill="#2f9e44"/><rect x="45" y="9" width="2" height="3" fill="#d8443a"/><rect x="48" y="6" width="2" height="4" fill="#2f9e44"/><rect x="51" y="5" width="2" height="4" fill="#2f9e44"/><rect x="54" y="6" width="2" height="2" fill="#d8443a"/><rect x="57" y="5" width="2" height="3" fill="#2f9e44"/><rect x="38" y="7" width="24" height="1" fill="#f2b533"/>
-      <rect x="3" y="4" width="18" height="7" fill="#3d7bd9"/><rect x="79" y="4" width="18" height="7" fill="#d8443a"/><rect x="0" y="30" width="100" height="18" fill="#9aa7bd"/>
-      ${people}<rect x="0" y="33" width="100" height="5" fill="#8a5a3a"/><rect x="0" y="38" width="100" height="2" fill="#6b4226"/><rect x="6" y="40" width="2" height="7" fill="#6b4226"/><rect x="92" y="40" width="2" height="7" fill="#6b4226"/>
-      <rect x="47" y="31" width="6" height="2" fill="#c98d1c"/>${bubbles}</svg>
-      <div class="s" style="left:3%">찬성</div><div class="s" style="left:79%">반대</div></div>`;
+    const tag = l => l.role === 'entry' && l.stance === 'neutral' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
+    // 자리: 진입 타이머(사회)는 앞 벤치 가운데, 나머지는 이 안건에서 한 말의 찬반이 많은 쪽 (같으면 가운데 벤치)
+    const roles = [...new Set(lines.map(l => l.role))].filter(r => r !== 'entry'), free = { pro: [...DB_SEATS.pro], con: [...DB_SEATS.con], mid: [...DB_SEATS.mid] };
+    const people = [{ role: 'entry', side: 'mod', seat: [5, 6, 'up'] }, ...roles.map(r => { const ls = lines.filter(l => l.role === r), n = s => ls.filter(l => l.stance === s).length;
+      const want = n('pro') > n('con') ? 'pro' : n('con') > n('pro') ? 'con' : 'mid', from = [want, 'mid', 'pro', 'con'].find(k => free[k].length);
+      return { role: r, side: from === 'mid' ? 'mod' : from, seat: free[from].shift() }; })];
+    const who = r => people.find(x => x.role === r);
+    dbS = { people: people.map(x => [DB_ROLES[x.role], ...x.seat]), spk: lines.map(l => people.indexOf(who(l.role))) };
+    const av = r => `<i class="db-av" style="background-image:url(${OF_ART}characters/char_${DB_ROLES[r]}.png)" aria-hidden="true"></i>`;
+    const talk = lines.map((l, i) => { const [cls, word] = tag(l), side = who(l.role).side;
+      const say = `<div class="db-say"><div class="db-who"><b>${DESKS[DB_ROLES[l.role]][0]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}</p></div>`;
+      return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + av(l.role) : av(l.role) + say}</div>`; }).join('');
+    const names = s => people.filter(x => x.side === s).map(x => DESKS[DB_ROLES[x.role]][0]).join('·') || '없음';
+    const scene = `<div class="of-scene db-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="dbc" width="${DB_W}" height="${DB_H}" role="img" aria-label="토론룸 회의 테이블: 찬성 쪽 ${names('pro')}, 반대 쪽 ${names('con')}, 앞 벤치 ${names('mod')} (진입 타이머가 사회)"></canvas>
+      <div class="db-sign pro" aria-hidden="true">찬성</div><div class="db-sign con" aria-hidden="true">반대</div>
+      <div class="of-tags" style="--m:#3d7bd9" aria-hidden="true">${people.map(x => `<span style="--c:${DESKS[DB_ROLES[x.role]][2]}">${OF_TAG[DB_ROLES[x.role]]}${x.role === 'entry' ? '·사회' : ''}</span>`).join('')}</div></div>`;
     const did = d.kind === 'open' ? '진입, 지금 보유 중' : d.kind === 'trade' ? '진입' : d.reason === '주문 상태 모름' ? '주문 상태 모름으로 기록 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '건너뜀';
     const result = d.wi ? `샀다면: ${esc(DB_EXIT[d.wi.exit_reason] || d.wi.exit_reason)} <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b>${d.wi.exit_time ? ` · 한국 ${esc(kt(d.date, d.wi.exit_time))}` : ''} · 최대 불리 ${dbR(d.wi.mae_r)} / 유리 ${dbR(d.wi.mfe_r)} · 그날 봉 재현` : d.kind === 'trade' ? `결과: ${esc(DB_EXIT[d.exitReason] || d.exitReason || '청산')} <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b>${d.exitTime ? ` · 청산 한국 ${esc(kt(d.date, d.exitTime))}` : ''} · 최대 불리 ${dbR(d.maeR)} / 유리 ${dbR(d.mfeR)}` : '';
     const label = x => `${x.time ? kt(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${x.reason})${x.wi ? ` → 샀다면 ${dbR(x.wi.pnl_r)}` : ''}` : x.kind === 'open' ? '진입 (보유 중)' : `진입 → ${DB_EXIT[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
