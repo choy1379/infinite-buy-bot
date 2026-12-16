@@ -29,6 +29,7 @@ from . import __version__
 from .attrib import load as attrib_load
 from .daytrade import journal as dt_journal
 from .daytrade.journal import public_text
+from .daytrade.tuning import volume_table
 from .realized import sync_view as realized_view
 from .tax import sync_view as tax_view
 
@@ -231,6 +232,7 @@ def daytrade_public(state_dir, dt) -> dict | None:
                            "spent": bool(it.get("spent")), "bars": pcts(it.get("bars"))}
                           for it in (w.get("items") or []) if isinstance(it, dict)]}
 
+    rows = dt_journal.public(dt_journal.read(Path(state_dir) / "daytrade" / "journal.jsonl"))
     return {
         "paper": v["paper"], "status": v["status"], "date": v["date"],
         "entries": v["entries"], "maxTrades": v["maxTrades"],
@@ -246,7 +248,9 @@ def daytrade_public(state_dir, dt) -> dict | None:
         # 감시 현황 (5분 봉마다 엔진이 남김): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
         "watch": watch(day.get("watch")),
         # 날짜별 복기 (journal 로 규칙 기반 계산, 금액·수량 없음): journal 이 덧붙기만 하니 날마다 쌓인다
-        "recaps": dt_journal.recaps(dt_journal.public(dt_journal.read(Path(state_dir) / "daytrade" / "journal.jsonl")), paper=bool(dt.dry_run)),
+        "recaps": dt_journal.recaps(rows, paper=bool(dt.dry_run)),
+        # 거래량 기준(min_volume_x)과 배수 구간별 성과 (R 만, 금액·수량 없음). 판단 표시만, 바꾸는 건 사용자가 config 에서
+        "volume": volume_table([r for r in rows if r.get("paper", bool(dt.dry_run)) == bool(dt.dry_run)], dt.min_volume_x),
     }
 
 

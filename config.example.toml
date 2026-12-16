@@ -87,10 +87,10 @@ max_trades_per_day = 3
 max_order_usd = 4000
 max_position_pct = 75
 cash_buffer_pct = 10
-# 전략 설정 — 주간 자기조정이 허용 범위 안에서 바꿀 수 있음
+# 전략 설정 — 주간 단계는 이 메뉴 안에서 제안만 함 (적용은 직접)
 stop = "or-mid"              # or-mid | or-low | atr:1
 target = "2R"                # 1.5R | 2R | 2.5R | 3R
-min_volume_x = 0             # 0 | 1.5 | 2
+min_volume_x = 1.5           # 0 | 1.5 | 2 (돌파 봉 거래량 ≥ 범위 평균의 N배, 0=안 봄)
 # 자동 정지/재개
 stop_equity_pct = 80         # 장부 < 예산의 80% → 정지
 pause_days = 5               # 정지 후 N 거래일 쉬고 자동 재개

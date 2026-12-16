@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import math
 from typing import Callable
 
 
@@ -94,19 +95,19 @@ def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows
             if s["n"] >= MIN_SAMPLES and s["avg_r"] >= SKIP_LOOK_R:
                 notes.append(f"점검: '{k}' 로 건너뛴 후보가 표본 {s['n']}건에서 평균 {s['avg_r']:+.2f}R — "
                              "이 거름 조건이 좋은 거래를 막는지 살펴볼 만함 (자동으로 바꾸지 않음)")
-    known = [t for t in trades + wi if (t.get("entry_evidence") or {}).get("volX") not in (None, "") and t.get("pnl_r") is not None]
-    cur_x = float(params.get("min_volume_x") or 0)
-    base = [t for t in known if float(t["entry_evidence"]["volX"]) >= cur_x]
-    b = stats(base)
-    for x in (0.0, 1.5, 2.0):
-        if x == cur_x or not b["n"]:
+    vt = volume_table(rows, params.get("min_volume_x"))
+    notes.append("거래량 배수 구간 (journal" + ("+샀다면" if wi else "") + "): " + (" · ".join(
+        f"{b['label']} {b['n']}건 승률 {b['win'] * 100:.0f}% 평균 {b['avgR']:+.2f}R 합계 {b['totalR']:+.2f}R"
+        for b in vt["buckets"] if b["n"]) or "거래량 배수가 남은 표본 없음"))
+    cur = next(c for c in vt["thresholds"] if c["verdict"] == "현재")
+    if cur["n"] < MIN_SAMPLES:
+        notes.append(f"거래량 기준 min_volume_x {cur['x']:g}: 데이터 부족 (표본 {cur['n']} < {MIN_SAMPLES}) — 바꾸지 않음")
+    for c in vt["thresholds"]:
+        if c["verdict"] == "현재" or not c["n"] or not cur["n"]:
             continue
-        sub = stats([t for t in known if float(t["entry_evidence"]["volX"]) >= x])
-        if not sub["n"]:
-            continue
-        tried.append((sub["avg_r"] - b["avg_r"], sub["n"] >= MIN_SAMPLES,
-                      f"min_volume_x {cur_x:g} → {x:g}: journal{'(거래+샀다면)' if wi else ''} 평균 {b['avg_r']:+.2f}R (표본 {b['n']}) → "
-                      f"{sub['avg_r']:+.2f}R (표본 {sub['n']}), 승률 {sub['win'] * 100:.0f}%"))
+        tried.append((c["avgR"] - cur["avgR"], c["verdict"] != "데이터 부족",
+                      f"min_volume_x {cur['x']:g} → {c['x']:g}: journal{'(거래+샀다면)' if wi else ''} 평균 {cur['avgR']:+.2f}R (표본 {cur['n']}) → "
+                      f"{c['avgR']:+.2f}R (표본 {c['n']}), 승률 {c['win'] * 100:.0f}%"))
     ok = [t for t in tried if t[1] and t[0] >= MIN_GAIN - 1e-9]
     if ok:
         best = max(ok, key=lambda t: t[0])
@@ -115,16 +116,86 @@ def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows
         notes.append(f"제안 없음 (표본 {MIN_SAMPLES} 이상이면서 {MIN_GAIN}R 이상 나은 후보 없음)")
     for t in sorted(tried, key=lambda t: -t[0])[:4]:
         if not ok or t is not max(ok, key=lambda t: t[0]):
-            notes.append(f"참고 {t[2]}" + ("" if t[1] else " — 표본 부족"))
+            notes.append(f"참고 {t[2]}" + ("" if t[1] else f" — 표본 부족: 데이터 부족 ({MIN_SAMPLES}건 미만), 바꾸지 않음"))
     notes.append("승인 전에는 바꾸지 않습니다. 적용하려면 config.toml [daytrade] 값을 직접 바꾸세요")
     return notes
 
 
-def revert(ledger) -> str:
-    if ledger.params_prev is None:
-        return "[단타] 되돌릴 주간 조정이 없습니다"
-    ledger.params = dict(ledger.params_prev)
-    ledger.params_prev = None
-    ledger.params_prev_week = None
+def volume_rows(rows: list[dict]) -> list[dict]:
+    """거래 + 건너뛴 후보 '샀다면'(같은 날 같은 종목은 첫 줄만) 중 거래량 배수와 R 이 있는 줄 (kind 는 trade 로)."""
+    out, first = [], set()
+    for r in rows:
+        if r.get("kind") == "whatif":
+            k = (r.get("date"), r.get("symbol"))
+            if r.get("pnl_r") is None or k in first:
+                continue
+            first.add(k)
+        elif r.get("kind") != "trade":
+            continue
+        try:  # 숫자가 아닌 volX·R 한 줄이 공개 대시보드 생성을 멈추지 않게 거른다
+            if not (math.isfinite(float((r.get("entry_evidence") or {}).get("volX"))) and math.isfinite(float(r.get("pnl_r")))):
+                continue
+        except (TypeError, ValueError):
+            continue
+        out.append({**r, "kind": "trade"})
+    return out
+
+
+def _vstats(rs: list[dict]) -> dict:
+    from .journal import stats
+    s = stats(rs)
+    return {"n": s["n"], "win": s["win"] or 0.0, "avgR": s["avg_r"] or 0.0, "totalR": (s["avg_r"] or 0.0) * s["n"]}
+
+
+def volume_table(rows: list[dict], min_volume_x) -> dict:
+    """거래량 배수 구간별 성과와 min_volume_x 후보(0·1.5·2) 비교. R 만 (금액·수량 없음). 판단만 하고 적용은 안 함."""
+    known = volume_rows(rows)
+    vx = lambda t: float(t["entry_evidence"]["volX"])
+    cur_x = float(min_volume_x or 0)
+    buckets = [{"label": lab, **_vstats([t for t in known if vx(t) >= lo and (hi is None or vx(t) < hi)])}
+               for lab, lo, hi in (("<1.5배", float("-inf"), 1.5), ("1.5–2배", 1.5, 2.0), ("≥2배", 2.0, None))]
+    th = [{"x": x, **_vstats([t for t in known if vx(t) >= x])} for x in (0.0, 1.5, 2.0)]
+    cur = next((c for c in th if c["x"] == cur_x), None) or {"x": cur_x, **_vstats([t for t in known if vx(t) >= cur_x])}
+    for c in th:
+        if c["x"] == cur_x:
+            c["verdict"] = "현재"
+        elif min(c["n"], cur["n"]) < MIN_SAMPLES:
+            c["verdict"] = "데이터 부족"  # 현재·후보 둘 다 표본이 차야 비교한다
+        else:
+            c["verdict"] = "제안 후보" if c["avgR"] >= cur["avgR"] + MIN_GAIN - 1e-9 else "개선 부족"
+    if cur not in th:
+        th.append({**cur, "verdict": "현재"})
+    return {"minVolX": cur_x, "minSamples": MIN_SAMPLES, "minGain": MIN_GAIN, "buckets": buckets, "thresholds": th}
+
+
+def _s(key: str, v) -> str:
+    """비교용: min_volume_x 는 0 과 0.0 을 같게."""
+    try:
+        return f"{float(v):g}" if key == "min_volume_x" and v is not None else str(v)
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def record_change(ledger, current: dict, date: str) -> str | None:
+    """config.toml 규칙이 지난 실행과 다르면 직전 값을 장부에 남긴다 (되돌리기용). 바뀐 내용 문구 또는 None."""
+    old = ledger.params or {}
+    same = lambda k: _s(k, old.get(k)) == _s(k, current.get(k))
+    if set(old) == set(current) and all(same(k) for k in current):
+        return None
+    ledger.params = dict(current)
+    if not old:  # 첫 실행: 비교할 직전 값이 없다
+        ledger.save()
+        return None
+    ledger.params_prev, ledger.params_prev_week = dict(old), date
     ledger.save()
-    return "[단타] 주간 조정을 직전 설정으로 되돌렸습니다"
+    return ", ".join(f"{k} {_s(k, old.get(k))} → {_s(k, v)}" for k, v in current.items() if not same(k))
+
+
+def revert(ledger) -> str:
+    """직전 규칙 값을 알려 준다. config.toml 이 규칙의 원본이라 파일은 고치지 않는다 (사용자가 직접 되돌림)."""
+    if not ledger.params_prev:
+        return "[단타] 기록된 직전 설정이 없습니다"
+    now = ledger.params or {}
+    diff = [f"{k} = {_s(k, v) if k == 'min_volume_x' else repr(v)}" for k, v in ledger.params_prev.items() if _s(k, v) != _s(k, now.get(k))]
+    return (f"[단타] {ledger.params_prev_week} 에 바뀌기 전 설정: " + (", ".join(diff) or "지금과 같음") +
+            " — 되돌리려면 config.toml [daytrade] 에 이 값을 넣고 단타를 다시 시작하세요")

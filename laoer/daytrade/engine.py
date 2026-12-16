@@ -45,7 +45,7 @@ from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import Skill, SkillError, to_ny
 from . import journal as J
-from .tuning import propose_week
+from .tuning import propose_week, record_change
 
 log = logging.getLogger(__name__)
 
@@ -297,8 +297,12 @@ class DayTrader:
         mode = "모의" if self.paper else "실거래"
         ai = "AI 켜짐" if self.ai.available else f"AI 꺼짐 ({self.ai.unavailable_reason})"
         p = self.params()
+        # 사용자가 config.toml 규칙을 바꿨으면 직전 값을 장부에 남긴다 (--revert 로 확인). 실제 시작 때만: --status 가 장부를 쓰지 않게
+        change = record_change(self.ledger, p, self.clock().astimezone(KST).date().isoformat())
         lines = [f"장부 {M.usd(self.ledger.equity())} (예산 {M.usd(self.dt.budget_usd)}) · 상태 {self.ledger.mode}",
                  f"stop={p['stop']} target={p['target']} min_volume_x={p['min_volume_x']}", ai]
+        if change:
+            lines.append(f"설정 바뀜: {change} (직전 값 기록, --revert 로 확인)")
         for p in self.positions:
             lines.append(f"보유 {p.symbol} {p.qty - p.exit_qty}주 감시 중")
         msg =Message(f"[단타] 시작 · {mode}", lines, "info")

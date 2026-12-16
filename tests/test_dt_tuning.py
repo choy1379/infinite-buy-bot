@@ -67,16 +67,45 @@ class ProposeTest(unittest.TestCase):
         self.assertTrue(any("재현 실패" in n for n in notes))
 
 
+class VolumeTableTest(unittest.TestCase):
+    def test_buckets_and_verdicts(self):
+        rows = [trade(-1, "1.0")] * 20 + [trade(1, "1.6")] * 15 + [trade(2, "2.5")] * 15 + [{"kind": "candidate"}, trade(1, "abc"), trade(1, "NaN"), trade(None, "2")]
+        vt = tuning.volume_table(rows, 1.5)
+        b = {x["label"]: x for x in vt["buckets"]}
+        self.assertEqual((b["<1.5배"]["n"], b["<1.5배"]["totalR"]), (20, -20.0))
+        self.assertEqual((b["1.5–2배"]["n"], b["1.5–2배"]["win"]), (15, 1.0))
+        self.assertAlmostEqual(b["≥2배"]["avgR"], 2.0)
+        th = {c["x"]: c for c in vt["thresholds"]}
+        self.assertEqual(th[1.5]["verdict"], "현재")
+        self.assertEqual(th[0.0]["verdict"], "개선 부족")  # 평균 R 이 낮아짐
+        self.assertEqual(th[2.0]["verdict"], "데이터 부족")  # 15건 < 30
+
+    def test_proposal_needs_both_samples(self):
+        rows = [trade(-1, "1.0")] * 10 + [trade(1, "2.0")] * 15  # 현재(0) 25건 → 데이터 부족
+        notes = tuning.propose_week(PARAMS, table({"2R": (0.0, 40)}), rows)
+        self.assertTrue(any("데이터 부족" in n and "바꾸지 않음" in n for n in notes))
+        self.assertFalse(any(n.startswith("제안:") for n in notes))
+        self.assertTrue(any(n.startswith("거래량 배수 구간") and "합계" in n for n in notes))
+
+
 class RevertTest(unittest.TestCase):
-    def test_revert_restores_prev(self):
+    def test_record_change_and_revert_message(self):
         with tempfile.TemporaryDirectory() as d:
             lg = Ledger(Path(d) / "d.json", D("4440"), False)
             self.assertIn("없", tuning.revert(lg))
-            lg.params = {"target": "3R"}
-            lg.params_prev = {"stop": "or-low"}
-            tuning.revert(lg)
-            self.assertEqual(lg.params, {"stop": "or-low"})
+            self.assertIsNone(tuning.record_change(lg, dict(PARAMS), "2026-12-16"))  # 첫 실행은 기록만
             self.assertIsNone(lg.params_prev)
+            self.assertIsNone(tuning.record_change(lg, {**PARAMS, "min_volume_x": 0}, "2026-12-16"))  # 0 == 0.0
+            new = {**PARAMS, "min_volume_x": 1.5}
+            self.assertEqual(tuning.record_change(lg, new, "2026-12-17"), "min_volume_x 0 → 1.5")
+            lg2 = Ledger(Path(d) / "d.json", D("4440"), False)  # 저장됨
+            self.assertEqual((lg2.params, lg2.params_prev, lg2.params_prev_week), (new, PARAMS, "2026-12-17"))
+            msg = tuning.revert(lg2)
+            self.assertIn("min_volume_x = 0 ", msg)
+            self.assertEqual(lg2.params, new)  # config.toml 이 원본이라 장부 규칙은 안 바꿈
 
+
+
+class ValidTest(unittest.TestCase):
     def test_valid_min_volume_decimal_string(self):
         self.assertTrue(tuning.valid(Change("min_volume_x", "1.50", "x")))

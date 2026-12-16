@@ -330,7 +330,8 @@ if __name__ == "__main__":
     unittest.main()
 
 
-DT = SimpleNamespace(enabled=True, dry_run=True, budget_usd=D("4440"), max_trades_per_day=3, max_daily_loss=D("150"))
+DT = SimpleNamespace(enabled=True, dry_run=True, budget_usd=D("4440"), max_trades_per_day=3, max_daily_loss=D("150"),
+                     min_volume_x=1.5)
 
 
 def write_daytrade(state_dir, *, trades=(), position=None, entries=1, live_realized="999"):
@@ -415,6 +416,9 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual((t["basis"]["pctOver"], t["basis"]["tossPctOver"]), ("0.51", "0.56"))
         self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK"}])
         self.assertEqual(log["recaps"], [])  # journal 이 아직 없으면 빈 복기
+        v = log["volume"]  # 거래량 기준: R·표본만 (금액·수량 키 없음)
+        self.assertEqual((v["minVolX"], [c["verdict"] for c in v["thresholds"]]), (1.5, ["데이터 부족", "현재", "데이터 부족"]))
+        self.assertEqual(set(v["buckets"][0]), {"label", "n", "win", "avgR", "totalR"})
         w = log["watch"]
         self.assertEqual((w["at"], w["bar"], w["note"], w["atIso"], w["until"], w["scanSec"]),  # 모르는 note·NaN 은 뺌
                          ("10:35", "10:30", None, "2026-12-16T15:35:10+00:00", "2026-12-16T20:30:00+00:00", None))
