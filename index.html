@@ -2695,7 +2695,7 @@
     [/^스캔 늦음/, 'scan', '5분 구간이 끝나고 60초 넘게 지나서야 확인이 끝났어요. 늦게 사면 다른 거래라 건너뛰었어요.', '스캔 늦음'],
     [/^처리 못 함/, 'entry', '같은 시각의 앞 종목을 처리하다 시간이 다 돼, 이 종목은 점검까지 가지 못했어요.', '처리 못 함']];
   const dbStage = r => (DB_STAGE.find(([re]) => re.test(r || '')) || [null, -1])[1];
-  const DB_STAGE_KO = ['손절·목표 계획', '수량 계산', '위험 점검', '토스 가격 재확인', '뉴스 확인', 'AI 확인', '시간 제한', '주문'];   // DB_STAGE 번호 순
+  const DB_STAGE_KO = ['사는 조건·손절 목표 계획', '수량 계산', '위험 점검', '토스 가격 재확인', '뉴스 확인', 'AI 확인', '시간 제한', '주문'];   // DB_STAGE 번호 순
   // 건너뜀 사유(봇 기록 원문의 분류) → 쉬운 말. 표현만 바꿈, 원문은 작은 글씨로 따로
   const DB_WHY = [[/^risk BLOCK/, '위험 점검에서 걸렸어요'], [/^risk/, '위험 점검을 끝내지 못했어요'],
     [/^하루 진입 수 한도/, '오늘 살 수 있는 횟수를 다 썼어요'], [/^스캔 늦음/, '확인이 늦게 끝나 놓쳤어요'],
@@ -2778,7 +2778,7 @@
       else if (st === 4) say('news', 'con', `${dbWhy(d.reason) || d.reason} → 사지 않아요.`, dbWhy(d.reason) ? raw : '');
       if (enter) {
         if (num(d.targetR) !== null) say('exit', 'pro', `맞으면 감수한 손실의 ${num(d.targetR)}배를 노려요 (+${num(d.targetR)}R).`, 'R = 손절까지 잃는 금액 단위');
-        if (d.stopRule) say('exit', 'con', '틀리면 정해 둔 손절 가격에서 팔아 감수한 만큼만 잃어요 (-1R).', `손절 규칙 ${d.stopRule}`);
+        if (d.stopRule) say('exit', 'con', '틀리면 정해 둔 손절 가격에서 팔아 감수한 만큼 잃어요 (-1R).', `손절 규칙 ${d.stopRule}`);
       } else if (st !== 2 && st !== 4) { const pre = DB_PRE.find(([re]) => re.test(d.reason));
         if (pre) say(pre[1], 'con', pre[2], pre[3]); else say(st === 7 ? 'order' : st === 1 ? 'budget' : st === 3 ? 'scan' : /^exit/.test(d.reason) ? 'exit' : 'entry', 'con', `건너뛴 이유: ${dbWhy(d.reason) || d.reason}.`, dbWhy(d.reason) ? raw : ''); }
       say('entry', 'neutral', enter ? '결론은 사는 거예요. 규칙 점검을 모두 통과했어요.' : d.reason === '주문 상태 모름' ? '주문은 냈지만 됐는지 확인이 안 돼 건너뜀으로 적었어요. 체결됐는지는 토스에서 다시 확인해요.'
