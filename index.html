@@ -479,7 +479,7 @@
   .of-scene { margin: 0 4px; max-width: 896px; box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
   .of-scene { position: relative; overflow: hidden; }
   .of-tags span { position: absolute; left: 0; top: 0; font-size: 10px; line-height: 1.1; padding: 1px 3px; color: #fff8e7; background: rgb(15 26 51 / .85);
-    border-left: 3px solid var(--c); white-space: nowrap; pointer-events: none; will-change: transform; }
+    border-left: 3px solid var(--c); border-bottom: 2px solid var(--m); white-space: nowrap; pointer-events: none; will-change: transform; }
   .of-tags span.alert { background: #d8443a; } .of-tags span.say { background: #f2b533; color: #1f2a44; }
   .of-led { position: absolute; left: 10.1%; top: 3.6%; width: 21.4%; height: 6.3%; display: flex; align-items: center; overflow: hidden; background: #0f1a33; box-shadow: 0 0 0 2px #3a3f55; pointer-events: none; }
   .of-led.off { background: #161a28; }   /* 장중(봇이 지켜볼 때)만 켜짐 */
@@ -1695,6 +1695,9 @@
         cycle: { id: cycleId, started: cycleStart, tradingDays: cycleDays },
         nextSession: { date: dates[dates.length - 1], orderAt: `${dates[dates.length - 1]}T13:45:00Z`, start: `${dates[dates.length - 1]}T13:30:00Z`, end: `${dates[dates.length - 1]}T20:00:00Z` },
         nextPlan: nextPub, days: pub.reverse(), history: hist, secret: null, daytrade: true,
+        krtradeLog: { market: 'KR', paper: true, tz: 'Asia/Seoul', date: now.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' }), entries: 1,
+          positions: [{ symbol: '005930', name: '삼성전자', entry_time: '10:20', flat_by: '15:10', stop_rule: 'or-low', target_r: 2, odds: null, evidence: null }],
+          closed: [], skipped: [{ symbol: '000660', time: '09:40', reason: '위험 점검: VI 발동' }], recaps: [] },
         daytradeLog: { paper: true, status: 'active', date: '2026-12-16', entries: 1, maxTrades: 3,
           positions: [{ symbol: 'TSLA', opened: '10:40', basis: { bar: '10:35', pctOver: '0.22', tossPctOver: '0.25', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: '1.8' } },
                       { symbol: 'SHOP', opened: '11:05', basis: null }],
@@ -2052,12 +2055,15 @@
   };
   const OF_IDLE = [['coffee', 'sofa'], ['water', 'sofa'], ['sofa', 'coffee'], ['shelf', 'sofa'], ['calc', 'water'], ['board', 'sofa'], ['sofa', 'water'], ['paper', 'sofa'], ['quiet']];   // 담당별 (DESKS 순서)
   const OF_ART = /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname) && location.port !== '8765' ? 'docs/office-art/' : 'https://choy1379.github.io/infinite-buy-bot/docs/office-art/';
-  const OF_IMG = {}, OF = { want: null, chars: null, cat: null, talk: [], ny: ["", 0, ""], ph: "", t: 0, ready: false };
+  // 사무실 상태는 시장별로 따로 (미장 = 뉴욕 시각, 국장 = 서울 시각). 그리는 함수들은 OF 를 지금 그리는 쪽으로 바꿔 끼워 씀
+  const OF_IMG = {}, OF_US = { want: null, chars: null, cat: null, talk: [], ny: ["", 0, ""], ph: "", t: 0, ready: false, tz: 'America/New_York' };
+  const OF_KR = { want: null, chars: null, cat: null, talk: [], ny: ["", 0, ""], ph: "", t: 0, tz: 'Asia/Seoul' };
+  let OF = OF_US;
   (() => {   // 그림을 다 받으면 그리기 시작. 못 받으면 캔버스만 숨고 아래 목록은 그대로
     const names = ['office', 'pc_front_off', 'pc_front_on_1', 'pc_front_on_2', 'pc_front_on_3', 'pc_side', ...DESKS.map((_, i) => `characters/char_${i}`)];
     let left = names.length;
-    names.forEach(n => { const im = new Image(); im.onload = () => { if (!--left) OF.ready = true; };
-      im.onerror = () => { OF.fail = true; const s = document.querySelector('.of-scene'); if (s) s.hidden = true; }; im.src = `${OF_ART}${n}.png`; OF_IMG[n] = im; });
+    names.forEach(n => { const im = new Image(); im.onload = () => { if (!--left) OF_US.ready = true; };
+      im.onerror = () => { OF_US.fail = true; document.querySelectorAll('.of-scene').forEach(s => { s.hidden = true; }); }; im.src = `${OF_ART}${n}.png`; OF_IMG[n] = im; });
   })();
   const ofReduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
   // 타일 길찾기 (BFS). 의자·소파 칸은 도착지일 때만 들어감
@@ -2192,7 +2198,6 @@
     });
     ofCat();
   }
-  let ofLast = 0;
   // 라벨용 두 도시 시각. 서머타임은 브라우저 시간대 정보가 알아서 반영
   function ofClock(t = new Date()) {
     const at = (tz) => { const [h, m] = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }).format(t).split(':').map(Number);
@@ -2201,11 +2206,14 @@
   }
   function ofLoop(ts) {
     requestAnimationFrame(ofLoop);
-    const cv = el('ofc');
-    if (!cv || !OF.ready || !OF.chars || !cv.offsetParent || ts - ofLast < 33) return;   // 안 보이면 안 그림
+    [['ofc', OF_US], ['ofk', OF_KR]].forEach(([id, S]) => { OF = S; ofFrame(el(id), ts); });
+    OF = OF_US;
+  }
+  function ofFrame(cv, ts) {
+    if (!cv || !OF_US.ready || !OF.chars || !cv.offsetParent || ts - (OF.last || 0) < 33) return;   // 안 보이면 안 그림
     const b = cv.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) return;   // 스크롤로 화면 밖이어도
-    ofLast = ts;
-    if (!OF.nyAt || ts - OF.nyAt > 10000) { OF.ny = ofNy(); OF.nyAt = ts; const ck = document.getElementById('ofClock'); if (ck) ck.textContent = ofClock(); }
+    OF.last = ts;
+    if (!OF.nyAt || ts - OF.nyAt > 10000) { OF.ny = ofNy(undefined, OF.tz); OF.nyAt = ts; const ck = cv.closest('.office').querySelector('.of-clock'); if (ck) ck.textContent = ofClock(); }
     if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; [...OF.chars, OF.cat].forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
     else { OF.t++; ofLife(); OF.chars.forEach(c => ofMove(c, OF_SPEED)); ofMove(OF.cat, OF_SPEED / 2); }
     ofDraw(cv); cv.dataset.drawn = String(cv.clientWidth);   // 폭이 바뀌면(화면 회전) 동작 줄이기에서도 이름표 다시 놓음
@@ -2249,7 +2257,7 @@
     OF.talk = e < 0 ? rest : rest.length ? rest.flatMap(k => [e, k]) : [e];   // 회의 때 진입 담당이 한 번 걸러 말함
     if (init) ofCat(true);
   }
-  const ofNy = (t = new Date()) => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value]));
+  const ofNy = (t = new Date(), tz = 'America/New_York') => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', weekday: 'short', hourCycle: 'h23' }).formatToParts(t).map(x => [x.type, x.value]));
     return [`${p.year}-${p.month}-${p.day}`, +p.hour * 60 + +p.minute, p.weekday]; };
   const OF_MEET_MIN = 10;   // 봇이 진입 판단을 남긴 뒤 몇 분 동안 회의 테이블에 모여 있나
   // 지금 회의 중인 판단: 오늘(뉴욕) journal·보유에 남은 가장 최근 판단이 10분 안. 참석자는 그 판단이 실제로 거친 단계 담당만 (engine _try 순서, DB_STAGE)
@@ -2262,6 +2270,49 @@
     if (st < 0) { if (/^하루 진입 수 한도/.test(d.reason)) who.push(5); }
     else { who.push(2); if (d.odds) who.push(3); if (st >= 1) who.push(4); if (st >= 2) who.push(5); if (st >= 4) who.push(7); if (st >= 7) who.push(6); }
     return { d, who, age };
+  }
+  // 일이 없을 때 시간대별 생활 동작 (k = 몇 번째로 쉬는 사람). null 이면 역할별 기본 동작
+  const ofRest = (k, ph, today) => ph === 'off' ? (k ? { at: 'life', list: ['sofa'], dur: Infinity, word: '쉬는 날' } : { at: 'life', list: ['plant', 'sofa'], word: '식물 물주기' })
+    : ph === 'post' && today ? { at: 'life', list: ['review'], dur: Infinity, word: '오늘 판단 복기' }
+    : ph === 'pre' ? { at: 'life', list: ['bag', 'coffee'], word: '출근 · 커피 준비' }
+    : ph === 'lunch' && k % 2 === 0 ? { at: 'life', list: ['lunch'], dur: Infinity, word: '점심' } : null;
+  // 국장 팀 (서울 방): 공개 krtradeLog(금액·수량·가격 없음)만 보고 움직임. 같은 사무실 그림을 서울 시각으로 하나 더 그림. TECL 자리 빼고 8명 (trader-kr-* 같은 역할)
+  function krOfficeHtml(K) {
+    if (!K) return '';
+    const [day, nm, wd] = ofNy(undefined, 'Asia/Seoul'), today = K.date === day, pos = K.positions || [], sk = K.skipped || [];
+    // 서울 장 09:00~15:20, 엔진 진입·위험 점검 09:15~14:50 (laoer/krtrade/engine.py). shortcut: 한국 휴장일은 공개 데이터에 없어 평일이면 장 날로 봄
+    const ph = /Sat|Sun/.test(wd) ? 'off' : nm < 420 || nm >= 1200 ? 'night' : nm < 540 ? 'pre' : nm >= 720 && nm < 780 ? 'lunch' : nm < 920 ? 'open' : 'post';
+    const on = today && ph !== 'off' && nm >= 540 && nm < 920, win = on && nm >= 555 && nm < 890;   // 엔진이 오늘 날짜로 돌고 있을 때만
+    // 회의: 오늘 남은 가장 최근 판단(건너뛴 후보 신호 시각·진입 시각)이 10분 안
+    const M = [...sk.map(k => ({ symbol: k.symbol, time: k.time, skip: true })), ...pos.map(p => ({ symbol: p.name || p.symbol, time: p.entry_time }))]
+      .filter(d => today && /^\d\d:\d\d/.test(d.time || '')).map(d => ({ ...d, age: nm - (+d.time.slice(0, 2) * 60 + +d.time.slice(3, 5)) }))
+      .filter(d => d.age >= 0 && d.age <= OF_MEET_MIN).sort((a, b) => a.age - b.age)[0];
+    const who = !M ? [] : M.skip ? [0, 1, 5] : [0, 1, 2, 3, 4, 5, 6], fresh = M && !M.skip && M.age <= 3;
+    const last = pos[pos.length - 1], odds = koOdds(last && last.odds), newsSkip = sk.filter(k => /뉴스|공시/.test(k.reason || '')).slice(-1)[0];
+    const lines = [
+      [!today ? '장 시작 전 · 대기' : on ? '후보 훑는 중' : '오늘 스캔 끝', on],
+      [win ? `오늘 모의 진입 ${K.entries}건` : '진입 시간 밖 (09:15~14:50)', win],
+      [pos.length ? `${pos.map(p => p.name || p.symbol).join('·')} 손절·목표 지킴` : '보유 없음 · 대기', pos.length > 0],
+      [odds && last ? `${last.name || last.symbol} 과거 재현 ${odds}` : '후보마다 과거 재현', false],
+      [`오늘 모의 진입 ${K.entries}건`, false],
+      [win ? '투자경고·VI·거래정지 점검' : '쉬는 중', win],
+      [pos.length ? pos.map(p => `${p.name || p.symbol} ${p.flat_by || ''} 정리`).join('·') : `오늘 모의 주문 ${K.entries}건`, false],
+      [newsSkip ? `${newsSkip.symbol || ''} ${newsSkip.reason}` : '쉬는 중', false],
+    ];
+    let idle = 0;
+    const want = lines.map(([, busy], i) => {
+      const seat = who.indexOf(i);
+      if (seat >= 0) return fresh && (i === 1 || i === 6) ? { at: 'meet', seat, pose: 'hi5', word: '체결 하이파이브' } : { at: 'meet', seat };
+      if (busy && i === 2) return { at: 'life', list: ['pace'], dur: 'short', lit: true, word: '책상 앞 서성임' };
+      if (busy) return { at: 'desk', pose: i === 0 || i === 3 ? 'read' : 'type' };
+      return ofRest(idle++, ph, today && (sk.length || (K.closed || []).length)) || { at: 'life', list: OF_IDLE[i], word: '쉬는 중' };
+    });
+    OF = OF_KR; ofSet(want, ph); OF = OF_US;
+    const work = w => w.at !== 'life' || w.lit, n = want.filter(work).length;
+    return `<section class="office" aria-label="국장 트레이딩룸 상태">
+      <h2 class="sign">국장 트레이딩룸 · 서울 · ${n}명 근무 중</h2>
+      <div class="of-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="ofk" width="${OF_W}" height="${OF_H}" role="img" aria-label="국장 픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" style="--m:#e8546a" aria-hidden="true">${lines.map((_, i) => `<span style="--c:${DESKS[i][2]}">국 ${OF_TAG[i]}</span>`).join('')}</div></div><p class="of-clock"${OF_US.fail ? ' hidden' : ''}>${ofClock()}</p>${M ? `<p class="of-meet"><b>회의 중</b> ${esc(M.symbol || '')} ${M.skip ? '건너뛰기' : '진입'} 판단 · 서울 ${esc(M.time)}</p>` : ''}
+      <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>국 ${DESKS[i][0]}</b> <small>trader-kr-${DESKS[i][1]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>`;
   }
   // 상태 줄: [글, 자리에서 일하나?] 9개. 금액은 잠금 해제(v)일 때만
   function officeHtml(L, v, W, wout) {
@@ -2295,12 +2346,7 @@
       const alert = (i === 5 && s.status === 'paused') || (i === 7 && !!newsHit.find(it => it.news === 'fail'));
       if (busy && i === 2) return { at: 'life', list: ['pace'], dur: 'short', lit: true, word: '책상 앞 서성임' };   // 보유 중
       if (busy) return { at: 'desk', pose: POSE[i], alert };
-      const k = idle++;
-      if (ph === 'off') return k ? { at: 'life', list: ['sofa'], dur: Infinity, word: '쉬는 날' } : { at: 'life', list: ['plant', 'sofa'], word: '식물 물주기' };
-      if (ph === 'post' && today) return { at: 'life', list: ['review'], dur: Infinity, word: '오늘 판단 복기' };
-      if (ph === 'pre') return { at: 'life', list: ['bag', 'coffee'], word: '출근 · 커피 준비' };
-      if (ph === 'lunch' && k % 2 === 0) return { at: 'life', list: ['lunch'], dur: Infinity, word: '점심' };
-      return { at: 'life', list: i === 7 && on ? ['paper', 'phone'] : OF_IDLE[i], word: '쉬는 중' };
+      return ofRest(idle++, ph, today) || { at: 'life', list: i === 7 && on ? ['paper', 'phone'] : OF_IDLE[i], word: '쉬는 중' };
     });
     ofSet(want, ph);
     const work = w => w.at !== 'life' || w.lit, n = want.filter(work).length, max = num(s.maxTrades) || 0;
@@ -2308,11 +2354,11 @@
     const hp = v && num(v.maxDailyLoss) ? Math.max(0, Math.min(1, (num(v.maxDailyLoss) + Math.min(0, num(v.todayPnl) || 0)) / num(v.maxDailyLoss))) : null;
     const mt = M && M.d, meetLine = mt ? `<p class="of-meet"><b>회의 중</b> ${esc(mt.symbol)} ${mt.kind === 'skip' ? '건너뛰기' : '진입'} 판단 · 한국 ${esc(kt(mt.date, mt.time))} <button type="button" class="ghost" id="ofMeet" data-day="${esc(mt.date)}" data-key="${esc(mt.key)}">토론룸에서 보기</button></p>` : '';
     return `<section class="office" aria-label="트레이딩룸 상태">
-      <h2 class="sign">트레이딩룸 · ${n}명 근무 중</h2>
+      <h2 class="sign">미장 트레이딩룸 · 뉴욕 · ${n}명 근무 중</h2>
       <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
-      <div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-led${led.length ? '' : ' off'}" aria-hidden="true">${led.length ? `<span style="--dur:${Math.max(12, led.length * 4)}s">${esc(led.join(' · '))} · ${esc(led.join(' · '))} · </span>` : ''}</div><div class="of-tags" aria-hidden="true">${DESKS.map((k, i) => `<span style="--c:${k[2]}">${OF_TAG[i]}</span>`).join('')}</div></div><p class="of-clock" id="ofClock"${OF.fail ? ' hidden' : ''}>${ofClock()}</p>${meetLine}
-      <ul class="of-list">${DESKS.map((k, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>${k[0]}</b> <small>${k[1]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
+      <div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-led${led.length ? '' : ' off'}" aria-hidden="true">${led.length ? `<span style="--dur:${Math.max(12, led.length * 4)}s">${esc(led.join(' · '))} · ${esc(led.join(' · '))} · </span>` : ''}</div><div class="of-tags" style="--m:#3d7bd9" aria-hidden="true">${DESKS.map((k, i) => `<span style="--c:${k[2]}">미 ${OF_TAG[i]}</span>`).join('')}</div></div><p class="of-clock"${OF.fail ? ' hidden' : ''}>${ofClock()}</p>${meetLine}
+      <ul class="of-list">${DESKS.map((k, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>미 ${k[0]}</b> <small>${k[1]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
   }
 
   // trader-timemachine 판정 첫 줄(영문) → 한글
@@ -2648,7 +2694,7 @@
           : '<div class="empty"><strong>잠겨 있어요</strong>무한매수 탭에서 비밀번호를 넣으면 보여요</div>';
         return;
       }
-      box.innerHTML = `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
+      box.innerHTML = `${officeHtml(L, null, W, wout)}${krOfficeHtml(data.krtradeLog)}${debateHtml(L, null)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -2673,7 +2719,7 @@
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
-    box.innerHTML = `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
+    box.innerHTML = `${officeHtml(L, v, W, wout)}${krOfficeHtml(data.krtradeLog)}${debateHtml(L, v)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
