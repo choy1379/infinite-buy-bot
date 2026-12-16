@@ -1247,6 +1247,7 @@ class FinalFixTest(unittest.TestCase):
         self.assertTrue(rows["AAPL"].startswith("보유 종목"))
         self.assertTrue(rows["NVDA"].startswith("스캔 늦음"))
         self.assertEqual([r["symbol"] for r in J.public(J.read(eng.journal_path))], ["NVDA"])
+        self.assertEqual([s["symbol"] for s in eng.state["day"]["skipped"]], ["NVDA"])  # 대시보드 공개본에도 안 나감
         self.assertEqual(self.broker.entered, [])
 
     def test_exit_plan_gets_limit_entry(self):

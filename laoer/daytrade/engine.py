@@ -561,6 +561,8 @@ class DayTrader:
             return self._set_watch(bar_end, "pending" if self.unsettled() else "paused")
         # 스킬 risk 전에 엔진에서도 막는다. 다 써도 스캔은 돌려 돌파 후보를 사유와 함께 journal 에 남긴다 (trader-risk: BLOCK 은 사유와 함께)
         full = len(day["entries"]) >= self.dt.max_trades_per_day
+        if full and self.positions:  # 스캔(20~60초) 동안 손절 확인이 멈추니, 기록보다 든 포지션 감시가 먼저
+            return self._set_watch(bar_end, "max_trades")
         wl = self._watchlist(w)[:WATCHLIST_MAX]  # daily_watchlist 는 거래대금 순
         if not wl:  # orb_hits([]) 는 스킬 기본 목록을 쓰므로 부르지 않는다
             log.info("감시 목록이 비어 스캔 건너뜀")
@@ -599,12 +601,17 @@ class DayTrader:
                     self._skip_hit(c, "처리 못 함: 앞 후보 처리 중 시간 초과")  # "후보 처리 시간 초과"(점검 다 통과)와 구분
                 break
             # 바로 위 감시에서 손실 청산으로 장부가 멈췄거나, 앞 후보 진입으로 하루 진입 수를 다 썼으면 그만
-            if len(day["entries"]) >= self.dt.max_trades_per_day:
+            why = f"하루 진입 수 한도 ({self.dt.max_trades_per_day}건 다 씀)" \
+                if len(day["entries"]) >= self.dt.max_trades_per_day else \
+                "진입 멈춤 (손실 한도 또는 정리 안 된 주문)" \
+                if self.unsettled() or not self.ledger.can_enter() or day.get("entry_blocked") else None
+            if why:
                 for c in cands[i:]:
-                    self._skip_hit(c, f"하루 진입 수 한도 ({self.dt.max_trades_per_day}건 다 씀)")
+                    self._skip_hit(c, why)
                 break
-            if self.unsettled() or not self.ledger.can_enter() or day.get("entry_blocked") \
-                    or self._try(h, w) == "stop":
+            if self._try(h, w) == "stop":  # _try 가 이 후보는 기록했다
+                for c in cands[i + 1:]:
+                    self._skip_hit(c, "처리 못 함: 앞 후보 처리 중 시간 초과")
                 break
         if self.unsettled():
             return self._set_watch(bar_end, "pending")
@@ -649,9 +656,10 @@ class DayTrader:
             log.exception("감시 현황 계산 실패")
 
     def _skip(self, symbol: str, reason: str) -> None:
-        self.state["day"]["skipped"].append({"symbol": symbol, "reason": str(reason)[:300],
-                                             "at": _iso(self.clock())})
-        self.save()
+        if not str(reason).startswith(J.HELD):  # 'skipped' 는 대시보드 공개본에 종목명째 나간다: 사용자 보유 종목은 journal 원본에만
+            self.state["day"]["skipped"].append({"symbol": symbol, "reason": str(reason)[:300],
+                                                 "at": _iso(self.clock())})
+            self.save()
         h = self._hit if self._hit is not None and self._hit.symbol.upper() == symbol else None
         p = self.params()
         try:
