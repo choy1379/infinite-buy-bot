@@ -1,0 +1,31 @@
+{
+ "cols": 21, "rows": 14,
+ "map": [
+  "#####################",
+  "#####################",
+  "#wwwwwwwwwww#mmmmmmm#",
+  "#wwwwwwwwwww#mmmmmmm#",
+  "#wwwwwwwwwww#mmmmmmm#",
+  "#wwwwwwwwwww#mmmmmmm#",
+  "#wwwwwwwwwww#mmmmmmm#",
+  "#wwwwwwwwwwwwmmmmmmm#",
+  "#wwwwwwwwwwwwlllllll#",
+  "#wwwwwwwwwwwwlllllll#",
+  "#wwwwwwwwwwwwlllllll#",
+  "#wwwwwwwwwwwwlllllll#",
+  "#wwwwwwwwwwwwlllllll#",
+  "#####################"
+ ],
+ "floors": { "w": { "pattern": 7, "color": { "h": 25, "s": 48, "b": -43, "c": -88 } }, "m": { "pattern": 9, "color": { "h": 209, "s": 0, "b": -16, "c": -8 } }, "l": { "pattern": 1, "color": { "h": 209, "s": 39, "b": -25, "c": -80 } } },
+ "wallColor": { "h": 214, "s": 30, "b": -100, "c": -55 },
+ "furniture": [
+  ["HANGING_PLANT", 1, 0], ["SMALL_PAINTING", 4, 0], ["CLOCK", 7, 0], ["DOUBLE_BOOKSHELF", 9, 0], ["WHITEBOARD", 15, 0], ["SMALL_PAINTING_2", 18, 0],
+  ["DESK_FRONT", 1, 2], ["DESK_FRONT", 4, 2], ["DESK_FRONT", 7, 2], ["CUSHIONED_BENCH", 2, 4], ["CUSHIONED_BENCH", 5, 4], ["CUSHIONED_BENCH", 8, 4], ["PLANT", 11, 2],
+  ["TABLE_FRONT", 2, 7], ["WOODEN_CHAIR_SIDE", 1, 7], ["WOODEN_CHAIR_SIDE", 1, 9], ["WOODEN_CHAIR_SIDE:left", 5, 7], ["WOODEN_CHAIR_SIDE:left", 5, 9],
+  ["TABLE_FRONT", 8, 7], ["WOODEN_CHAIR_SIDE", 7, 7], ["WOODEN_CHAIR_SIDE", 7, 9], ["WOODEN_CHAIR_SIDE:left", 11, 7], ["WOODEN_CHAIR_SIDE:left", 11, 9],
+  ["BIN", 1, 12], ["PLANT_2", 11, 11],
+  ["TABLE_FRONT", 15, 2], ["WOODEN_CHAIR_SIDE", 14, 2], ["WOODEN_CHAIR_SIDE", 14, 4], ["WOODEN_CHAIR_SIDE:left", 18, 2], ["WOODEN_CHAIR_SIDE:left", 18, 4],
+  ["CUSHIONED_BENCH", 15, 6], ["CUSHIONED_BENCH", 16, 6], ["CUSHIONED_BENCH", 17, 6], ["CUSHIONED_BENCH", 14, 6],
+  ["SOFA_FRONT", 15, 8], ["COFFEE_TABLE", 15, 9], ["SOFA_SIDE", 14, 9], ["SOFA_SIDE:left", 17, 9], ["SMALL_TABLE_FRONT", 18, 11], ["PLANT", 19, 7], ["CACTUS", 13, 11]
+ ]
+}

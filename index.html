@@ -477,7 +477,7 @@
   .office .coins i { width: 14px; height: 14px; background: #3d4470; box-shadow: 0 0 0 2px #141a2e; }
   .office .coins i.on { background: #f2b533; }
   .of-scene { margin: 0 4px; max-width: 896px; box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
-  .of-scene canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #e3d8c1; }
+  .of-scene canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #1e2235; }
   .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
   .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; }
   .of-list li { display: flex; gap: 6px; align-items: flex-start; background: var(--surface); padding: 6px; line-height: 1.3; min-width: 0; box-shadow: 0 0 0 2px var(--frame); }
@@ -625,6 +625,7 @@
     <p>실시간 계좌·시세: 봇 PC 켜짐 + 잠금 해제</p>
     <p>데이터 갱신: 주문·체결 때와 몇 시간마다 · 화면은 1분마다 새로고침</p>
     </details>
+    <p style="font-size:0.7rem;margin:6px 0 0">픽셀 오피스 그림: <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener">pixel-agents</a> (MIT) · 캐릭터 원본 <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener">JIK-A-4 Metro City</a> (CC0) · <a href="https://github.com/choy1379/infinite-buy-bot/tree/main/docs/office-art" target="_blank" rel="noopener">출처·라이선스</a></p>
   </footer>
   </div>
 
@@ -2015,98 +2016,98 @@
   }
   setInterval(tickClock, 60000);
 
-  // 단타 탭 위 픽셀 오피스: daytrader 스킬 담당 9명이 봇의 실제 상태에 따라 자기 책상·회의 테이블·휴게실로 걸어감 (공개본 L, 잠금 해제 v)
-  // 그림은 직접 그린 원본 픽셀 (pixel-agents 의 Metro City 팩은 CC0 지만 기존 9명 그대로 쓰려고 안 가져옴)
-  const DESKS = [   // [이름, 스킬, 옷, 머리, 화면 색]
-    ['차트 스캐너', 'scanner', '#e08a6a', '#2b3a6b', '#8ff0a4'], ['진입 타이머', 'entry', '#7cc3db', '#d8443a', '#f2b533'],
-    ['청산 설계', 'exit', '#f2b533', '#2f9e44', '#ff8a8e'], ['타임머신', 'timemachine', '#b48cd9', '#2b3a6b', '#7db8ff'],
-    ['예산 관리', 'budget', '#8fd18f', '#2b3a6b', '#f2b533'], ['리스크 관리', 'risk', '#e8546a', '#2b2f4a', '#8ff0a4'],
-    ['주문 데스크', 'broker', '#f0a35e', '#3d7bd9', '#7db8ff'], ['뉴스 감시', 'news', '#ffd39b', '#5b6f8f', '#e9eef6'],
-    ['무한매수', 'TECL 실거래', '#5fc2b0', '#f2b533', '#5fc2b0'],
+  // 단타 탭 위 픽셀 오피스: daytrader 스킬 담당 9명이 봇의 실제 상태에 따라 자기 자리·회의 테이블·휴게실로 걸어감 (공개본 L, 잠금 해제 v)
+  // 그림은 docs/office-art/ (pixel-agents MIT, 캐릭터 원본은 JIK-A-4 Metro City CC0). 캐릭터만 바꾸려면 characters/char_0~8.png 를 같은 시트 모양으로 갈아 끼움
+  const DESKS = [   // [이름, 스킬, 옷, 머리] — 색은 아래 목록 표시용
+    ['차트 스캐너', 'scanner', '#e08a6a', '#2b3a6b'], ['진입 타이머', 'entry', '#7cc3db', '#d8443a'], ['청산 설계', 'exit', '#f2b533', '#2f9e44'],
+    ['타임머신', 'timemachine', '#b48cd9', '#2b3a6b'], ['예산 관리', 'budget', '#8fd18f', '#2b3a6b'], ['리스크 관리', 'risk', '#e8546a', '#2b2f4a'],
+    ['주문 데스크', 'broker', '#f0a35e', '#3d7bd9'], ['뉴스 감시', 'news', '#ffd39b', '#5b6f8f'], ['무한매수', 'TECL 실거래', '#5fc2b0', '#f2b533'],
   ];
-  // 지도 (캔버스 224×136 픽셀, 캐릭터 8×12, 좌표 = 캐릭터 왼쪽 위). 위 줄 책상 5개는 통로 A, 아래 줄 4개·회의실·휴게실은 통로 B, 둘 사이는 세로 복도
-  const OF_W = 224, OF_H = 136, OF_A = 46, OF_B = 84, OF_CX = 132;
-  const OF_DESK = DESKS.map((_, i) => i < 5 ? [16 + i * 26, 32] : [29 + (i - 5) * 26, 68]);   // [책상 가운데 x, 앉는 y]
-  const OF_MEET = [[146, 30, 'right'], [202, 30, 'left'], [146, 42, 'right'], [202, 42, 'left'], [146, 54, 'right'], [202, 54, 'left'], [166, 62, 'up'], [182, 62, 'up']];
-  const OF_REST = [[10, 100, 'down', 1], [19, 100, 'down', 1], [28, 100, 'down', 1], [70, 104, 'down'], [88, 108, 'up'], [100, 108, 'up'], [156, 108, 'up'], [172, 108, 'up'], [188, 108, 'up']];
-  const OF = { want: null, chars: null, meetN: 0, t: 0 };
+  // 지도: 16px 타일 21×14 (office.png 와 같은 배치, docs/office-art/tools/layout.json). # = 못 지나감, s = 의자(도착지로만)
+  const OF_T = 16, OF_MAP = [
+    '#####################', '#####################', '#xxxxxxxxx..#..xxx..#', '#xxxxxxxxx.x#.sxxxs.#', '#.s..s..s...#..xxx..#', '#...........#.sxxxs.#', '#...........#.ssss..#',
+    '#.xxx...xxx.........#', '#sxxxs.sxxxs...ss..x#', '#.xxx...xxx...sxxs..#', '#sxxxs.sxxxs..sxxs..#', '#.................xx#', '#x.........x.x....xx#', '#####################'];
+  const OF_W = 21 * OF_T, OF_H = 14 * OF_T;
+  const OF_SEAT = [[5, 4, 'up'], [8, 4, 'up'], [1, 8, 'right'], [1, 10, 'right'], [5, 8, 'left'], [5, 10, 'left'], [7, 8, 'right'], [11, 8, 'left'], [2, 4, 'up']];   // 담당별 자기 자리
+  const OF_PC = [[2, 2, 0], [5, 2, 0], [8, 2, 0], [2, 7, 1], [2, 9, 1], [4, 7, -1], [4, 9, -1], [8, 7, 1], [8, 9, 1], [10, 7, -1], [10, 9, -1]];   // [열, 행, 0 앞 / 1 옆 / -1 옆 뒤집음]
+  const OF_PC_OF = [1, 2, 3, 4, 5, 6, 7, 9, 0];   // 담당 → 자기 모니터 (OF_PC 번호)
+  const OF_MEET = [[14, 3, 'right'], [18, 3, 'left'], [14, 5, 'right'], [18, 5, 'left'], [15, 6, 'up'], [16, 6, 'up'], [17, 6, 'up'], [14, 6, 'up']];
+  const OF_REST = [[15, 8, 'down', 1], [16, 8, 'down', 1], [14, 9, 'right', 1], [17, 9, 'left', 1], [14, 10, 'right', 1], [17, 10, 'left', 1], [19, 10, 'left'], [16, 11, 'up'], [13, 10, 'down']];
+  const OF_ART = /(^|\.)github\.io$|^localhost$|^127\./.test(location.hostname) && location.port !== '8765' ? 'docs/office-art/' : 'https://choy1379.github.io/infinite-buy-bot/docs/office-art/';
+  const OF_IMG = {}, OF = { want: null, chars: null, meetN: 0, t: 0, ready: false };
+  (() => {   // 그림을 다 받으면 그리기 시작. 못 받으면 캔버스만 숨고 아래 목록은 그대로
+    const names = ['office', 'pc_front_off', 'pc_front_on_1', 'pc_front_on_2', 'pc_front_on_3', 'pc_side', ...DESKS.map((_, i) => `characters/char_${i}`)];
+    let left = names.length;
+    names.forEach(n => { const im = new Image(); im.onload = () => { if (!--left) OF.ready = true; };
+      im.onerror = () => { OF.fail = true; const s = document.querySelector('.of-scene'); if (s) s.hidden = true; }; im.src = `${OF_ART}${n}.png`; OF_IMG[n] = im; });
+  })();
   const ofReduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // 걷는 길: 지금 통로 → (통로가 다르면 복도로) → 목표 아래 통로 → 목표
-  function ofPath(x, y, tx, ty) {
-    const lane = (px, py) => px < 140 && py <= OF_A ? OF_A : OF_B, a = lane(x, y), b = lane(tx, ty);
-    return [[x, a], ...(a === b ? [] : [[OF_CX, a], [OF_CX, b]]), [tx, b], [tx, ty]];
-  }
-  function ofChar(g, c, k, f) {   // f = 0/1 걸음·타자 박자
-    const [x, y] = [Math.round(c.x), Math.round(c.y)], body = k[2], hair = k[3], skin = '#f1c27d', r = (dx, dy, w, h, col) => { g.fillStyle = col; g.fillRect(x + dx, y + dy, w, h); };
-    const walk = c.path.length > 0, sit = !walk && c.pose !== 'stand', d = walk ? c.dir : c.face;
-    if (!sit) { r(2, 10, 1, walk && f ? 1 : 2, '#2b2f4a'); r(5, 10, 1, walk && !f ? 1 : 2, '#2b2f4a'); }
-    r(1, 6, 6, 4, body); r(0, 6, 1, 3, body); r(7, 6, 1, 3, body);
-    if (d === 'up') { r(1, 0, 6, 6, hair); if (c.pose === 'type') { r(0, f ? 5 : 6, 1, 1, skin); r(7, f ? 6 : 5, 1, 1, skin); } }
-    else {
-      r(1, 1, 6, 5, skin); r(1, 0, 6, 2, hair);
-      if (d === 'down') { r(1, 1, 1, 2, hair); r(6, 1, 1, 2, hair); r(2, 3, 1, 1, '#3a2214'); r(5, 3, 1, 1, '#3a2214'); r(0, 9, 1, 1, skin); r(7, 9, 1, 1, skin); }
-      else if (d === 'left') { r(5, 1, 2, 3, hair); r(2, 3, 1, 1, '#3a2214'); }
-      else { r(1, 1, 2, 3, hair); r(5, 3, 1, 1, '#3a2214'); }
+  // 타일 길찾기 (BFS). 의자·소파 칸은 도착지일 때만 들어감
+  function ofPath(c0, r0, c1, r1) {
+    const key = (c, r) => r * 21 + c, prev = new Map([[key(c0, r0), null]]), q = [[c0, r0]];
+    while (q.length) {
+      const [c, r] = q.shift();
+      if (c === c1 && r === r1) break;
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nc = c + dc, nr = r + dr, ch = (OF_MAP[nr] || '')[nc], k = key(nc, nr);
+        if (prev.has(k) || !ch || ch === '#' || ch === 'x' || (ch === 's' && !(nc === c1 && nr === r1))) continue;
+        prev.set(k, [c, r]); q.push([nc, nr]);
+      }
     }
-    if (c.pose === 'read') { r(7, 4 + f, 4, 5, '#fff'); r(8, 5 + f, 2, 1, '#9aa0a6'); r(8, 7 + f, 2, 1, '#9aa0a6'); }   // 자료 넘겨 보기
-    if (!walk && c.alert) { r(1, -9, 7, 7, '#fff'); r(3, -2, 2, 1, '#fff'); r(4, -8, 1, 3, '#d8443a'); r(4, -4, 1, 1, '#d8443a'); }   // 사람이 봐야 할 일
-    else if (!walk && c.talk >= 0 && (OF.t >> 4) % OF.meetN === c.talk) {   // 회의 말풍선: 옆 사람을 안 가리게 바깥쪽
-      const bx = c.face === 'right' ? -9 : c.face === 'left' ? 9 : 0, by = c.face === 'up' ? -7 : 0;
-      r(bx, by, 8, 5, '#fff'); [1, 3, 5].forEach(dx => r(bx + dx + 1, by + 2, 1, 1, '#1f2a44')); }
+    if (!prev.has(key(c1, r1))) return [[c1, r1]];   // 길이 없으면 순간 이동 (지도 실수 대비)
+    const out = []; for (let p = [c1, r1]; p && !(p[0] === c0 && p[1] === r0); p = prev.get(key(...p))) out.unshift(p);
+    return out;
+  }
+  // 시트: 128×96, 행 = 아래·위·오른쪽(왼쪽은 뒤집음), 열 = 걷기1-3·타이핑1-2·읽기1-2·앉기 (16×32)
+  function ofChar(g, c, i) {
+    const walk = c.path.length > 0, d = walk ? c.dir : c.face, row = { down: 0, up: 1, right: 2, left: 2 }[d];
+    const tick = OF.t, col = walk ? [0, 1, 2, 1][Math.floor(tick / 9) % 4] : c.pose === 'type' ? 3 + Math.floor(tick / 18) % 2 : c.pose === 'read' ? 5 + Math.floor(tick / 36) % 2 : c.pose === 'stand' ? 1 : 7;
+    const x = Math.round(c.x), y = Math.round(c.y) - OF_T + (!walk && c.pose !== 'stand' ? 6 : 0);
+    g.save(); if (d === 'left') { g.translate(x + 16, 0); g.scale(-1, 1); g.drawImage(OF_IMG[`characters/char_${i}`], col * 16, row * 32, 16, 32, 0, y, 16, 32); }
+    else g.drawImage(OF_IMG[`characters/char_${i}`], col * 16, row * 32, 16, 32, x, y, 16, 32);
+    g.restore();
+    const r = (dx, dy, w, h, colr) => { g.fillStyle = colr; g.fillRect(x + dx, y + dy, w, h); };
+    if (!walk && c.alert) { r(4, -9, 9, 9, '#1f2a44'); r(5, -8, 7, 7, '#fff'); r(8, -7, 1, 3, '#d8443a'); r(8, -3, 1, 1, '#d8443a'); }   // 사람이 봐야 할 일
+    else if (!walk && c.talk >= 0 && Math.floor(tick / 48) % OF.meetN === c.talk) { r(3, -7, 11, 7, '#1f2a44'); r(4, -6, 9, 5, '#fff'); [5, 7, 9].forEach(dx => r(dx + 1, -4, 1, 1, '#1f2a44')); }
   }
   function ofDraw(cv) {
-    const g = cv.getContext('2d'), r = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, f = OF.t >> 3 & 1, busy = OF.want.map(w => w.at === 'desk' && w.pose !== 'stand');
-    for (let y = 20; y < OF_H; y += 8) for (let x = 0; x < OF_W; x += 8) r(x, y, 8, 8, (x + y >> 3) & 1 ? '#d9cdb4' : '#e3d8c1');   // 사무실 바닥
-    r(138, 20, 86, 64, '#8fa3c4'); for (let y = 20; y < 84; y += 4) r(138, y, 86, 1, '#86a0c0');   // 회의실 카펫
-    r(0, 96, 132, 40, '#b9d3b0'); r(138, 96, 86, 40, '#c7d0dd');   // 휴게실
-    r(0, 0, OF_W, 20, '#c9d3e3'); r(0, 18, OF_W, 2, '#8a9bb5'); r(136, 0, 2, 20, '#8a9bb5');
-    [[8, 4], [64, 4]].forEach(([x, y]) => { r(x, y, 44, 10, '#5b6f8f'); r(x + 1, y + 1, 42, 8, '#9fdcef'); r(x + 22, y + 1, 1, 8, '#5b6f8f'); r(x + 4, y + 5, 6, 4, '#7cc3db'); r(x + 28, y + 3, 5, 6, '#6fb8d1'); });
-    r(118, 4, 10, 10, '#2b3a6b'); r(119, 5, 8, 8, '#fff'); r(122, 6, 1, 4, '#2b3a6b'); r(122, 9, 3, 1, '#d8443a');   // 벽시계
-    r(160, 3, 40, 13, '#e9eef6'); r(160, 15, 40, 1, '#9aa0a6'); [[164, 9, 3], [168, 7, 5], [172, 10, 2], [176, 6, 6], [180, 8, 4], [184, 5, 7]].forEach(([x, y, h]) => r(x, y, 2, h, '#2f9e44'));   // 회의실 화이트보드
-    if (OF.meetN) r(161, 4, 38, 1, '#f2b533');
-    r(158, 30, 40, 30, '#8a5a3a'); r(159, 31, 38, 27, '#a8724a'); r(158, 58, 40, 2, '#6b4226'); r(168, 40, 8, 6, '#fff'); r(180, 42, 8, 6, '#fff');   // 회의 테이블
-    OF_DESK.forEach(([cx, sy], i) => {   // 책상·모니터 (모니터는 앉은 사람 쪽을 봄 = 화면이 보임)
-      const dy = sy - 4; r(cx - 10, dy, 20, 6, '#8a5a3a'); r(cx - 10, dy + 5, 20, 1, '#6b4226'); r(cx - 6, dy - 8, 12, 8, '#2b2f4a'); r(cx - 1, dy, 2, 1, '#2b2f4a');
-      r(cx - 5, dy - 7, 10, 6, busy[i] ? '#0f1a33' : '#3d4470');
-      if (busy[i]) { const sc = DESKS[i][4]; r(cx - 4, dy - 6 + (OF.t >> 2) % 5, 8, 1, sc); r(cx - 4, dy - 3, 4, 1, sc); }
-      r(cx + 5, dy + 1, 3, 2, '#fff');
-    });
-    r(8, 98, 38, 6, '#3d7bd9'); r(6, 98, 2, 14, '#2b5fae'); r(46, 98, 2, 14, '#2b5fae'); r(8, 104, 38, 8, '#5b8fe0');   // 소파
-    r(12, 118, 30, 6, '#8a5a3a'); r(22, 117, 4, 2, '#fff');
-    r(58, 98, 6, 12, '#e9eef6'); r(59, 99, 4, 4, '#7db8ff');   // 정수기
-    r(84, 96, 26, 10, '#6b4226'); [['#d8443a', 86], ['#3d7bd9', 89], ['#f2b533', 92], ['#2f9e44', 95], ['#b48cd9', 98], ['#d8443a', 102]].forEach(([c, x]) => r(x, 97, 2, 8, c));   // 책장
-    r(150, 98, 50, 8, '#9aa0a6'); r(150, 96, 50, 2, '#e9eef6'); r(156, 92, 6, 5, '#2b2f4a'); r(158, 90, 2, 2, '#d8443a');   // 탕비실 (커피 머신)
-    [[118, 100], [214, 98], [214, 24], [2, 24]].forEach(([x, y]) => { r(x, y + 6, 6, 6, '#b8722a'); r(x - 1, y, 8, 6, '#2f9e44'); r(x + 2, y - 2, 2, 3, '#4caf50'); });   // 화분
-    OF.chars.map((c, i) => [c, i]).sort((a, b) => a[0].y - b[0].y).forEach(([c, i]) => ofChar(g, c, DESKS[i], (f + i) & 1));
+    const g = cv.getContext('2d'), on = OF.want.map(w => w.at === 'desk');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(OF_IMG.office, 0, 0);
+    OF_PC.forEach(([c, r, side], k) => { const who = OF_PC_OF.indexOf(k), lit = who >= 0 && on[who];
+      const im = side ? OF_IMG.pc_side : OF_IMG[lit ? `pc_front_on_${1 + Math.floor(OF.t / 8) % 3}` : 'pc_front_off'];
+      g.save(); if (side < 0) { g.translate(c * OF_T * 2 + 16, 0); g.scale(-1, 1); } g.drawImage(im, c * OF_T, r * OF_T); g.restore(); });
+    OF.chars.map((c, i) => [c, i]).sort((a, b) => a[0].y - b[0].y).forEach(([c, i]) => ofChar(g, c, i));
   }
+  const OF_SPEED = 48 / 30;   // pixel-agents 걷기 48px/초, 30프레임
   function ofStep() {
     OF.chars.forEach(c => {
       if (!c.path.length) return;
-      const [tx, ty] = c.path[0], dx = Math.sign(tx - c.x), dy = Math.sign(ty - c.y);
-      if (!dx && !dy) { c.path.shift(); return; }
-      c.dir = dx ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
-      c.x += dx; if (!dx) c.y += dy;
+      const tx = c.path[0][0] * OF_T, ty = c.path[0][1] * OF_T, dx = tx - c.x, dy = ty - c.y, dist = Math.hypot(dx, dy);
+      if (dist <= OF_SPEED) { c.x = tx; c.y = ty; c.path.shift(); return; }
+      c.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up';
+      c.x += dx / dist * OF_SPEED; c.y += dy / dist * OF_SPEED;
     });
   }
   let ofLast = 0;
   function ofLoop(ts) {
     requestAnimationFrame(ofLoop);
     const cv = el('ofc');
-    if (!cv || !OF.chars || !cv.offsetParent || ts - ofLast < 40) return;   // 안 보이면 안 그림
+    if (!cv || !OF.ready || !OF.chars || !cv.offsetParent || ts - ofLast < 33) return;   // 안 보이면 안 그림
     ofLast = ts;
-    if (ofReduce()) { if (cv.dataset.drawn === '1') return; OF.chars.forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = p; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
+    if (ofReduce()) { if (cv.dataset.drawn === '1') return; OF.chars.forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
     else { OF.t++; ofStep(); }
     ofDraw(cv); cv.dataset.drawn = '1';
   }
   requestAnimationFrame(ofLoop);
   // 새 상태 → 목표 자리. 처음 열 때는 걷지 않고 바로 그 자리 (봇이 안 한 이동을 보이지 않게)
   function ofSet(want) {
-    const spot = (w, i) => w.at === 'desk' ? [OF_DESK[i][0] - 4, OF_DESK[i][1], 'up'] : w.at === 'meet' ? OF_MEET[w.seat] : OF_REST[i];
-    if (!OF.chars) OF.chars = want.map((w, i) => { const [x, y, face] = spot(w, i); return { x, y, face, dir: face, path: [] }; });
+    const spot = (w, i) => w.at === 'desk' ? OF_SEAT[i] : w.at === 'meet' ? OF_MEET[w.seat] : OF_REST[i];
+    if (!OF.chars) OF.chars = want.map((w, i) => { const [c, r, face] = spot(w, i); return { x: c * OF_T, y: r * OF_T, face, dir: face, path: [] }; });
     want.forEach((w, i) => {
-      const c = OF.chars[i], [x, y, face] = spot(w, i), end = c.path.length ? c.path[c.path.length - 1] : [c.x, c.y];
-      if (end[0] !== x || end[1] !== y) c.path = ofPath(Math.round(c.x), Math.round(c.y), x, y);
-      Object.assign(c, { face, pose: w.at === 'rest' ? (OF_REST[i][3] ? 'sit' : 'stand') : w.pose, alert: !!w.alert, talk: w.at === 'meet' ? w.seat : -1 });
+      const ch = OF.chars[i], [c, r, face] = spot(w, i), end = ch.path.length ? ch.path[ch.path.length - 1] : [Math.round(ch.x / OF_T), Math.round(ch.y / OF_T)];
+      if (end[0] !== c || end[1] !== r) ch.path = ofPath(Math.round(ch.x / OF_T), Math.round(ch.y / OF_T), c, r);
+      Object.assign(ch, { face, pose: w.at === 'rest' ? (OF_REST[i][3] ? 'sit' : 'stand') : w.at === 'meet' ? 'sit' : w.pose, alert: !!w.alert, talk: w.at === 'meet' ? w.seat : -1 });
     });
     OF.want = want; OF.meetN = want.filter(w => w.at === 'meet').length;
   }
@@ -2159,7 +2160,7 @@
       <h2 class="sign">트레이딩룸 · ${n}명 근무 중</h2>
       <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
-      <div class="of-scene"><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 자리 ${want.filter(w => w.at === 'desk').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 휴게실 ${want.filter(w => w.at === 'rest').length}명. 각자 상태는 아래 목록"></canvas></div>${meetLine}
+      <div class="of-scene"${OF.fail ? ' hidden' : ''}><canvas id="ofc" width="${OF_W}" height="${OF_H}" role="img" aria-label="픽셀 사무실: 자리 ${want.filter(w => w.at === 'desk').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 휴게실 ${want.filter(w => w.at === 'rest').length}명. 각자 상태는 아래 목록"></canvas></div>${meetLine}
       <ul class="of-list">${DESKS.map((k, i) => `<li class="${want[i].at}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>${k[0]}</b> <small>${k[1]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : WORD[want[i].at]}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
   }
 

@@ -1,0 +1,39 @@
+# 픽셀 오피스 그림
+
+대시보드 단타 탭의 픽셀 오피스(`index.html` 의 `officeHtml`)가 쓰는 그림입니다. 코드는 `index.html`, 그림은 이 폴더에만 있습니다.
+
+## 출처와 라이선스
+
+- **가구·바닥·벽·모니터·캐릭터 부품**: [pixel-agents](https://github.com/pixel-agents-hq/pixel-agents) (커밋 `746663c`)
+  - `webview-ui/public/assets/` (가구·바닥·벽), `core/src/characters/art/` (캐릭터 부품)
+  - MIT 라이선스, Copyright (c) 2026 Pablo De Lucca. 전문: [LICENSE-pixel-agents.txt](LICENSE-pixel-agents.txt)
+- **캐릭터 원본 그림**: pixel-agents 의 캐릭터는 [JIK-A-4, Metro City](https://jik-a-4.itch.io/metrocity-free-topdown-character-pack) 를 바탕으로 함
+  - itch.io 페이지 표기: Creative Commons Zero v1.0 Universal (CC0). 출처 표기는 필수 아님(부탁)
+- 이 폴더의 그림은 위 그림을 그대로 쓰거나, 색을 입혀 합친 것(아래 굽기)입니다.
+
+## 파일
+
+| 파일 | 내용 |
+|---|---|
+| `office.png` | 사무실 배경 336×224 (16px 타일 21×14). 벽·바닥·가구를 한 장으로 합침 |
+| `pc_front_off.png`, `pc_front_on_1~3.png`, `pc_side.png` | 모니터 (원본 그대로). 일하는 담당의 앞 모니터만 켜짐 |
+| `characters/char_0~8.png` | 담당 9명 시트 128×96 (순서는 `index.html` 의 `DESKS`: 스캐너, 진입, 청산, 타임머신, 예산, 리스크, 주문, 뉴스, 무한매수) |
+
+캐릭터 시트 모양 (pixel-agents 와 같음): 16×32 칸, 3행 = 아래·위·오른쪽(왼쪽은 화면에서 뒤집음), 8열 = 걷기1·2·3, 타이핑1·2, 읽기1·2, 앉기.
+
+## 캐릭터만 바꾸기
+
+`characters/char_N.png` 를 같은 모양(128×96, 위 칸 배치)의 다른 그림으로 덮어쓰면 끝입니다. 코드는 안 바꿔도 됩니다. 칸 배치가 다른 그림이면 `index.html` 의 `ofChar` 에서 행·열 계산만 고치면 됩니다.
+
+## 다시 굽기 (`tools/`)
+
+pixel-agents 를 받아 두고 (예: `git clone --depth 1 https://github.com/pixel-agents-hq/pixel-agents pa`), 이 폴더에서:
+
+```
+node --no-warnings --import ./tools/reg.mjs tools/bake.mjs <pa 폴더> characters   # 캐릭터 9명 (tools/cast.json 의 옷·머리·색)
+node tools/office.mjs <pa 폴더> .                                                     # 배경 + 모니터 (tools/layout.json 의 배치)
+```
+
+- `bake.mjs` 는 pixel-agents 의 캐릭터 렌더러(`core/src/characters/renderer.ts`)를 그대로 불러 시트를 만듭니다. Node 22.6 이상(타입스크립트 그대로 실행).
+- 배치(`layout.json`)를 바꾸면 `index.html` 의 `OF_MAP`·`OF_SEAT`·`OF_PC`·`OF_MEET`·`OF_REST` 도 같이 맞춰야 합니다.
+- 이 폴더는 자동 배포에서 "화면·문서만" 으로 보므로 바꿔도 봇이 재시작되지 않습니다. 봇 PC 주소(8765)는 `index.html` 만 내보내므로 그림은 GitHub Pages 주소에서 받습니다.

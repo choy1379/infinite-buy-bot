@@ -1,0 +1,11 @@
+[
+ {"name":"scanner","body":"flat","eyeShape":"plain","under":"basic","hair":"short","top":"tshirt","pants":"jeans","shoes":"sneakers","shades":"glasses","colors":{"hair":[220,40,-60,-20],"top":[15,60,0],"pants":[215,40,-30],"shoes":"White"}},
+ {"name":"entry","body":"bust","eyeShape":"lashes","utop":"basic","under":"basic","hair":"high_ponytail","top":"long_sleeved_shirt","pants":"jeans","shoes":"sneakers","colors":{"hair":[5,65,-15],"top":[195,55,20],"pants":[220,30,-40],"skin":"Tan"}},
+ {"name":"exit","body":"flat","eyeShape":"plain","under":"basic","hair":"spiky","top":"tshirt","jacket":"vest","pants":"low_cut_jeans","shoes":"boots","colors":{"hair":[130,50,-35],"top":[45,80,20],"jacket":[30,30,-40],"pants":[215,35,-35],"shoes":"Black"}},
+ {"name":"timemachine","body":"bust","eyeShape":"lashes","utop":"basic","under":"basic","hair":"long_waves","full":"dress","colors":{"hair":[260,30,-55],"full":[275,45,5],"skin":"Pale"}},
+ {"name":"budget","body":"flat","eyeShape":"plain","under":"basic","hair":"slicked_back","full":"suit_and_tie","shoes":"boots","colors":{"hair":[30,30,-45],"full":[120,30,-10],"shoes":"Black"}},
+ {"name":"risk","body":"flat","eyeShape":"stern","under":"basic","hair":"parted","beard":"stubble","top":"turtleneck","jacket":"blazer","pants":"jeans","shoes":"boots","colors":{"hair":[10,10,-70,-60],"top":[350,65,0],"jacket":[225,25,-55],"pants":[220,20,-55],"shoes":"Black","skin":"Dark"}},
+ {"name":"broker","body":"bust","eyeShape":"lashes","utop":"basic","under":"basic","hair":"bob","top":"long_sleeved_shirt","pants":"skirt","lanyard":"lanyard","shoes":"sneakers","colors":{"hair":[215,60,-20],"top":[28,75,10],"pants":[220,30,-45],"shoes":"White"}},
+ {"name":"news","body":"flat","eyeShape":"plain","under":"basic","hair":"mop","hat":"plain_cap","top":"tshirt","jacket":"open_shirt","pants":"shorts","shoes":"sneakers","colors":{"hair":[35,45,10],"hat":[0,70,-10],"top":[40,30,60],"jacket":[205,35,10],"pants":[30,25,-20],"shoes":"White"}},
+ {"name":"tecl","body":"flat","eyeShape":"plain","under":"basic","hair":"side_swept","full":"business_suit","watch":"watch","shoes":"boots","colors":{"hair":[45,70,10],"full":[170,45,-20],"shoes":"Black"}}
+]
