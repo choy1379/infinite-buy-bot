@@ -74,6 +74,7 @@ class FakeToss:
         self.open_orders_fail = False
         self.commission = "0"        # 체결이 있는 주문마다 붙는 수수료 (실거래 손익 테스트)
         self.candles: list | Exception | None = None  # None = day_candles() (돌파 확인됨)
+        self.default_price: D | None = D("100.5")  # prices 에 없는 종목의 현재가 (None = 조회 실패)
 
     def market_calendar_us(self):
         return self.calendar
@@ -86,6 +87,8 @@ class FakeToss:
 
     def price(self, symbol):
         self.calls.append(("price", symbol))
+        if symbol not in self.prices and self.default_price is not None:  # 진입 직전 재확인용 (돌파 유지 가격)
+            return self.default_price
         if symbol not in self.prices:
             raise TossError(503, "x", "no price")
         return self.prices[symbol]
@@ -566,6 +569,50 @@ class EngineTest(unittest.TestCase):
         self.at(et(10, 0, 5))
         self.assertEqual([e[0] for e in self.broker.entered], ["NVDA"])
         self.assertNotIn("NVDA", self.eng.state["day"]["news"])
+
+    def _recheck_skip(self, during_ai):
+        """AI 판단 중에 바뀐 것을 주문 직전에 다시 본다: 사지 않고 journal 에 사유."""
+        self.make()
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.ai.on_decide = during_ai
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.broker.entered, [])
+        rows = J.read(self.eng.journal_path)
+        self.assertEqual([r["symbol"] for r in rows], ["NVDA"])
+        return self.eng.state["day"]["skipped"][-1]["reason"]
+
+    def test_recheck_price_below_stop(self):
+        why = self._recheck_skip(lambda: self.toss.prices.update(NVDA=D("98.4")))  # 손절 98.50
+        self.assertTrue(why.startswith("주문 직전 재확인: 현재가 98.4 ≤ 손절"), why)
+
+    def test_recheck_breakout_lost(self):
+        why = self._recheck_skip(lambda: self.toss.prices.update(NVDA=D("98.9")))  # 레인지 고가 99
+        self.assertTrue(why.startswith("주문 직전 재확인: 돌파 깨짐"), why)
+
+    def test_recheck_no_price(self):
+        def gone():
+            self.toss.default_price = None
+        self.assertEqual(self._recheck_skip(gone), "주문 직전 재확인: 토스 현재가 조회 실패")
+
+    def test_recheck_reruns_risk(self):
+        why = self._recheck_skip(lambda: self.skill.risk.update(NVDA=(False, ["cash buffer"])))
+        self.assertEqual(why, "주문 직전 재확인: risk BLOCK: cash buffer")
+
+    def test_recheck_ledger_stopped_during_ai(self):
+        def stop():
+            self.eng.state["day"]["entry_blocked"] = True
+        self.assertEqual(self._recheck_skip(stop), "주문 직전 재확인: 진입 멈춤 (손실 한도 또는 정리 안 된 주문)")
+
+    def test_timemachine_failure_skips(self):
+        self.make()
+        self.skill.timemachine = lambda plan: (_ for _ in ()).throw(SkillError("Yahoo 429"))
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.broker.entered, [])
+        self.assertEqual(self.ai.decided, [])
+        self.assertEqual(self.eng.state["day"]["skipped"][-1]["reason"], "timemachine 실패: Yahoo 429")
 
     def test_risk_block_tries_next_candidate(self):
         self.make()

@@ -7,7 +7,8 @@ tick 한 번 = 할 일을 하고 다음에 깨어날 때까지의 초를 돌려�
 
 순서: 열린 포지션·진입 주문 감시(5초) → 장 일정 → 끝난 날 결과·복기(하루 1번) → 토요일 KST 주간
 조정(주 1번, 세션 밖에서만) → 새 세션 준비(감시 목록도 장 전에) → 5분봉이 닫히면 스캔 →
-후보마다 exit→timemachine→size→risk→토스 1분봉 돌파 재확인→AI→enter→arm_target.
+후보마다 exit→timemachine→size→risk→토스 1분봉 돌파 재확인→뉴스→AI→주문 직전 재확인(시간 창·현재가>손절·
+돌파 유지·risk 다시)→enter→arm_target. timemachine 이 실패하면 사지 않는다 (뉴스 실패와 같은 규칙).
 
 안전 규칙
 - 감시가 먼저다. 스캔·일정·알림 오류가 손절 감시를 막지 않게 단계마다 예외를 따로 잡고, 느린 호출 중에도 감시가 돈다.
@@ -730,10 +731,11 @@ class DayTrader:
         if plan is None:
             self._skip(sym, "스킬 진입 조건 미달 (거래량 배수 또는 계획 거부)")
             return "next"
-        try:
+        try:  # 스킬 순서(exit→timemachine→budget)의 한 단계: 확인 못 한 채 사지 않는다 (뉴스 실패와 같은 규칙)
             verdict = self._guarded(self.skill.timemachine, plan)
         except SkillError as e:
-            verdict = f"timemachine 실패: {e}"[:300]
+            self._skip(sym, f"timemachine 실패: {e}"[:300])
+            return "next"
         limits = self._limits()
         cash = self.cash()
         try:
@@ -746,23 +748,9 @@ class DayTrader:
             self._skip(sym, "수량 0")
             return "next"
         entries = self.state["day"]["entries"]
-        # 스킬 risk 가 계좌 전체(현금 + 든 포지션)로 종목 비중·현금 여유를 재도록 지금 보유도 같이 넘긴다
-        held = [{"symbol": p.symbol, "qty": p.qty - p.exit_qty, "entry": p.entry, "date": _date(p)}
-                for p in self.positions if p.qty > p.exit_qty]
-        prices = {p.symbol: Decimal(p.last) for p in self.positions if p.last}
-        try:
-            prices[sym] = self.toss.price(sym)
-        except Exception:  # noqa: BLE001 — 없으면 계획가로 잰다
-            pass
-        try:
-            self.skill.write_state(entries, held, cash, prices)
-            ok, reasons = self.skill.risk_check(plan, qty, limits)
-        except SkillError as e:
-            self._skip(sym, f"risk 실패: {e}")
-            return "next"
-        if not ok:
-            log.info("%s risk BLOCK: %s", sym, reasons)
-            self._skip(sym, "risk BLOCK: " + "; ".join(reasons))
+        why, _ = self._risk(sym, plan, qty, cash, limits)
+        if why:
+            self._skip(sym, why)
             return "next"
         why, toss = self._toss_breakout(h, w)
         if why:
@@ -806,11 +794,54 @@ class DayTrader:
         except Exception:  # noqa: BLE001
             log.exception("진입 근거 계산 실패")
             basis = None
-        now = self.clock()  # 토스 재확인·AI 가 오래 걸렸으면 늦은 진입이 되지 않게 다시 본다
+        now = self.clock()  # 토스 재확인·뉴스·AI 가 오래 걸렸으면 늦은 진입이 되지 않게 다시 본다
         if now >= w.entry_end or now - h.bar_end > CANDIDATE_LATE:
             self._skip(sym, "후보 처리 시간 초과")
             return "stop"
+        why = self._recheck(sym, plan, qty, h, toss)
+        if why:
+            log.info("%s 주문 직전 재확인 실패: %s", sym, why)
+            self._skip(sym, f"주문 직전 재확인: {why}")
+            return "next"
         return self._enter(sym, qty, plan, w, reason, basis)
+
+    def _risk(self, sym: str, plan, qty: int, cash: Decimal, limits) -> tuple[str | None, Decimal | None]:
+        """스킬 risk. (건너뛸 이유 또는 None, 토스 현재가 또는 None)."""
+        # 스킬 risk 가 계좌 전체(현금 + 든 포지션)로 종목 비중·현금 여유를 재도록 지금 보유도 같이 넘긴다
+        held = [{"symbol": p.symbol, "qty": p.qty - p.exit_qty, "entry": p.entry, "date": _date(p)}
+                for p in self.positions if p.qty > p.exit_qty]
+        prices = {p.symbol: Decimal(p.last) for p in self.positions if p.last}
+        price = None
+        try:
+            price = prices[sym] = self.toss.price(sym)
+        except Exception:  # noqa: BLE001 — 없으면 계획가로 잰다
+            pass
+        try:
+            self.skill.write_state(self.state["day"]["entries"], held, cash, prices)
+            ok, reasons = self.skill.risk_check(plan, qty, limits)
+        except SkillError as e:
+            return f"risk 실패: {e}", price
+        if not ok:
+            log.info("%s risk BLOCK: %s", sym, reasons)
+            return "risk BLOCK: " + "; ".join(reasons), price
+        return None, price
+
+    def _recheck(self, sym: str, plan, qty: int, h, toss) -> str | None:
+        """주문 직전: 뉴스·AI 를 기다리는 동안 바뀐 것. 감시가 다른 포지션을 손실로 닫아 진입이 멈췄는지, 스킬 risk 를
+        지금 현금·보유·현재가로 다시, 토스 현재가가 손절 위이고 레인지 고가 위(돌파 유지)인지. 건너뛸 이유 또는 None."""
+        if self.unsettled() or not self.ledger.can_enter() or self.state["day"].get("entry_blocked"):
+            return "진입 멈춤 (손실 한도 또는 정리 안 된 주문)"
+        why, price = self._risk(sym, plan, qty, self.cash(), self._limits())
+        if why:
+            return why
+        if price is None:
+            return "토스 현재가 조회 실패"
+        if price <= plan.stop:
+            return f"현재가 {price} ≤ 손절 {plan.stop}"
+        range_high = toss[0] if toss else h.range_high
+        if price <= range_high:
+            return f"돌파 깨짐: 현재가 {price} ≤ 레인지 고가 {range_high}"
+        return None
 
     def _toss_breakout(self, h, w: Window) -> tuple[str | None, tuple[Decimal, Decimal] | None]:
         """야후로 잡은 돌파를 토스 정규장 1분봉으로 다시 본다. (None, (토스 레인지 고가, 5분 종가)) = 확인,
