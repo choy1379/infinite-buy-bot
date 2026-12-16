@@ -503,7 +503,10 @@ class DayTrader:
                                      "mode": self.ledger.mode, "params": self.params(), "paper": self.paper})
             if review:
                 self._write_journal(date, review)
-        self._whatif(date)
+        try:
+            self._whatif(date)
+        except Exception as e:  # noqa: BLE001 — 복기용 기록이 마감 처리(reviewed 저장)를 막지 않게
+            log.warning("샀다면 기록 실패: %s", e)
         day["reviewed"] = True
         self.save()
         self._send(M.day_msg(date, trades, self.ledger.equity(), review, self.ai.cost_usd_today,

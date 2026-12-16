@@ -344,7 +344,10 @@ class Skill:
             self._charts = {"date": date}
         if symbol not in self._charts:
             off = self.offline.get("timemachine")
+            self._charts[symbol] = None  # 실패도 기억: 같은 종목 다음 후보마다 야후를 다시 기다리지 않게
             self._charts[symbol] = tm.read_offline(off, symbol) if off else tm.fetch_chart(symbol)
+        if self._charts[symbol] is None:
+            return None
         _, bars, _ = tm.parse_bars(tm.chart_result(self._charts[symbol], symbol), _utc_naive(self._now()))
         D = tm.split_sessions(bars).get(date) or {}
         hh, mm = (int(x) for x in bar.split(":"))

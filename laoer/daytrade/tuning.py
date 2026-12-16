@@ -77,7 +77,12 @@ def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows
             tried.append((r - cur_r, n >= MIN_SAMPLES,
                           f"{key} {params.get(key)} → {val}: 재현 기대값 {cur_r:+.2f}R → {r:+.2f}R, 표본 {n}세션"))
     # 건너뛴 후보 '샀다면' (장 마감 뒤 그날 실제 봉 재현): 거래량 배수 비교 표본에 더하고, 거름 사유별로 따로 보여 준다
-    wi = [{**r, "kind": "trade"} for r in rows if r.get("kind") == "whatif" and r.get("pnl_r") is not None]
+    wi, first = [], set()
+    for r in rows:  # 같은 날 같은 종목이 여러 봉에서 건너뛰어졌으면 첫 줄만 (거의 같은 결과가 표본을 부풀리지 않게)
+        k = (r.get("date"), r.get("symbol"))
+        if r.get("kind") == "whatif" and r.get("pnl_r") is not None and k not in first:
+            first.add(k)
+            wi.append({**r, "kind": "trade"})
     if wi:
         by: dict[str, list[dict]] = {}
         for r in wi:

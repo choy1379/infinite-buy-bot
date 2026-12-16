@@ -1293,7 +1293,7 @@
   const CF_KEY = 'card-folds';
   const cfOff = new Set((() => { try { return JSON.parse(localStorage.getItem(CF_KEY)) || []; } catch (e) { return []; } })());
   const cfName = (box, h) => { const tab = box.closest('.panel');   // 날짜·숫자가 바뀌어도 같은 카드로
-    return `${tab ? tab.id : 'top'}|${box.id || [...h.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/[\d/.:,%$+·-]/g, '').replace(/\s+/g, ' ').trim()}`; };
+    return `${tab ? tab.id : 'top'}|${box.id || [...h.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').replace(/[\d/.:,%$+·-]|오늘/g, '').replace(/\s+/g, ' ').trim()}`; };
   function cfApply() {
     document.querySelectorAll('section, .card').forEach(box => {
       if (box.id === 'dt-debate' || box.classList.contains('lock') || box.classList.contains('stats')) return;
@@ -2117,11 +2117,12 @@
     const one = (list, date, sym) => { const m = (list || []).filter(t => t.symbol === sym && (!date || t.date === date)); return m.length === 1 ? m[0] : null; };
     const wi = {};   // 장 마감 뒤 봇이 그날 실제 5분봉으로 재현한 '샀다면' (journal kind whatif)
     rows.forEach(r => { if (r.kind === 'whatif') wi[`${r.date}|${r.symbol}|${r.entry_time}`] = r; });
+    const wiTake = k => { const x = wi[k] || null; delete wi[k]; return x; };   // 같은 후보 줄이 둘이어도 한 번만 붙임 (합계 두 번 안 셈)
     rows.forEach(r => {
       if (r.kind === 'trade') { const t = v && one(v.trades, r.date, r.symbol);
         out.push({ kind: 'trade', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, stopRule: r.stop_rule,
           targetR: r.target_r, exitReason: r.exit_reason, exitTime: r.exit_time, pnlR: r.pnl_r, maeR: r.mae_r, mfeR: r.mfe_r, bad: r.rule_violation, qty: t && t.qty }); }
-      else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, reason: r.reject_reason || '사유 없음', wi: wi[`${r.date}|${r.symbol}|${r.entry_time}`] || null });
+      else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, reason: r.reject_reason || '사유 없음', wi: wiTake(`${r.date}|${r.symbol}|${r.entry_time}`) });
     });
     plist(L).forEach(q => {
       if (out.some(d => d.kind === 'trade' && d.date === L.date && d.symbol === q.symbol && d.time === q.opened)) return;   // 막 청산돼 journal 에도 있음

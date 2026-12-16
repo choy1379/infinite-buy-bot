@@ -46,8 +46,11 @@ class ProposeTest(unittest.TestCase):
 
     def test_whatif_rows_add_samples_and_skip_check(self):
         params = dict(PARAMS)
-        wi = lambda r, volx, why: {"kind": "whatif", "pnl_r": str(r), "entry_evidence": {"volX": volx}, "reject_reason": why}
-        rows = [trade(-1, "1.0")] * 10 + [wi(1, "2.0", "risk BLOCK: x")] * 30 + [wi(-1, "1.0", "AI: 갭")] * 10
+        wi = lambda r, volx, why, i: {"kind": "whatif", "date": "2026-12-15", "symbol": f"S{i}", "pnl_r": str(r),
+                                      "entry_evidence": {"volX": volx}, "reject_reason": why}
+        rows = [trade(-1, "1.0")] * 10 + [wi(1, "2.0", "risk BLOCK: x", i) for i in range(30)] \
+            + [wi(-1, "1.0", "AI: 갭", 100 + i) for i in range(10)]
+        rows.append({**rows[-1], "pnl_r": "5"})  # 같은 날 같은 종목 다음 봉은 표본에 안 셈
         notes = tuning.propose_week(params, table({"2R": (0.0, 40)}), rows)
         self.assertEqual(params, PARAMS)
         self.assertTrue(notes[0].startswith("journal 거래 표본 10"))  # 실제 거래 수엔 안 섞임
