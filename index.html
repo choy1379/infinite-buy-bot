@@ -1715,8 +1715,16 @@
         nextSession: { date: dates[dates.length - 1], orderAt: `${dates[dates.length - 1]}T13:45:00Z`, start: `${dates[dates.length - 1]}T13:30:00Z`, end: `${dates[dates.length - 1]}T20:00:00Z` },
         nextPlan: nextPub, days: pub.reverse(), history: hist, secret: null, daytrade: true,
         krtradeLog: { market: 'KR', paper: true, tz: 'Asia/Seoul', date: now.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' }), entries: 1,
-          positions: [{ symbol: '005930', name: '삼성전자', entry_time: '10:20', flat_by: '15:10', stop_rule: 'or-low', target_r: 2, odds: null, evidence: null }],
-          closed: [], skipped: [{ symbol: '000660', time: '09:40', reason: 'BLOCK', risk: ['손실', '손익비'] }, { symbol: '035720', time: '09:55', reason: '늦은 신호' }], recaps: [] },
+          positions: [{ symbol: '005930', name: '삼성전자', entry_time: '10:20', flat_by: '15:10', stop_rule: 'or-low', target_r: 2, odds: '목표 쪽으로 기웁니다', evidence: { bar: '10:15', pctOver: '0.33' } }],
+          closed: [], skipped: [{ symbol: '000660', time: '09:40', reason: 'BLOCK', risk: ['손실', '손익비'] }, { symbol: '035720', time: '09:55', reason: '늦은 신호' }],
+          lastScan: new Date(Date.now() - 120e3).toISOString().slice(0, 11) + new Date(Date.now() - 120e3).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' }),
+          recaps: [{ date: '2026-12-16', trades: 1, wins: 1, losses: 0, totalR: '1.62', list: [{ symbol: '035420', entry: '09:35', exit: '목표가', r: '1.62' }], notes: [], skipped: 2, topReasons: [{ reason: 'DART 주요 공시', n: 1 }, { reason: '타임머신 손절 쪽', n: 1 }] }],
+          journal: [
+            { kind: 'candidate', paper: true, date: '2026-12-16', symbol: '000270', setup: 'orb', entry_time: '09:25', entry_evidence: { bar: '09:25', pctOver: '0.40' }, timemachine_odds: '손절 쪽으로 기웁니다', reject_reason: '타임머신 손절 쪽' },
+            { kind: 'trade', paper: true, date: '2026-12-16', symbol: '035420', setup: 'orb', entry_time: '09:35', entry_evidence: { bar: '09:30', pctOver: '0.62' }, timemachine_odds: '목표 쪽으로 기웁니다', stop_rule: 'or-low', target_r: 2, exit_time: '11:05', exit_reason: 'target', pnl_r: '1.62', mae_r: '-0.30', mfe_r: '1.70', rule_violation: '' },
+            { kind: 'candidate', paper: true, date: '2026-12-16', symbol: '051910', setup: 'orb', entry_time: '10:10', entry_evidence: { bar: '10:10', pctOver: '0.21' }, timemachine_odds: '목표 쪽으로 기웁니다', reject_reason: 'DART 주요 공시' },
+            { kind: 'candidate', paper: true, date: now.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' }), symbol: '000660', setup: 'orb', entry_time: '09:40', entry_evidence: { bar: '09:40', pctOver: '0.35' }, reject_reason: 'BLOCK', risk_why: ['손실', '손익비'] },
+            { kind: 'candidate', paper: true, date: now.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' }), symbol: '035720', setup: 'orb', entry_time: '09:55', entry_evidence: { bar: '09:25', pctOver: '0.80' }, reject_reason: '늦은 신호' }] },
         daytradeLog: { paper: true, status: 'active', date: '2026-12-16', entries: 1, maxTrades: 3,
           positions: [{ symbol: 'TSLA', opened: '10:40', basis: { bar: '10:35', pctOver: '0.22', tossPctOver: '0.25', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: '1.8' } },
                       { symbol: 'SHOP', opened: '11:05', basis: null }],
@@ -2624,7 +2632,7 @@
     return `<section class="office" aria-label="국장 트레이딩룸 상태">
       <h2 class="sign">국장 트레이딩룸 · 서울 · ${n}명 근무 중</h2>
       ${OF_CUT || OF_TD ? '' : `<canvas class="of-sky" id="skyk" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF_US.fail ? ' hidden' : ''}></canvas>`}<div class="of-scene${OF_CUT ? ' cut' : OF_TD ? ' td' : ''}"${OF_US.fail ? ' hidden' : ''}><canvas id="ofk" ${ofWH()} role="img" aria-label="국장 픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" style="--m:#e8546a" aria-hidden="true">${lines.map((_, i) => ofTagHtml(i, DESKS[i][2])).join('')}</div>${cutHtml()}</div><p class="of-clock"${OF_US.fail ? ' hidden' : ''}>${ofClock()}</p>${cutKey()}${M ? `<p class="of-meet"><b>회의 중</b> ${esc(M.symbol || '')} ${M.skip ? '건너뛰기' : '진입'} 판단 · 서울 ${esc(M.time)}</p>` : ''}
-      <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>${krJudgeHtml(K, today)}`;
+      <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>`;
   }
   // 국장 건너뜀 사유(laoer/krtrade/engine.py _reject 분류, 공개본은 ':'·'(' 앞만) → 쉬운 말. 표현만 바꿈, 원문은 작은 괄호로
   const KR_WHY = [[/^위험 점검 다시 BLOCK/, '주문 직전 위험 점검을 다시 해 보니 걸렸어요'], [/^BLOCK/, '위험 점검에서 걸렸어요'],
@@ -2649,20 +2657,98 @@
     '중복': '같은 종목을 이미 주문했어요', '시간': '지금은 새로 살 수 없는 시간이에요', '공시': '확인할 공시가 있어요' };
   const krRiskWhy = ks => [...new Set((Array.isArray(ks) ? ks : []).map(k => KR_RISK[k] || '다른 위험 규칙에 걸렸어요'))];
   const KR_EXIT = { target: '목표가', stop: '손절', flat: '15:15 정리' };
-  // 국장 판단 기록·건너뛴 이유 (공개 krtradeLog 만: 종목·서울 시각·사유 분류·R, 금액·수량 없음). 미장 토론룸과 따로
-  function krJudgeHtml(K, today) {
-    const sk = today ? (K.skipped || []) : [], cl = today ? (K.closed || []) : [], rc = K.recaps || [];
-    const rr = x => num(x) === null ? '' : ` <span class="mono ${sign(x)}">${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}R</span>`;
+  // 국장 토론룸: 엔진(laoer/krtrade/engine.py _candidate) 판단 순서. 건너뛴 사유 분류 → 몇 번째 단계에서 멈췄나
+  const KR_STAGE = [[/^(BLOCK|신호 아님|계획 없음|계획만|주문 없음|판정 없음)/, 0], [/^오늘 이미 거래/, 1], [/^늦은 신호/, 2], [/^타임머신/, 3],
+    [/^DART/, 4], [/^위험 점검 다시/, 5], [/^진입 시간 밖/, 6], [/^(현재가|가격이 올라|모의 현금)/, 7]];
+  const KR_STAGE_KO = ['사는 조건·계획·수량·위험 점검', '같은 종목 거래 확인', '신호 시각 확인', '과거 비슷한 날 다시 돌려 보기', '공시 확인', '주문 직전 위험 점검', '진입 시간 확인', '주문'];
+  // 국장 판단 목록: 공개 krtradeLog.journal(거래·건너뛴 후보) + 아직 journal 에 없는 보유. journal 이 없던 예전 공개본이면 오늘 건너뛴 후보만
+  function krDecisions(K) {
+    const rows = Array.isArray(K.journal) ? K.journal : null, out = [];
+    (rows || []).forEach(r => {
+      if (r.kind === 'trade') out.push({ kind: 'trade', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, stopRule: r.stop_rule,
+        targetR: r.target_r, exitReason: r.exit_reason, exitTime: r.exit_time, pnlR: r.pnl_r, maeR: r.mae_r, mfeR: r.mfe_r, bad: r.rule_violation });
+      else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, reason: r.reject_reason || '사유 없음', riskWhy: r.risk_why });
+    });
+    if (!rows) (K.skipped || []).forEach(k => out.push({ kind: 'skip', date: K.date, time: k.time, symbol: k.symbol, ev: null, reason: k.reason || '사유 없음', riskWhy: k.risk }));
+    (K.positions || []).forEach(p => {
+      if (out.some(d => d.kind === 'trade' && d.date === K.date && d.symbol === p.symbol && d.time === p.entry_time)) return;
+      out.push({ kind: 'open', date: K.date, time: p.entry_time, symbol: p.symbol, ev: p.evidence, odds: p.odds, stopRule: p.stop_rule, targetR: p.target_r });
+    });
+    return dbKeyed(out);
+  }
+  // 국장 토론 대사: 국장 엔진이 남긴 기록만 (미장 단계·토스·야후 문구 안 씀). 판단·숫자는 봇 기록 그대로
+  function krDbLines(d) {
+    const out = [], say = (role, stance, text, tech) => out.push({ role, stance, text, tech });
+    const e = d.ev || {}, enter = d.kind !== 'skip', st = enter ? 9 : (KR_STAGE.find(([re]) => re.test(d.reason || '')) || [null, -1])[1], past = k => st > k;
+    const raw = String(d.reason || '').split(':')[0].trim(), why = krWhy(d.reason) || d.reason, no = role => say(role, 'con', `${why} → 사지 않아요.`, raw);
+    const o = String(d.odds || ''), rw = krRiskWhy(d.riskWhy), rwTxt = rw.length ? rw.join('. ') + '.' : '자세한 이유는 공개 기록에 남지 않았어요.';
+    say('entry', 'neutral', `${d.symbol}를 살지 검토했어요.${e.bar ? ` 서울 ${e.bar}에 장 초반 고점을 넘었어요.` : ''}`, '장 초반 범위 돌파 후보 · ORB');
+    if (num(e.pctOver) !== null) say('scan', 'pro', num(e.pctOver) > 0 ? `장 초반 고점을 넘었어요 (+${num(e.pctOver).toFixed(2)}%).` : `장 초반 고점 대비 ${num(e.pctOver).toFixed(2)}%에서 마감했어요.`, '신호 봉 종가 vs 시가 범위 고가');
+    if (st === 0) { if (/^BLOCK/.test(d.reason)) say('risk', 'con', `위험 점검에서 걸려서 사지 않았어요. ${rwTxt}`, `trader-kr-risk · ${raw}`); else no(/^계획/.test(d.reason) ? 'exit' : /^주문 없음/.test(d.reason) ? 'budget' : 'scan'); }
+    if (past(0)) say('risk', 'pro', '국장 스킬 점검(사는 조건·손절 목표 계획·살 수량·위험 점검)을 통과했어요.', 'trader-kr check');
+    if (st === 1) no('order');
+    if (st === 2) no('entry');
+    if (st === 3) no('tm');
+    else if (past(3) && o) say('tm', /목표 쪽/.test(o) ? 'pro' : /손절 쪽/.test(o) ? 'con' : 'neutral', /목표 쪽/.test(o) ? '과거 비슷한 날을 다시 돌려 보니 목표가에 먼저 닿은 경우가 더 많았어요.'
+      : /손절 쪽/.test(o) ? '과거 비슷한 날을 다시 돌려 보니 손절 가격에 먼저 닿은 경우가 더 많았어요.' : '과거 비슷한 날을 다시 돌려 보니 목표와 손절이 비슷했어요.', `trader-kr-timemachine · ${o}`);
+    if (past(4)) say('news', 'pro', '최근 중요한 공시가 없었어요.', 'DART 공시 확인'); else if (st === 4) no('news');
+    if (past(5)) say('risk', 'pro', '주문 직전에 위험 점검을 다시 해도 통과했어요.', 'trader-kr-risk 재확인'); else if (st === 5) say('risk', 'con', `주문 직전에 위험 점검을 다시 해 보니 걸렸어요. ${rwTxt}`, raw);
+    if (st === 6) no('entry');
+    if (st === 7) no(/^모의 현금/.test(d.reason) ? 'budget' : 'order');
+    if (st === -1) say('entry', 'con', `건너뛴 이유: ${why}.`, raw);
+    if (enter) {
+      if (num(d.targetR) !== null) say('exit', 'pro', `맞으면 감수한 손실의 ${num(d.targetR)}배를 노려요 (+${num(d.targetR)}R).`, 'R = 손절까지 잃는 금액 단위');
+      if (d.stopRule) say('exit', 'con', '틀리면 정해 둔 손절 가격에서 팔아 감수한 만큼 잃어요 (-1R).', `손절 규칙 ${d.stopRule}`);
+    }
+    say('entry', 'neutral', enter ? '결론은 사는 거예요 (모의투자). 규칙 점검을 모두 통과했어요.' : `결론은 보류예요. ${st >= 0 ? `${KR_STAGE_KO[st]}에서 멈췄어요.` : `${why}.`}`, enter ? '' : raw);
+    if (d.kind === 'trade') {
+      say('entry', 'neutral', `복기: ${dbSize(d.pnlR)} 끝났어요 (${dbR(d.pnlR)}). 갖고 있는 동안 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)}.`,
+        `${d.exitTime ? `서울 ${d.exitTime} ` : ''}${KR_EXIT[d.exitReason] || d.exitReason || '청산'} · 최대 불리/유리`);
+      if (d.bad) say('risk', 'neutral', `규칙을 어긴 기록이 있어요: ${d.bad}`);
+    }
+    return out;
+  }
+  const KR_NONE = t => `<p class="muted" style="margin:0">국장은 아직 이 기록이 없어요${t ? ` (${t})` : ''}</p>`;
+  // 국장 탭 전체 (공개 krtradeLog 만: 종목·서울 시각·사유 분류·R·%, 금액·수량 없음). 미장 탭과 같은 카드 순서, 미장 데이터와 섞지 않음
+  function krTabHtml(K) {
+    if (!K) return '<section class="card"><h2>국장 단타</h2><p class="muted" style="margin:0">국장 기록이 아직 없어요 (국장 봇이 꺼져 있거나 첫 기록 전)</p></section>';
+    const pos = K.positions || [], sk = K.skipped || [], rc = K.recaps || [], J = Array.isArray(K.journal) ? K.journal : null;
+    const rr = x => num(x) === null ? '' : `<span class="mono ${sign(x)}">${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}R</span>`;
     const why = r => krWhy(r) ? `${esc(krWhy(r))} <small class="muted">(${esc(r)})</small>` : esc(r || '사유 없음');
-    return `<section class="card"><h2>국장 판단 기록 <small class="muted">모의투자 · 시각은 서울</small></h2>
-      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>
-      <h3 style="margin:10px 0 4px;font-size:0.9rem">오늘 판 종목</h3>${cl.length ? `<ul style="margin:0;padding-left:18px">${cl.map(c => `<li>${esc(c.symbol)} ${esc(KR_EXIT[c.reason] || c.reason || '')}${rr(c.r)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">아직 없어요</p>'}
-      <h3 style="margin:10px 0 4px;font-size:0.9rem">오늘 건너뛴 이유</h3>${sk.length ? `<ul style="margin:0;padding-left:18px">${sk.slice().reverse().map(k => `<li>${esc(k.symbol)} <span class="muted">${esc(k.time || '')}</span> ${why(k.reason)}${k.risk ? `<ul style="margin:2px 0;padding-left:16px;font-size:0.85rem">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">아직 없어요</p>'}
-      <h3 style="margin:10px 0 4px;font-size:0.9rem">날짜별 복기</h3>${rc.length ? rc.map(d => `<div style="padding:6px 0;border-top:1px solid var(--line)"><strong>${md(d.date)}</strong> <span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계${rr(d.totalR)}`}</span>
-        ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')}${rr(t.r)}`).join(' · ')}</div>` : ''}
-        ${(d.notes || []).length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : ''}
-        <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${(d.topReasons || []).length ? ' · ' + d.topReasons.map(k => `${esc(krWhy(k.reason) || k.reason)} ${k.n}건`).join(', ') : ''}</div></div>`).join('') : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}
-    </section>`;
+    const nm = s => { const p = pos.find(q => q.symbol === s); return p && p.name ? `${esc(p.name)} <small class="muted mono">${esc(s)}</small>` : esc(s); };
+    const pb = (ev, p) => '근거 ' + [ev && ev.bar ? `서울 ${esc(ev.bar)}에 장 초반 고점을 넘고${num(ev.pctOver) === null ? '' : ` +${num(ev.pctOver).toFixed(2)}%`}` : '',
+      p.stop_rule ? `손절 ${esc(p.stop_rule)}` : '', num(p.target_r) === null ? '' : `목표 ${num(p.target_r)}R`, p.flat_by ? `${esc(p.flat_by)} 정리` : '',
+      p.odds ? `과거 비슷한 날: ${esc(String(p.odds).split(/[:(]/)[0].trim())}` : ''].filter(Boolean).join(' · ');
+    const last = K.lastScan && /T(\d\d:\d\d)/.exec(K.lastScan);
+    // 최근 거래: journal 거래 줄 (예전 공개본이면 날짜별 복기 목록)
+    const T = J ? J.filter(r => r.kind === 'trade').slice().reverse().slice(0, 30).map(r => ({ date: r.date, symbol: r.symbol, entry: r.entry_time, exit: r.exit_time, r: r.pnl_r, why: KR_EXIT[r.exit_reason] || r.exit_reason }))
+      : rc.flatMap(d => (d.list || []).map(t => ({ date: d.date, symbol: t.symbol, entry: t.entry, exit: '', r: t.r, why: t.exit })));
+    return `${krOfficeHtml(K)}${debateHtml(null, null, K)}
+      <section class="card">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">국장 단타 기록</h2><span class="pill idle">모의</span></div>
+        <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · 국장은 모의투자라 금액·수량은 보이지 않아요 · 시각은 서울</p>
+      </section>
+      <section class="card"><h2>보유 <small class="muted">${pos.length ? `${pos.length}종목` : ''}</small></h2>${pos.length ? pos.map(p => `<div style="margin-bottom:6px"><div><strong>${nm(p.symbol)}</strong> <span class="muted mono">${esc(p.entry_time || '?')} 진입</span></div>
+        <div class="muted" style="font-size:0.85rem">${pb(p.evidence, p)}</div></div>`).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      <section class="card"><h2>감시 현황 <small class="muted">시각은 서울</small></h2>
+        <p style="margin:0 0 6px;font-size:0.85rem">${last ? `마지막 후보 훑기 <span class="mono">${esc(last[1])}</span> <span class="muted">· 09:15~14:50 사이 5분마다 장 초반 고점을 넘은 종목을 찾아요</span>` : '<span class="muted">아직 후보 훑기 기록이 없어요 (09:15~14:50 사이 5분마다)</span>'}</p>
+        ${KR_NONE('종목별로 사는 가격까지 얼마 남았는지 보여 주는 표는 미장만 있어요')}</section>
+      <section class="card"><h2>최근 거래</h2>${T.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
+          ${T.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.entry || '?')}${t.exit ? ` → ${esc(t.exit)}` : ''}</td><td class="num">${rr(t.r)}</td><td>${esc(t.why || '')}</td></tr>`).join('')}
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>
+      <section class="card"><h2>일일 복기 <small class="muted">한국 거래일 · 시각은 서울</small></h2>${rc.length ? rc.map(d => `
+        <div style="padding:8px 0;border-top:1px solid var(--line)"><div><strong>${md(d.date)}</strong> <span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계 ${rr(d.totalR)}`}</span></div>
+          ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${rr(t.r)}`).join(' · ')}</div>` : ''}
+          ${(d.notes || []).length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
+          <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${(d.topReasons || []).length ? ' · ' + d.topReasons.map(k => `${esc(krWhy(k.reason) || k.reason)} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
+        : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>
+      <section class="card"><h2>거래량 기준</h2>${KR_NONE('거래량 배수 구간별 성과 표는 미장만 있어요')}</section>
+      <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${sk.length}건</small></h2>
+        <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length
+        ? `<div class="table-wrap"><table><tbody>${sk.slice().reverse().map(k => `<tr><td class="mono">${esc(k.time || '')}</td><td>${esc(k.symbol || '')}</td><td style="font-size:0.85rem">${why(k.reason)}${k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="muted" style="margin:0">없음</p>'}</section>
+      ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
   }
   // 상태 줄: [글, 자리에서 일하나?] 9개. 금액은 잠금 해제(v)일 때만
   function officeHtml(L, v, W, wout) {
@@ -2780,6 +2866,10 @@
         targetR: b && b.target ? num(String(b.target).replace(/R$/i, '')) : null, qty: p && p.qty,
         maxLoss: p && num(p.entry) !== null && num(p.stop) !== null && num(p.qty) ? (num(p.entry) - num(p.stop)) * num(p.qty) : null });
     });
+    return dbKeyed(out);
+  }
+  // 최근 것부터, 안건마다 고유 key (같은 시각·종목·종류가 둘이면 번호)
+  function dbKeyed(out) {
     const seen = {};
     return out.sort((a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.date} ${a.time || ''}`))
       .map(d => { const k = [d.date, d.time, d.symbol, d.kind].join('|'); seen[k] = (seen[k] || 0) + 1; return { ...d, key: `${k}|${seen[k]}` }; });
@@ -2875,17 +2965,18 @@
   const dbMark = (k, on) => { try { const a = dbSeen().filter(x => x !== k); if (on) a.push(k); localStorage.setItem(DB_SEEN_KEY, JSON.stringify(a.slice(-50))); } catch (e) {} };
   const dbOpen = () => { try { return localStorage.getItem(DB_OPEN_KEY) !== '0'; } catch (e) { return true; } };
   const DB_DAYS = 10;   // 고를 수 있는 최근 거래일 수
-  function debateHtml(L, v) {
-    const all = dbDecisions(L, v);
+  function debateHtml(L, v, K) {
+    const kr = !!K, tm = kr ? (dt, t) => t || '' : kt, why = kr ? krWhy : dbWhy, EX = kr ? KR_EXIT : DB_EXIT, zone = kr ? '서울' : '한국';   // 국장: 시각은 서울 그대로, 사유·청산 문구는 국장 것
+    const all = kr ? krDecisions(K) : dbDecisions(L, v);
     if (!all.length) return `<section class="card db" id="dt-debate"><h2>토론룸</h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
     const days = [...new Set(all.map(x => x.date))].slice(0, DB_DAYS), day = days.includes(dbDay) ? dbDay : days[0];
-    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = dbLines(d), enter = d.kind !== 'skip';
+    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = kr ? krDbLines(d) : dbLines(d), enter = d.kind !== 'skip';
     const dayStat = dt => { const xs = all.filter(x => x.date === dt), tr = xs.filter(x => x.kind === 'trade'), op = xs.filter(x => x.kind === 'open').length;
       const R = tr.reduce((a, x) => a + (num(x.pnlR) || 0), 0), w = tr.filter(x => num(x.pnlR) > 0).length;
       const ws = xs.filter(x => x.wi).map(x => num(x.wi.pnl_r)).filter(x => x !== null), wR = ws.reduce((a, b) => a + b, 0);
       return `매수 ${tr.length + op}${op ? `(보유 ${op})` : ''} · 건너뜀 ${xs.filter(x => x.kind === 'skip').length}${ws.length ? ` (샀다면 ${dbR(wR)})` : ''}${tr.length ? ` · ${w}승 ${tr.length - w}패 · 합계 ${dbR(R)}` : ''}`; };
     // 뉴욕 거래일 하루 = 한국 그날 밤 ~ 다음 날 아침
-    const dayLabel = dt => `뉴욕 ${md(dt)} 장 (한국 ${md(new Date(Date.parse(dt) + 864e5).toISOString().slice(0, 10))} 아침) · ${dayStat(dt)}`;
+    const dayLabel = dt => kr ? `서울 ${md(dt)} 장 · ${dayStat(dt)}` : `뉴욕 ${md(dt)} 장 (한국 ${md(new Date(Date.parse(dt) + 864e5).toISOString().slice(0, 10))} 아침) · ${dayStat(dt)}`;
     let p = 0, c = 0;
     const g = lines.map(l => { p += l.stance === 'pro'; c += l.stance === 'con'; return p + c ? Math.round(p / (p + c) * 100) : 50; });
     const tag = l => l.role === 'entry' && l.stance === 'neutral' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
@@ -2903,10 +2994,10 @@
     const names = s => people.filter(x => x.side === s).map(x => OF_TAG[DB_ROLES[x.role]]).join('·') || '없음';
     const scene = `<div class="of-scene db-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="dbc" width="${DB_W * OF_X}" height="${DB_H * OF_X}" role="img" aria-label="토론룸 회의 테이블: 찬성 쪽 ${names('pro')}, 반대 쪽 ${names('con')}, 앞 벤치 ${names('mod')} (진입 타이머가 사회)"></canvas>
       <div class="db-sign pro" aria-hidden="true">찬성</div><div class="db-sign con" aria-hidden="true">반대</div>
-      <div class="of-tags" style="--m:#3d7bd9" aria-hidden="true">${people.map(x => `<span style="--c:${DESKS[DB_ROLES[x.role]][2]}">${OF_TAG[DB_ROLES[x.role]]}${x.role === 'entry' ? '·사회' : ''}</span>`).join('')}</div></div>`;
+      <div class="of-tags" style="--m:${kr ? '#e8546a' : '#3d7bd9'}" aria-hidden="true">${people.map(x => `<span style="--c:${DESKS[DB_ROLES[x.role]][2]}">${OF_TAG[DB_ROLES[x.role]]}${x.role === 'entry' ? '·사회' : ''}</span>`).join('')}</div></div>`;
     const did = d.kind === 'open' ? '샀고 지금 갖고 있어요' : d.kind === 'trade' ? '샀어요' : d.reason === '주문 상태 모름' ? '주문이 됐는지 확인이 안 돼 따로 적었어요 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '사지 않았어요';
-    const result = d.wi ? `샀다면 ${dbSize(d.wi.pnl_r)} 끝났을 거예요 <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b> · 가장 나빴을 때 ${dbR(d.wi.mae_r)}, 가장 좋았을 때 ${dbR(d.wi.mfe_r)} · ${esc(DB_EXIT[d.wi.exit_reason] || d.wi.exit_reason)}${d.wi.exit_time ? ` 한국 ${esc(kt(d.date, d.wi.exit_time))}` : ''} · 그날 가격으로 다시 계산, 실제 거래 아님` : d.kind === 'trade' ? `결과: ${dbSize(d.pnlR)} 끝났어요 <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b> · 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)} · ${esc(DB_EXIT[d.exitReason] || d.exitReason || '청산')}${d.exitTime ? ` 한국 ${esc(kt(d.date, d.exitTime))}` : ''}` : '';
-    const label = x => `${x.time ? kt(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${dbWhy(x.reason) || x.reason})${x.wi ? ` → 샀다면 ${dbR(x.wi.pnl_r)}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${DB_EXIT[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
+    const result = d.wi ? `샀다면 ${dbSize(d.wi.pnl_r)} 끝났을 거예요 <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b> · 가장 나빴을 때 ${dbR(d.wi.mae_r)}, 가장 좋았을 때 ${dbR(d.wi.mfe_r)} · ${esc(EX[d.wi.exit_reason] || d.wi.exit_reason)}${d.wi.exit_time ? ` ${zone} ${esc(tm(d.date, d.wi.exit_time))}` : ''} · 그날 가격으로 다시 계산, 실제 거래 아님` : d.kind === 'trade' ? `결과: ${dbSize(d.pnlR)} 끝났어요 <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b> · 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)} · ${esc(EX[d.exitReason] || d.exitReason || '청산')}${d.exitTime ? ` ${zone} ${esc(tm(d.date, d.exitTime))}` : ''}` : '';
+    const label = x => `${x.time ? tm(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${why(x.reason) || x.reason})${x.wi ? ` → 샀다면 ${dbR(x.wi.pnl_r)}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
     const done = dbSeen().includes(d.key);
     if (!done) {   // 이번이 처음: 다 나오면 끝난 상태로 고정 (그 사이 다른 안건으로 바뀌었으면 건드리지 않음)
       dbMark(d.key, true);
@@ -2916,9 +3007,9 @@
     return `<section class="card" id="dt-debate" data-key="${esc(d.key)}" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록"><details id="dbFold"${dbOpen() ? ' open' : ''}>
       <summary class="db-sum"><h2 style="margin:0;display:inline">토론룸 · 안건 ${esc(d.symbol)}</h2> <small class="muted">${esc(dayStat(day))} · 눌러서 접기/펼치기</small></summary><div class="db${done ? ' db-done' : ''}">
       <div class="ctl"><label for="dbDay">날짜</label><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></div>
-      <div class="ctl"><label for="dbPick">판단 <small class="muted">(한국 시각)</small></label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
+      <div class="ctl"><label for="dbPick">판단 <small class="muted">(${zone} 시각)</small></label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
-      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 규칙대로 판단하며 남긴 근거를 담당별로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>
+      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>
       ${scene}
       <div><div class="db-gl"><span style="color:#3d7bd9">찬성</span><span class="muted" style="font-weight:400">찬성·반대 근거</span><span style="color:#d8443a">반대</span></div>
         <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};width:${w}%"></i>`).join('')}</div></div>
@@ -2962,8 +3053,9 @@
   }
   setInterval(() => { const b = document.getElementById('dt-pulse'); if (b && !document.hidden) b.innerHTML = dtPulseHtml(); }, 1000);
 
-  function journalCard() {
-    const J = dtJournal;
+  // J 없이 부르면 미장 공개 journal. 국장은 (krtradeLog.journal, true): 시각은 서울 그대로, 거래량·샀다면 기록은 없어 안내만
+  function journalCard(J = dtJournal, kr = false) {
+    const tm = kr ? (dt, t) => t || '' : kt, why = kr ? (r => krWhy(r) ? `${krWhy(r)} (${r})` : (r || '사유 없음')) : dbWhyTxt;
     if (!J || !Array.isArray(J.rows)) return '';
     const rows = J.rows.filter(r => r.paper === undefined || r.paper === null || r.paper === J.paper);   // 지금 모드(모의/실거래)만
     const T = rows.filter(r => r.kind === 'trade' && r.pnl_r !== null && r.pnl_r !== undefined);
@@ -2971,9 +3063,9 @@
     const hm = t => { const m = /^(\d\d):(\d\d)/.exec(t || ''); return m ? +m[1] * 60 + +m[2] : null; };
     const buckets = {
       '매매 방식 (셋업)': r => r.setup === 'orb' ? '초반 고점 돌파 (orb)' : r.setup || '?',
-      '진입 시간대 (한국)': r => { const k = kt(r.date, r.entry_time); return hm(k) === null ? '모름' : `${k.slice(0, 2)}시대`; },
+      [kr ? '진입 시간대 (서울)' : '진입 시간대 (한국)']: r => { const k = tm(r.date, r.entry_time); return hm(k) === null ? '모름' : `${k.slice(0, 2)}시대`; },
       '초반 고점을 넘은 정도 (돌파 %)': r => { const v = num(ev(r).pctOver); return v === null ? '모름' : v < 0.25 ? '<0.25%' : v < 0.5 ? '0.25–0.5%' : v < 1 ? '0.5–1%' : '≥1%'; },
-      '거래량 (평소 대비 배수)': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 1 ? '<1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; },
+      ...(kr ? {} : { '거래량 (평소 대비 배수)': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 1 ? '<1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; } }),
       '손절 규칙': r => r.stop_rule || '?',
       '목표 (R)': r => r.target_r === null || r.target_r === undefined ? '?' : `${r.target_r}R`,
     };
@@ -2995,17 +3087,17 @@
     const wg = {}; WI.forEach(r => { const k = String(r.reject_reason || '사유 없음'); (wg[k] = wg[k] || []).push(num(r.pnl_r)); });
     const whatif = WI.length ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">건너뛴 후보를 샀다면 <small class="muted">장 마감 뒤 그날 실제 가격(5분봉)으로 다시 계산 · 지정가에 바로 체결 가정 · 실제 거래 아님, 규칙은 안 바뀜</small></h3>
       <div class="table-wrap"><table><thead><tr><th>건너뛴 사유</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익 (R)</th></tr></thead><tbody>
-      ${row('전체', WI.map(r => num(r.pnl_r)))}${Object.entries(wg).sort((a, b) => b[1].length - a[1].length).map(([k, rs]) => row(dbWhyTxt(k), rs)).join('')}</tbody></table></div>` : '';
+      ${row('전체', WI.map(r => num(r.pnl_r)))}${Object.entries(wg).sort((a, b) => b[1].length - a[1].length).map(([k, rs]) => row(why(k), rs)).join('')}</tbody></table></div>` : '';
     const url = f => esc(source(BRANCH, f));
     return `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal) 거래 ${T.length} · 건너뛴 후보 ${C.length}${WI.length ? ` · 샀다면 재현 ${WI.length}` : ''}</small></h2>
-      <p class="muted" style="margin:0 0 6px">R = 처음 정한 손절까지 잃는 금액(산 가격−손절 가격 = 1R) 기준 손익, 수수료 전 · 시각은 한국 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a></p>
+      <p class="muted" style="margin:0 0 6px">R = 처음 정한 손절까지 잃는 금액(산 가격−손절 가격 = 1R) 기준 손익, ${kr ? '수수료·세금 뺀 뒤 · 시각은 서울 · 국장 모의투자 최근 200줄 기준' : `수수료 전 · 시각은 한국 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a>`}</p>
       ${T.length ? `<dl class="kv"><div><dt>누적 손익</dt><dd class="mono ${sign(cum)}">${cum >= 0 ? '+' : ''}${cum.toFixed(2)}R</dd></div><div><dt>가장 크게 빠진 폭 <small>(최대 낙폭)</small></dt><dd class="mono down">${mdd.toFixed(2)}R</dd></div></dl>${curve}
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px">${tables}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px">${tables}</div>${kr ? '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">거래량 배수: 국장은 아직 이 기록이 없어요</p>' : ''}
       <h3 style="margin:12px 0 4px;font-size:0.9rem">거래 <label style="font-weight:normal;margin-left:8px"><input type="checkbox" id="dtBad" ${dtOnlyBad ? 'checked' : ''}> 규칙 위반만</label></h3>
       <div class="table-wrap"><table><thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">손익 (R)</th><th class="num">가장 나빴을 때 / 좋았을 때 <small class="muted">(MAE/MFE)</small></th><th>규칙 위반</th></tr></thead><tbody>
-      ${list.map(r => `<tr><td class="mono">${esc(md(r.date))}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(kt(r.date, r.entry_time) || '?')} → ${esc(kt(r.date, r.exit_time) || '?')}</td>
+      ${list.map(r => `<tr><td class="mono">${esc(md(r.date))}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(tm(r.date, r.entry_time) || '?')} → ${esc(tm(r.date, r.exit_time) || '?')}</td>
         <td class="num mono ${sign(r.pnl_r)}">${esc(r.pnl_r)}R</td><td class="num mono">${esc(r.mae_r ?? '–')} / ${esc(r.mfe_r ?? '–')}</td><td class="muted" style="font-size:0.85rem">${esc(r.rule_violation || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">없음</td></tr>'}
-      </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}${whatif}</section>`;
+      </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}${whatif || (kr ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">건너뛴 후보를 샀다면</h3><p class="muted" style="margin:0">국장은 아직 이 기록이 없어요 (장 마감 뒤 '샀다면' 다시 계산은 미장만 해요)</p>` : '')}</section>`;
   }
 
   function demoMorning() {
@@ -3142,7 +3234,7 @@
         return;
       }
       const market = dtMarketNow();
-      box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krOfficeHtml(data.krtradeLog) : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
+      box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog) : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -3169,7 +3261,7 @@
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
     const market = dtMarketNow();
-    box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krOfficeHtml(data.krtradeLog) : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
+    box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog) : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
