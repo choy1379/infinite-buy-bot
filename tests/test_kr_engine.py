@@ -1,0 +1,216 @@
+import json
+import re
+import tempfile
+import unittest
+from datetime import datetime
+from decimal import Decimal as D
+from pathlib import Path
+
+from laoer.config import ConfigError, KrtradeConfig, _load_krtrade
+from laoer.daytrade import journal as J
+from laoer.krtrade import engine as E
+from laoer.krtrade import skill as S
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def kt(**kw):
+    base = dict(enabled=True, budget_krw=5_000_000, skill={}, dart_api_key="d")
+    base.update(kw)
+    return KrtradeConfig(**base)
+
+
+class Proc:
+    def poll(self):
+        return 0
+
+
+class FakeSkill:
+    def __init__(self, workdir):
+        self.workdir = Path(workdir)
+        self.prices = {}
+        self.today = {"candidates": []}
+        self.news_items = []
+        self.news_error = None
+        self.risk = (True, [], [])
+        self.started = 0
+        self.inputs = None
+
+    def config(self):
+        return S.krx.read_config(None)
+
+    def write_inputs(self, cash, positions, orders):
+        self.inputs = (cash, positions, orders)
+
+    def start_today(self):
+        self.started += 1
+        return Proc()
+
+    def read_today(self):
+        return self.today
+
+    def news(self, sym):
+        if self.news_error:
+            raise S.SkillError(self.news_error)
+        return self.news_items
+
+    def risk_again(self, d):
+        return self.risk
+
+    def price(self, sym):
+        return self.prices.get(sym)
+
+
+class Notes:
+    def __init__(self):
+        self.sent = []
+
+    def send(self, m):
+        self.sent.append(m)
+
+
+def cand(**kw):
+    c = {"symbol": "005930", "name": "삼성전자", "verdict": "PASS", "reasons": [], "warnings": [],
+         "signal_time": "10:15", "signal_price": 72300, "age": 3, "dir": "trader-kr/today/005930",
+         "plan": {"entry": 72300, "stop": 71700, "target": 73500, "target_r": 2.0, "stop_label": "범위 중간",
+                  "flat_by": "15:15", "risk_per_share": 600},
+         "size": {"qty": 50}, "sim": {"verdict": "목표 쪽으로 기웁니다"}}
+    c.update(kw)
+    return c
+
+
+class KrEngineTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.now = datetime(2026, 12, 16, 10, 16)  # 수요일, 한국 시간
+        self.skill = FakeSkill(self.tmp.name)
+        self.notes = Notes()
+        self.eng = E.KrTrader(kt(), self.skill, self.notes, Path(self.tmp.name), clock=lambda: self.now)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def rows(self, path="journal.jsonl"):
+        return J.read(Path(self.tmp.name) / "krtrade" / path)
+
+    def run_scan(self, *cands):
+        self.skill.today = {"candidates": list(cands)}
+        self.eng.st["last_scan"] = None
+        self.eng.tick()      # 스캔 시작
+        return self.eng.tick()  # 결과 처리
+
+    def test_pass_enters_paper_then_stop_exit_counts_costs(self):
+        self.skill.prices["005930"] = D("72310")   # 호가 사이 → 위 호가 72,400 으로 체결
+        self.run_scan(cand())
+        [pos] = self.eng.st["positions"]
+        self.assertEqual(pos["entry"], 72400)
+        self.assertTrue(pos["id"].startswith("KR-20261216-005930-"))
+        self.assertEqual(self.eng.st["cash"], 5_000_000 - 72400 * 50 - int(72400 * 50 * 0.00015))
+        self.assertTrue(self.notes.sent[-1].title.startswith("[국장·모의]"))
+        self.skill.prices["005930"] = D("71650")
+        self.eng.tick()
+        self.assertEqual(self.eng.st["positions"], [])
+        [t] = [r for r in self.rows() if r["kind"] == "trade"]
+        fill = S.sell_fill(71650)   # 손절 시장가: 아래 호가 71,600
+        c = S.krx.trade_costs(72400, fill, 50)
+        self.assertEqual((t["exit_reason"], fill), ("stop", 71600))
+        self.assertEqual(self.eng.st["closed"][0]["pnl"], (fill - 72400) * 50 - c["total"])
+        self.assertLess(float(t["pnl_r"]), -1)   # 비용·밀림 포함이라 -1R 보다 나쁨
+        self.assertTrue(c["sell_tax"] > 0)
+        self.assertEqual(t["entry_evidence"]["bar"], "10:15")
+
+    def test_target_and_flat_exits(self):
+        self.skill.prices["005930"] = D("72300")
+        self.run_scan(cand())
+        self.skill.prices["005930"] = D("73600")
+        self.eng.tick()
+        self.assertEqual(self.eng.st["closed"][-1]["reason"], "target")
+        self.skill.prices["000660"] = D("200000")
+        self.run_scan(cand(symbol="000660", plan=dict(cand()["plan"], stop=198000, target=204000), size={"qty": 5}))
+        self.assertEqual(len(self.eng.st["positions"]), 1)
+        self.now = datetime(2026, 12, 16, 15, 15)
+        self.eng.tick()
+        self.assertEqual(self.eng.st["closed"][-1]["reason"], "flat")
+
+    def test_rejections_are_logged_once_with_reason(self):
+        self.skill.prices["005930"] = D("72300")
+        self.run_scan(cand(verdict="BLOCK", reasons=["VI 발동 중"]))
+        self.run_scan(cand(verdict="BLOCK", reasons=["VI 발동 중"]))
+        self.run_scan(cand(symbol="111111", age=30))
+        self.run_scan(cand(symbol="222222", sim={"verdict": "손절 쪽으로 기웁니다"}))
+        self.run_scan(cand(symbol="333333", sim={"error": "세션 부족"}))
+        self.skill.news_error = "DART_API_KEY 가 없습니다"
+        self.run_scan(cand(symbol="444444"))
+        self.skill.news_error = None
+        self.skill.news_items = [{"hot": True, "report": "유상증자결정", "rcept_no": "1"}]
+        self.run_scan(cand(symbol="555555"))
+        self.skill.news_items = []
+        self.skill.risk = (False, ["거래정지"], [])
+        self.run_scan(cand(symbol="666666"))
+        reasons = [r["reject_reason"] for r in self.rows()]
+        self.assertEqual(len(reasons), 7)  # 같은 신호·같은 분류는 한 번
+        for want in ("BLOCK: VI", "늦은 신호", "타임머신 손절 쪽", "타임머신 실패", "DART 확인 실패", "DART 주요 공시",
+                     "위험 점검 다시 BLOCK: 거래정지"):
+            self.assertTrue(any(x.startswith(want) for x in reasons), want)
+        self.assertEqual(self.eng.st["positions"], [])
+
+    def test_no_scan_outside_entry_window_or_weekend(self):
+        for t in (datetime(2026, 12, 16, 9, 10), datetime(2026, 12, 16, 14, 55), datetime(2026, 12, 19, 10, 0)):
+            self.now = t
+            self.eng.st["last_scan"] = None
+            self.eng.tick()
+        self.assertEqual(self.skill.started, 0)
+        self.now = datetime(2026, 12, 16, 9, 15)
+        self.eng.tick()
+        self.assertEqual(self.skill.started, 1)
+
+    def test_weekly_proposal_only_no_apply(self):
+        self.now = datetime(2026, 12, 19, 10, 0)  # 토요일
+        self.eng.tick()
+        [p] = self.rows("proposals.jsonl")
+        self.assertFalse(p["applied"])
+        self.assertIsNone(p["proposal"])
+        self.eng.tick()
+        self.assertEqual(len(self.rows("proposals.jsonl")), 1)  # 한 주 한 번
+
+    def test_state_survives_restart(self):
+        self.skill.prices["005930"] = D("72300")
+        self.run_scan(cand())
+        eng2 = E.KrTrader(kt(), self.skill, self.notes, Path(self.tmp.name), clock=lambda: self.now)
+        self.assertEqual(eng2.st["positions"][0]["symbol"], "005930")
+
+
+class KrSeparationTest(unittest.TestCase):
+    def test_no_toss_order_path_in_krtrade(self):
+        for f in (ROOT / "laoer" / "krtrade").glob("*.py"):
+            src = f.read_text(encoding="utf-8")
+            self.assertIsNone(re.search(r"from \.\.toss|laoer\.toss|TossClient|place_order|/api/v\d/orders", src), f.name)
+        vendor_toss = (ROOT / "vendor" / "day-trader-skill-kr" / "krcommon" / "toss.py").read_text(encoding="utf-8")
+        self.assertEqual(len(re.findall(r'"POST"', vendor_toss)), 1)  # 토큰 발급 하나뿐 (시세는 GET)
+
+    def test_adapter_env_and_inputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            s = S.KrSkill(Path(d), kt(skill={"max_loss_per_trade_krw": 30000}), "id", "sec")
+            env = s.env()
+            self.assertEqual(env["USERPROFILE"], str(Path(d) / "home"))
+            self.assertEqual((env["TOSS_CLIENT_ID"], env["DART_API_KEY"]), ("id", "d"))
+            self.assertNotIn("KIS_APP_KEY", env)
+            s.write_inputs(100, [], [])
+            cfg = json.loads((Path(d) / "trader-kr" / "config.json").read_text(encoding="utf-8"))
+            self.assertEqual((cfg["send_orders"], cfg["budget"], cfg["max_loss_per_trade_krw"]), (False, 5_000_000, 30000))
+
+    def test_config_guards(self):
+        self.assertFalse(_load_krtrade({"budget_krw": 1}).enabled)
+        for bad in ({"budget_krw": 1, "live_orders": True}, {"budget_krw": 1, "skill": {"send_orders": True}},
+                    {"budget_krw": 1, "skill": {"typo": 1}}, {"budget_krw": 0}):
+            with self.assertRaises(ConfigError):
+                _load_krtrade(bad)
+
+    def test_order_ids_differ_by_market(self):
+        from laoer.daytrade.broker import client_id
+        self.assertFalse(client_id("2026-12-16", "TQQQ", 1, "entry").startswith(E.ORDER_PREFIX))
+        self.assertTrue(E.order_id("2026-12-16", "005930", 1).startswith("KR-"))
+
+
+if __name__ == "__main__":
+    unittest.main()

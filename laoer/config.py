@@ -118,6 +118,21 @@ class DaytradeConfig:
 
 
 @dataclass(frozen=True)
+class KrtradeConfig:
+    """국장 단타 (python -m laoer krtrade). 미장 단타·TECL 봇과 별도 프로세스·별도 상태. 주문은 내부 모의 체결만."""
+    enabled: bool
+    budget_krw: int
+    skill: dict                 # vendor 국장 스킬 설정 (trader-kr/config.json 에 그대로). send_orders 는 늘 false
+    toss_client_id: str = field(default="", repr=False)      # 시세 읽기 전용. 비면 [toss] 키
+    toss_client_secret: str = field(default="", repr=False)
+    dart_api_key: str = field(default="", repr=False)
+    krx_api_key: str = field(default="", repr=False)
+    watch_sec: int = 5          # 손절 감시 간격(초)
+    scan_sec: int = 300         # today.py 스캔 간격(초)
+    live_orders: bool = False   # 실거래 스위치. 지금은 켜면 설정 오류 (실거래 경로 없음, 승인 전 금지)
+
+
+@dataclass(frozen=True)
 class Config:
     toss: TossConfig
     symbol: str
@@ -131,6 +146,8 @@ class Config:
     live: LiveConfig = LiveConfig("0.0.0.0", 8765)
     daytrade: DaytradeConfig | None = None
     daytrade_error: str | None = None  # [daytrade] 설정 오류 — daytrade 명령만 멈춘다 (TECL 봇은 그대로)
+    krtrade: KrtradeConfig | None = None
+    krtrade_error: str | None = None   # [krtrade] 설정 오류 — krtrade 명령만 멈춘다
 
 
 def _val(section: dict, key: str, env: str | None = None, default=None):
@@ -221,6 +238,54 @@ def _try_daytrade(raw: dict) -> tuple[DaytradeConfig | None, str | None]:
         return None, msg if msg.startswith("[daytrade]") else f"[daytrade] {msg}"
     except Exception as e:  # noqa: BLE001 — 예상 못 한 형식도 TECL 을 막지 않는다
         return None, f"[daytrade] 설정을 읽지 못했습니다: {type(e).__name__}: {e}"
+
+
+def _load_krtrade(kt: dict) -> KrtradeConfig:
+    if not isinstance(kt, dict):
+        raise ConfigError(f"[krtrade] 는 표(섹션)여야 합니다: {kt!r}")
+    if kt.get("live_orders", False) is not False:
+        raise ConfigError("[krtrade] live_orders 는 false 만 됩니다. 국장 실거래 주문 경로는 아직 없고, 승인 전에는 켜지 않습니다.")
+    skill = kt.get("skill", {})
+    if not isinstance(skill, dict):
+        raise ConfigError(f"[krtrade] skill 은 표([krtrade.skill])여야 합니다: {skill!r}")
+    from .krtrade.skill import SKILL_KEYS  # 지연 import: vendor 경로
+    bad = sorted(set(skill) - SKILL_KEYS)
+    if bad:
+        raise ConfigError(f"[krtrade.skill] 모르는 키: {', '.join(bad)} (vendor/day-trader-skill-kr/trader-kr-budget/config.example.json 참고)")
+    if "send_orders" in skill or "budget" in skill:
+        raise ConfigError("[krtrade.skill] 에는 send_orders 와 budget 을 넣지 않습니다 (예산은 budget_krw, 주문은 늘 모의).")
+    try:
+        budget = int(kt.get("budget_krw", 0))
+        watch, scan = int(kt.get("watch_sec", 5)), int(kt.get("scan_sec", 300))
+    except (TypeError, ValueError) as e:
+        raise ConfigError(f"[krtrade] budget_krw / watch_sec / scan_sec 는 정수여야 합니다: {e}") from e
+    if budget <= 0:
+        raise ConfigError("[krtrade] budget_krw 는 0보다 커야 합니다.")
+    if watch < 1 or scan < 60:
+        raise ConfigError("[krtrade] watch_sec 는 1 이상, scan_sec 는 60 이상이어야 합니다.")
+    return KrtradeConfig(
+        enabled=bool(kt.get("enabled", False)),
+        budget_krw=budget,
+        skill=dict(skill),
+        toss_client_id=str(_val(kt, "toss_client_id", None, "")),
+        toss_client_secret=str(_val(kt, "toss_client_secret", None, "")),
+        dart_api_key=str(_val(kt, "dart_api_key", "DART_API_KEY", "")),
+        krx_api_key=str(_val(kt, "krx_api_key", "KRX_API_KEY", "")),
+        watch_sec=watch,
+        scan_sec=scan,
+    )
+
+
+def _try_krtrade(raw: dict) -> tuple[KrtradeConfig | None, str | None]:
+    """[krtrade] 오타가 TECL 봇·미장 단타 설정 로딩을 막지 않게: (설정, 오류 문구)."""
+    if "krtrade" not in raw:
+        return None, None
+    try:
+        return _load_krtrade(raw["krtrade"]), None
+    except ConfigError as e:
+        return None, str(e) if str(e).startswith("[krtrade") else f"[krtrade] {e}"
+    except Exception as e:  # noqa: BLE001
+        return None, f"[krtrade] 설정을 읽지 못했습니다: {type(e).__name__}: {e}"
 
 
 def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
@@ -326,6 +391,7 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
         raise ConfigError("[live] port 는 0~65535 (0 = 끔)")
 
     daytrade, daytrade_error = _try_daytrade(raw)
+    krtrade, krtrade_error = _try_krtrade(raw)
     return Config(
         toss=toss,
         symbol=symbol,
@@ -339,4 +405,6 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
         live=live,
         daytrade=daytrade,
         daytrade_error=daytrade_error,
+        krtrade=krtrade,
+        krtrade_error=krtrade_error,
     )

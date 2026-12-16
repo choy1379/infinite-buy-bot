@@ -140,11 +140,12 @@ def _locked(f):
             fcntl.flock(f, fcntl.LOCK_UN)
 
 
-def append(path: Path, row: dict) -> None:
+def append(path: Path, row: dict, fields: tuple | None = FIELDS) -> None:
     """한 줄 덧붙이기 (기존 줄은 고치지 않음). 잠근 채 한 번에 쓰고 디스크까지 내린다(fsync): PC 가 꺼져도 앞 줄은 남고,
     앞서 죽으면서 반쯤 쓴 줄이 있으면 줄을 바꿔 새 줄이 그 뒤에 붙어 같이 깨지지 않게 한다 (반쪽 줄은 read 가 건너뜀)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    line = (json.dumps({k: row.get(k) for k in FIELDS}, ensure_ascii=False) + "\n").encode("utf-8")
+    doc = row if fields is None else {k: row.get(k) for k in fields}  # None: 그대로 (국장 주간 제안 같은 다른 기록)
+    line = (json.dumps(doc, ensure_ascii=False) + "\n").encode("utf-8")
     with open(path, "a+b") as f, _locked(f):
         end = f.seek(0, os.SEEK_END)
         if end:

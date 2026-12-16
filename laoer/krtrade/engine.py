@@ -1,0 +1,426 @@
+"""국장 단타 엔진 (python -m laoer krtrade). TECL 봇·미장 단타(laoer/daytrade)와 별도 프로세스·별도 상태.
+
+규칙은 vendor/day-trader-skill-kr 가 정한다 (CLAUDE.md: 국장은 국장 스킬 최우선, 미장 규칙을 섞지 않음):
+today.py 가 스캔 → 진입 확인 → 청산 계획(호가 단위·±30% 가격제한·비용 뺀 손익비) → 수량(수수료·매도세 포함)
+→ 위험 점검(09:15~14:50, 접속매매 안, 투자경고·VI·거래정지 차단) → 타임머신 을 돌리고, 이 엔진은 PASS 후보만
+DART 공시 확인 → 위험 점검 다시 → 모의 체결 한다.
+
+주문은 이 프로세스 안의 모의 체결뿐이다. 토스·한국투자증권으로 주문을 보내는 코드가 없다 (시세는 vendor 의
+GET 전용 클라이언트). 실거래 스위치([krtrade] live_orders)는 false 만 허용된다.
+
+state/krtrade/: engine.json(상태), journal.jsonl(거래·탈락 후보, 미장과 같은 append-only 형식), proposals.jsonl(주간
+제안, 적용 안 함), trader-kr/(스킬 작업 폴더), home/(스킬 토큰). 주문 번호는 KR- 로 시작한다 (미장은 DT-).
+"""
+from __future__ import annotations
+
+import importlib.util
+import json
+import logging
+import time
+from datetime import datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+
+from ..daytrade import journal
+from ..notify import Message
+from . import skill as sk
+
+log = logging.getLogger(__name__)
+
+ORDER_PREFIX = "KR-"
+STALE_MINUTES = 15          # 스킬 today.py 와 같음: 신호 뒤 15분이 지나면 늦은 진입
+DAY_END = (15, 40)          # 장 마감(15:30) 뒤 하루 정리
+WARN_EVERY = 1800           # 같은 경고는 30분에 한 번
+
+
+def _hm(text: str) -> tuple[int, int]:
+    h, m = str(text).split(":")[:2]
+    return int(h), int(m)
+
+
+def _at(now: datetime, text: str) -> datetime:
+    h, m = _hm(text)
+    return now.replace(hour=h, minute=m, second=0, microsecond=0)
+
+
+def order_id(date: str, symbol: str, n: int) -> str:
+    return f"{ORDER_PREFIX}{date.replace('-', '')}-{symbol}-{n}"
+
+
+class KrTrader:
+    def __init__(self, kt, skill: sk.KrSkill, notifier, state_dir: Path, *, clock=sk.kst_now, sleep=time.sleep):
+        self.kt = kt
+        self.skill = skill
+        self.notifier = notifier
+        self.dir = Path(state_dir) / "krtrade"
+        self.clock = clock
+        self.sleep = sleep
+        self.today_proc = None
+        self.today_started: datetime | None = None
+        self.lab_proc = None
+        self._warned: dict[str, float] = {}
+        self.st = self._load()
+
+    # ------------------------------------------------------------ 상태
+
+    @property
+    def state_path(self) -> Path:
+        return self.dir / "engine.json"
+
+    @property
+    def journal_path(self) -> Path:
+        return self.dir / "journal.jsonl"
+
+    def _load(self) -> dict:
+        try:
+            st = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            st = {}
+        st.setdefault("cash", self.kt.budget_krw)
+        for k in ("positions", "orders", "closed", "logged"):
+            st.setdefault(k, [])
+        st.setdefault("day", None)
+        return st
+
+    def save(self) -> None:
+        self.dir.mkdir(parents=True, exist_ok=True)
+        tmp = self.state_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.st, ensure_ascii=False, indent=1), encoding="utf-8")
+        tmp.replace(self.state_path)
+
+    def _send(self, msg: Message) -> None:
+        try:
+            self.notifier.send(msg)
+        except Exception as e:  # noqa: BLE001 — 알림 실패가 손절 감시를 멈추지 않게
+            log.warning("알림 실패: %s", e)
+
+    def _warn(self, key: str, text: str) -> None:
+        log.warning("%s", text)
+        now = time.monotonic()
+        if now - self._warned.get(key, -WARN_EVERY) >= WARN_EVERY:
+            self._warned[key] = now
+            self._send(Message("[국장] ⚠️ " + key, [text[:500]], "warn"))
+
+    def equity(self) -> int:
+        return int(self.st["cash"]) + sum(int(p["qty"]) * int(p["entry"]) for p in self.st["positions"])
+
+    # ------------------------------------------------------------ 한 바퀴
+
+    def tick(self) -> float:
+        now = self.clock()
+        self._new_day(now)
+        self._watch(now)          # 손절 감시가 늘 먼저
+        self._poll_today(now)
+        self._maybe_scan(now)
+        self._maybe_close_day(now)
+        self._maybe_week(now)
+        self.save()
+        return self.kt.watch_sec
+
+    def _new_day(self, now: datetime) -> None:
+        today = now.date().isoformat()
+        if self.st["day"] != today:
+            self.st["day"] = today
+            self.st["logged"] = []
+            self.st["orders"] = [o for o in self.st["orders"] if o.get("date") == today]
+            self.st["closed"] = [c for c in self.st["closed"] if c.get("date") == today]
+
+    # ------------------------------------------------------------ 손절 감시 (모의 체결)
+
+    def _watch(self, now: datetime) -> None:
+        for pos in list(self.st["positions"]):
+            try:
+                price = self.skill.price(pos["symbol"])
+            except Exception as e:  # noqa: BLE001 — 한 종목 시세 실패가 다른 종목 감시를 막지 않게
+                self._warn("시세 실패", f"{pos['symbol']} 현재가를 못 받았습니다 (손절 감시 중): {e}")
+                continue
+            if price is None:
+                self._warn("시세 없음", f"{pos['symbol']} 현재가가 비어 있습니다 (손절 감시 중)")
+                continue
+            pos["low"] = int(min(Decimal(pos.get("low", pos["entry"])), price))
+            pos["high"] = int(max(Decimal(pos.get("high", pos["entry"])), price))
+            flat = pos["date"] != now.date().isoformat() or now >= _at(now, pos["flat_by"])
+            if price <= Decimal(pos["stop"]):
+                self._exit(pos, "stop", sk.sell_fill(price), now)
+            elif price >= Decimal(pos["target"]):
+                self._exit(pos, "target", int(pos["target"]), now)  # 목표가 지정가 매도로 본다
+            elif flat:
+                self._exit(pos, "flat", sk.sell_fill(price), now)
+
+    def _exit(self, pos: dict, reason: str, fill: int, now: datetime) -> None:
+        cfg = self.skill.config()
+        qty, entry = int(pos["qty"]), int(pos["entry"])
+        c = sk.krx.trade_costs(entry, fill, qty, cfg.get("commission_rate"), cfg.get("sell_tax_rate"))
+        pnl = (fill - entry) * qty - c["total"]
+        self.st["cash"] = int(self.st["cash"]) + fill * qty - c["sell_fee"] - c["sell_tax"]
+        self.st["positions"].remove(pos)
+        risk = Decimal(pos["risk_per_share"]) * qty
+        r = lambda px: f"{((Decimal(px) - entry) * qty / risk):.2f}" if risk > 0 else None  # noqa: E731
+        pnl_r = f"{(Decimal(pnl) / risk):.2f}" if risk > 0 else None
+        self.st["orders"].append({"at": now.isoformat(timespec="seconds"), "date": now.date().isoformat(), "status": "placed",
+                                  "symbol": pos["symbol"], "side": "sell", "kind": "exit", "qty": qty,
+                                  "order_id": pos["id"] + "-X", "paper": True})
+        self.st["closed"].append({"date": now.date().isoformat(), "symbol": pos["symbol"], "reason": reason, "pnl": pnl,
+                                  "pnl_r": pnl_r, "id": pos["id"]})
+        journal.append(self.journal_path, {
+            "kind": "trade", "paper": True, "date": pos["date"], "symbol": pos["symbol"], "setup": "orb",
+            "entry_time": pos["entry_time"], "entry_evidence": pos.get("evidence"), "timemachine_odds": pos.get("odds"),
+            "stop_rule": pos.get("stop_rule"), "target_r": pos.get("target_r"), "approved": True,
+            "fill_price": str(entry), "slippage": pos.get("slippage"), "exit_time": now.strftime("%H:%M"),
+            "exit_reason": reason, "pnl_r": pnl_r, "mae_r": r(pos.get("low", entry)), "mfe_r": r(pos.get("high", entry)),
+            "rule_violation": "", "reject_reason": ""})
+        self.save()
+        what = {"stop": "손절", "target": "목표가", "flat": "청산 시각"}[reason]
+        self._send(Message(f"[국장·모의] {pos['symbol']} {what} 매도", [
+            f"{qty}주 {entry:,} → {fill:,}원, 손익 {pnl:+,}원 (수수료·매도세 {c['total']:,}원 포함, {pnl_r}R)",
+            f"모의 장부 {self.equity():,}원"], "success" if pnl > 0 else "warn"))
+
+    # ------------------------------------------------------------ 스캔 (today.py)
+
+    def _maybe_scan(self, now: datetime) -> None:
+        if self.today_proc is not None or now.weekday() >= 5:
+            return
+        cfg = self.skill.config()
+        if not (_at(now, cfg["no_entries_before"]) <= now <= _at(now, cfg["no_entries_after"])):
+            return
+        last = self.st.get("last_scan")
+        if last and (now - datetime.fromisoformat(last)).total_seconds() < self.kt.scan_sec:
+            return
+        self._write_inputs(now)
+        self.today_proc = self.skill.start_today()
+        self.today_started = now
+        self.st["last_scan"] = now.isoformat(timespec="seconds")
+
+    def _write_inputs(self, now: datetime) -> None:
+        self.skill.write_inputs(int(self.st["cash"]),
+                                [{"symbol": p["symbol"], "qty": p["qty"], "avg_price": p["entry"]} for p in self.st["positions"]],
+                                [o for o in self.st["orders"] if o.get("date") == now.date().isoformat()])
+
+    def _poll_today(self, now: datetime) -> None:
+        p = self.today_proc
+        if p is None:
+            return
+        if p.poll() is None:
+            if (now - self.today_started).total_seconds() > sk.TODAY_TIMEOUT:
+                p.kill()
+                self.today_proc = None
+                self._warn("스캔 시간 초과", f"today.py 가 {sk.TODAY_TIMEOUT}초를 넘어 멈췄습니다 (이번 스캔은 건너뜀)")
+            return
+        self.today_proc = None
+        try:
+            doc = self.skill.read_today()
+        except sk.SkillError as e:
+            self._warn("스캔 실패", str(e))
+            return
+        for c in doc.get("candidates") or []:
+            try:
+                self._candidate(c, now)
+            except Exception as e:  # noqa: BLE001 — 후보 하나의 오류가 다른 후보·감시를 막지 않게
+                log.exception("후보 처리 오류")
+                self._reject(c, f"처리 오류: {type(e).__name__}: {e}")
+
+    def _reject(self, c: dict, reason: str) -> None:
+        """탈락 후보 한 줄 (같은 신호·같은 분류는 하루 한 번)."""
+        key = f"{c.get('symbol')}|{c.get('signal_time')}|{reason.split(':')[0]}"
+        if key in self.st["logged"]:
+            return
+        self.st["logged"].append(key)
+        plan = c.get("plan") or {}
+        journal.append(self.journal_path, {
+            "kind": "candidate", "paper": True, "date": self.st["day"], "symbol": c.get("symbol"), "setup": "orb",
+            "entry_time": c.get("signal_time"), "entry_evidence": self._evidence(c),
+            "timemachine_odds": (c.get("sim") or {}).get("verdict"), "stop_rule": plan.get("stop_label"),
+            "target_r": plan.get("target_r"), "approved": False, "reject_reason": reason[:300]})
+
+    def _evidence(self, c: dict) -> dict | None:
+        """진입 근거 중 % 값만 (공개본에 가격이 나가지 않게)."""
+        try:
+            e = json.loads((Path(self.skill.workdir) / c["dir"] / "entry.json").read_text(encoding="utf-8"))
+            hi, close = Decimal(str(e["opening_range"]["high"])), Decimal(str(e["price"]))
+            return {"bar": e.get("time"), "pctOver": f"{(close / hi - 1) * 100:.2f}"}
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
+            return {"bar": c.get("signal_time"), "pctOver": None}
+
+    def _candidate(self, c: dict, now: datetime) -> None:
+        sym, verdict = c.get("symbol"), c.get("verdict")
+        if verdict != "PASS":
+            self._reject(c, f"{verdict or '판정 없음'}: {'; '.join(c.get('reasons') or [])}")
+            return
+        if any(p["symbol"] == sym for p in self.st["positions"]) or any(
+                o["symbol"] == sym and o.get("kind") == "entry" for o in self.st["orders"]):
+            self._reject(c, "오늘 이미 거래")
+            return
+        if c.get("age") is None or c["age"] > STALE_MINUTES:
+            self._reject(c, f"늦은 신호: 신호 뒤 {c.get('age')}분 (스킬 기준 {STALE_MINUTES}분)")
+            return
+        sim = c.get("sim") or {}
+        if not sim.get("verdict"):
+            self._reject(c, f"타임머신 실패: {sim.get('error') or '결과 없음'}")
+            return
+        if "손절 쪽" in sim["verdict"]:
+            self._reject(c, f"타임머신 손절 쪽: {sim['verdict']}")
+            return
+        try:
+            items = self.skill.news(sym)
+        except sk.SkillError as e:
+            self._reject(c, f"DART 확인 실패: {e}")
+            return
+        hot = [i for i in items if i.get("hot")]
+        if hot:
+            self._reject(c, f"DART 주요 공시: {hot[0].get('report')} ({hot[0].get('rcept_no')})")
+            return
+        self._write_inputs(now)
+        ok, reasons, warnings = self.skill.risk_again(c["dir"])
+        if not ok:
+            self._reject(c, f"위험 점검 다시 BLOCK: {'; '.join(reasons)}")
+            return
+        now = self.clock()
+        cfg = self.skill.config()
+        if not (_at(now, cfg["no_entries_before"]) <= now <= _at(now, cfg["no_entries_after"])):
+            self._reject(c, "진입 시간 밖")
+            return
+        price = self.skill.price(sym)
+        plan, size = c.get("plan") or {}, c.get("size") or {}
+        if price is None:
+            self._reject(c, "현재가 없음")
+            return
+        fill, stop, qty = sk.buy_fill(price), int(Decimal(str(plan["stop"]))), int(size["qty"])
+        if fill <= stop:
+            self._reject(c, "현재가가 손절가 이하")
+            return
+        max_loss = qty * (fill - stop) + sk.costs(fill, stop, qty, cfg)
+        cap = cfg.get("max_loss_per_trade_krw")
+        if cap and max_loss > cap:
+            self._reject(c, f"가격이 올라 손실 한도 초과: {max_loss:,} > {int(cap):,}원")
+            return
+        buy_fee = sk.krx.trade_costs(fill, fill, qty, cfg.get("commission_rate"), 0)["buy_fee"]
+        if fill * qty + buy_fee > int(self.st["cash"]):
+            self._reject(c, "모의 현금 부족")
+            return
+        self._enter(c, now, fill, qty, stop, max_loss, buy_fee, warnings)
+
+    def _enter(self, c: dict, now: datetime, fill: int, qty: int, stop: int, max_loss: int, buy_fee: int,
+               warnings: list[str]) -> None:
+        sym, plan, sim = c["symbol"], c.get("plan") or {}, c.get("sim") or {}
+        date = now.date().isoformat()
+        n = 1 + sum(1 for o in self.st["orders"] if o.get("kind") == "entry")
+        oid = order_id(date, sym, n)
+        signal = c.get("signal_price")
+        pos = {"id": oid, "symbol": sym, "name": c.get("name"), "date": date, "entry_time": now.strftime("%H:%M"),
+               "qty": qty, "entry": fill, "stop": stop, "target": int(Decimal(str(plan["target"]))),
+               "flat_by": plan.get("flat_by") or self.skill.config()["flat_by"],
+               "risk_per_share": str(fill - stop), "max_loss": max_loss,
+               "stop_rule": plan.get("stop_label"), "target_r": plan.get("target_r"),
+               "odds": sim.get("verdict"), "evidence": self._evidence(c),
+               "slippage": f"{(Decimal(fill) / Decimal(str(signal)) - 1) * 100:.2f}" if signal else None,
+               "basis": {"signal_time": c.get("signal_time"), "signal_price": signal, "plan": plan,
+                         "size": c.get("size"), "sim": sim, "risk_warnings": warnings + list(c.get("warnings") or [])}}
+        self.st["cash"] = int(self.st["cash"]) - fill * qty - buy_fee
+        self.st["positions"].append(pos)
+        self.st["orders"].append({"at": now.isoformat(timespec="seconds"), "date": date, "status": "placed", "symbol": sym,
+                                  "side": "buy", "kind": "entry", "qty": qty, "max_loss": max_loss, "stop": stop,
+                                  "order_id": oid, "paper": True})
+        self.save()  # 체결을 먼저 남긴다 (알림 실패·재시작에도 포지션이 감시되게)
+        self._send(Message(f"[국장·모의] {sym} {c.get('name') or ''} 매수".strip(), [
+            f"{qty}주 @ {fill:,}원 (신호 {c.get('signal_time')} {signal}), 손절 {stop:,} / 목표 {pos['target']:,} / {pos['flat_by']} 정리",
+            f"손절 때 손실 {max_loss:,}원 (수수료·매도세 포함), 타임머신: {sim.get('verdict')}",
+            *(f"경고: {w}" for w in pos["basis"]["risk_warnings"][:3])], "info"))
+
+    # ------------------------------------------------------------ 하루 정리 · 주간 제안 (적용 안 함)
+
+    def _maybe_close_day(self, now: datetime) -> None:
+        today = now.date().isoformat()
+        if now.weekday() >= 5 or self.st.get("summary_sent") == today or (now.hour, now.minute) < DAY_END:
+            return
+        self.st["summary_sent"] = today
+        closed = [x for x in self.st["closed"] if x["date"] == today]
+        if not closed and not self.st["positions"] and not self.st["logged"]:
+            return  # 휴장이거나 후보도 없던 날
+        lines = [f"{x['symbol']} {x['reason']} {int(x['pnl']):+,}원 ({x['pnl_r']}R)" for x in closed] or ["거래 없음"]
+        lines.append(f"탈락 후보 {len(self.st['logged'])}건 (journal 에 사유)")
+        lines.append(f"모의 장부 {self.equity():,}원 (예산 {self.kt.budget_krw:,}원)")
+        self._send(Message(f"[국장·모의] {today} 하루 정리", lines, "info"))
+
+    def _week_key(self, now: datetime) -> str:
+        y, w, _ = now.isocalendar()
+        return f"{y}-W{w:02d}"
+
+    def _maybe_week(self, now: datetime) -> None:
+        """토요일: 최근 2주 journal 종목으로 스킬 실험실(lab)을 돌려 규칙 수정안을 '제안만' 한다. 설정은 바꾸지 않는다."""
+        if self.lab_proc is not None:
+            if self.lab_proc.poll() is None:
+                return
+            self.lab_proc = None
+            self._finish_week(now)
+            return
+        week = self._week_key(now)
+        if now.weekday() != 5 or now.hour < 9 or self.st.get("week") == week or self.st["positions"]:
+            return
+        self.st["week"] = week
+        since = (now.date() - timedelta(days=14)).isoformat()
+        rows = [r for r in journal.read(self.journal_path) if str(r.get("date") or "") >= since]
+        syms = list(dict.fromkeys(r["symbol"] for r in rows if r.get("symbol")))[:5]
+        self.st["week_rows"] = journal.stats(rows)
+        if not syms:
+            self._propose(now, [], "최근 2주 후보·거래가 없어 검증할 종목이 없습니다.", None)
+            return
+        self.st["week_symbols"] = syms
+        self._write_inputs(now)
+        self.lab_proc = self.skill.start_lab(syms)
+
+    def _finish_week(self, now: datetime) -> None:
+        syms = self.st.get("week_symbols") or []
+        try:
+            res = self.skill.read_lab()
+            text = _lab().verdict(res)
+            o = res.get("oos") or {}
+            sig = any((r.get("p_holm") or 1) < 0.05 for r in res.get("table") or [])
+            picked = [f["rule"] for f in res.get("folds") or [] if f.get("rule")]
+            proposal = (f"검토 제안: 워크포워드 마지막 선택 규칙 '{picked[-1]}' (적용 안 함, 승인 뒤 [krtrade.skill] 에서 직접)"
+                        if o.get("ci") and o["ci"][0] > 0 and sig and picked else None)
+        except Exception as e:  # noqa: BLE001
+            text, proposal = f"실험실 실패: {e}"[:300], None
+        self._propose(now, syms, text, proposal)
+
+    def _propose(self, now: datetime, syms: list[str], text: str, proposal: str | None) -> None:
+        st = self.st.get("week_rows") or {}
+        journal.append(self.dir / "proposals.jsonl", {
+            "week": self._week_key(now), "at": now.isoformat(timespec="seconds"), "symbols": syms, "journal": st,
+            "lab": text, "proposal": proposal, "applied": False}, fields=None)
+        head = f"journal 거래 {st.get('n', 0)}건" + (f", 평균 {st['avg_r']:+.2f}R" if st.get("avg_r") is not None else "")
+        self._send(Message("[국장] 주간 규칙 점검 (제안만, 적용 안 함)", [head, text[:600], proposal or "제안 없음"], "info"))
+
+    # ------------------------------------------------------------ 시작 · 상태
+
+    def status(self) -> Message:
+        lines = [f"모의 장부 {self.equity():,}원 (현금 {int(self.st['cash']):,}, 예산 {self.kt.budget_krw:,})",
+                 f"오늘 {self.st['day']}: 진입 {sum(1 for o in self.st['orders'] if o.get('kind') == 'entry')}건, "
+                 f"탈락 후보 {len(self.st['logged'])}건"]
+        for p in self.st["positions"]:
+            lines.append(f"보유 {p['symbol']} {p['qty']}주 @ {int(p['entry']):,} 손절 {int(p['stop']):,} 목표 {int(p['target']):,} "
+                         f"{p['flat_by']} 정리 ({p['id']})")
+        dart = "켜짐" if self.kt.dart_api_key else "꺼짐 → 진입 안 함 (DART 확인 실패로 탈락)"
+        lines.append(f"주문: 모의만 (실거래 경로 없음). DART 키: {dart}")
+        return Message("[국장] 단타 상태", lines, "info")
+
+    def run_forever(self) -> None:
+        self._send(Message("[국장] 단타 시작 (모의)", self.status().lines, "info"))
+        while True:
+            try:
+                wait = self.tick()
+            except Exception as e:  # noqa: BLE001 — 한 바퀴 오류로 프로세스가 죽어 손절 감시가 멈추지 않게
+                log.exception("국장 단타 tick 오류")
+                self._warn("오류", f"{type(e).__name__}: {e}")
+                wait = self.kt.watch_sec
+            self.sleep(wait)
+
+
+def _lab():
+    """vendor lab.py 의 verdict() (판정 문구는 스킬 것을 그대로)."""
+    import sys
+    if "kr_lab" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("kr_lab", sk.VENDOR / "trader-kr-lab" / "lab.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules["kr_lab"] = mod
+    return sys.modules["kr_lab"]

@@ -1,0 +1,191 @@
+"""day-trader-skill-kr 어댑터: vendor/day-trader-skill-kr 의 스크립트를 서브프로세스로 부르고 JSON 을 읽는다.
+
+국장 봇의 나머지는 이 파일만 거쳐 국장 스킬을 쓴다. vendor 파일은 고치지 않는다
+(원본: github.com/sinkytiger/day-trader-skill-kr @ vendor/day-trader-skill-kr/VERSION).
+미국 스킬(vendor/day-trader-skill)과 섞지 않는다: 규칙(시간·호가·가격제한·비용·종목 상태·공시)은 모두 이 스킬이 정한다.
+
+모든 스크립트는 cwd=workdir 로 돌아 기본 경로 trader-kr/... 가 workdir/trader-kr/... 가 된다.
+HOME/USERPROFILE 을 workdir/home 으로 바꿔서, 스킬이 ~ 아래에 두는 토큰·키 파일이 미장 봇이나 사용자 파일과 섞이지 않는다.
+키는 config.toml 에서 환경변수로만 넘긴다 (파일로 쓰지 않음).
+
+| 메서드 | 명령 | 쓰는 것 |
+| --- | --- | --- |
+| start_today | trader-kr-today/today.py --max 3 --sim 1 | trader-kr/today.json `{phase, candidates:[{symbol, verdict, reasons, warnings, signal_time, signal_price, age, plan, size, sim, dir}]}` |
+| risk_again | trader-kr-risk/check.py --orders <dir>/orders.json --out <dir>/risk-recheck.json --json | `{results:[{verdict, reasons, warnings}]}` (주문 직전 다시: VI·거래정지·시간·하루 한도) |
+| news | trader-kr-news/news.py --symbols S --all --dry-run --json | `{by_symbol:{S:[{hot, tags, report, rcept_no}]}}` 0=있음 1=없음 2=오류(DART 키 없음 등) |
+| start_lab | trader-kr-lab/lab.py run --symbols ... --json | 주간 규칙 검증 (제안만) |
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from decimal import Decimal
+from pathlib import Path
+
+VENDOR = Path(__file__).resolve().parents[2] / "vendor" / "day-trader-skill-kr"
+if str(VENDOR) not in sys.path:
+    sys.path.insert(0, str(VENDOR))
+
+from krcommon import krx  # noqa: E402  (vendor: 호가 단위·비용·한국 시간. GET 전용 토스 시세 클라이언트도 vendor 것)
+
+SKILL_KEYS = set(krx.CONFIG_DEFAULTS)
+NEWS_TIMEOUT = 30
+RISK_TIMEOUT = 60
+TODAY_TIMEOUT = 900       # 처음 재생하는 종목은 1분봉 60거래일을 받느라 종목당 1~4분
+LAB_TIMEOUT = 3 * 3600
+
+
+class SkillError(Exception):
+    pass
+
+
+class KrSkill:
+    def __init__(self, workdir: Path, kt, toss_id: str, toss_secret: str, *, python: str = sys.executable,
+                 runner=subprocess.run, popen=subprocess.Popen):
+        self.workdir = Path(workdir)
+        self.kt = kt
+        self.toss = (kt.toss_client_id or toss_id, kt.toss_client_secret or toss_secret)
+        self.python = python
+        self.runner = runner
+        self.popen = popen
+
+    @property
+    def trader(self) -> Path:
+        return self.workdir / "trader-kr"
+
+    @property
+    def home(self) -> Path:
+        return self.workdir / "home"
+
+    def env(self) -> dict:
+        e = {k: v for k, v in os.environ.items()
+             if k not in ("TOSS_CREDENTIALS", "DART_API_KEY", "KRX_API_KEY", "KIS_APP_KEY", "KIS_APP_SECRET", "KIS_ACCOUNT")}
+        e.update(HOME=str(self.home), USERPROFILE=str(self.home), PYTHONIOENCODING="utf-8",
+                 TOSS_CLIENT_ID=self.toss[0], TOSS_CLIENT_SECRET=self.toss[1])
+        if self.kt.dart_api_key:
+            e["DART_API_KEY"] = self.kt.dart_api_key
+        if self.kt.krx_api_key:
+            e["KRX_API_KEY"] = self.kt.krx_api_key
+        return e  # KIS 키는 넘기지 않는다: 주문은 봇 안의 모의 체결뿐
+
+    def _cmd(self, rel: str, args: list[str]) -> list[str]:
+        return [self.python, str(VENDOR / rel), *args]
+
+    def _run(self, rel: str, args: list[str], timeout: float) -> subprocess.CompletedProcess:
+        self.home.mkdir(parents=True, exist_ok=True)
+        try:
+            return self.runner(self._cmd(rel, args), cwd=self.workdir, env=self.env(), capture_output=True,
+                               text=True, encoding="utf-8", errors="replace", timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            raise SkillError(f"{Path(rel).name} {timeout:.0f}초 초과") from e
+
+    def _start(self, rel: str, args: list[str], log_name: str):
+        self.home.mkdir(parents=True, exist_ok=True)
+        self.trader.mkdir(parents=True, exist_ok=True)
+        log = open(self.trader / log_name, "w", encoding="utf-8")  # 자식이 끝날 때까지 열어 둔다 (파이프가 차서 멈추지 않게)
+        try:
+            return self.popen(self._cmd(rel, args), cwd=self.workdir, env=self.env(), stdout=log,
+                              stderr=subprocess.STDOUT)
+        finally:
+            log.close()  # 자식은 자기 핸들을 갖고 있다
+
+    @staticmethod
+    def _json(cp: subprocess.CompletedProcess):
+        try:
+            return json.loads(cp.stdout)
+        except ValueError:
+            return None
+
+    # ------------------------------------------------------------ 입력 파일
+
+    def write_inputs(self, cash: int, positions: list[dict], orders_today: list[dict]) -> None:
+        """스킬이 읽는 설정·계좌·오늘 주문. send_orders 는 늘 false (스킬 broker 로 주문이 나가지 않게)."""
+        cfg = {**self.kt.skill, "budget": self.kt.budget_krw, "send_orders": False}
+        krx.write_json(str(self.trader / "config.json"), cfg)
+        krx.write_json(str(self.trader / "portfolio.json"), {"cash": cash, "positions": positions})
+        krx.write_json(str(self.trader / "state" / "broker.json"), {"orders": orders_today})
+
+    def config(self) -> dict:
+        return krx.read_config(str(self.trader / "config.json"))
+
+    # ------------------------------------------------------------ today (스캔부터 위험 점검·타임머신까지)
+
+    def start_today(self):
+        """today.py 를 띄운다 (끝날 때까지 기다리지 않음: 그동안 손절 감시를 계속한다)."""
+        f = self.trader / "today.json"
+        if f.exists():
+            f.unlink()  # 지난 결과를 이번 결과로 읽지 않게
+        return self._start("trader-kr-today/today.py", ["--max", "3", "--sim", "1"], "today.log")
+
+    def read_today(self) -> dict:
+        f = self.trader / "today.json"
+        try:
+            doc = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            tail = ""
+            try:
+                tail = (self.trader / "today.log").read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1]
+            except (OSError, IndexError):
+                pass
+            raise SkillError(f"today.json 없음: {tail or e}"[:300]) from e
+        return doc if isinstance(doc, dict) else {}
+
+    def risk_again(self, cand_dir: str) -> tuple[bool, list[str], list[str]]:
+        """주문 직전 위험 점검 다시 (그 사이 VI·거래정지·투자경고·시간·하루 한도가 바뀌었을 수 있다)."""
+        d = Path(cand_dir)
+        cp = self._run("trader-kr-risk/check.py", ["--orders", str(d / "orders.json"), "--out", str(d / "risk-recheck.json"),
+                                                   "--status-out", str(d / "status-recheck.json"), "--json"], RISK_TIMEOUT)
+        res = ((self._json(cp) or {}).get("results")) or []
+        if not res:
+            raise SkillError(f"위험 점검 실패: {(cp.stderr or cp.stdout).strip()[-200:]}")
+        r = res[0]
+        return r.get("verdict") == "PASS", list(r.get("reasons") or []), list(r.get("warnings") or [])
+
+    def news(self, symbol: str) -> list[dict]:
+        """그 종목의 최근 DART 공시 (바로 앞 평일부터). DART 키가 없거나 실패하면 SkillError."""
+        cp = self._run("trader-kr-news/news.py", ["--symbols", symbol, "--all", "--dry-run", "--json"], NEWS_TIMEOUT)
+        doc = self._json(cp)
+        if cp.returncode not in (0, 1) or not isinstance(doc, dict):
+            raise SkillError(f"DART 공시 확인 실패: {(cp.stderr or cp.stdout).strip()[-200:]}")
+        return list((doc.get("by_symbol") or {}).get(symbol) or [])
+
+    def start_lab(self, symbols: list[str]):
+        return self._start("trader-kr-lab/lab.py", ["run", "--symbols", ",".join(symbols), "--json"], "lab.log")
+
+    def read_lab(self) -> dict:
+        text = (self.trader / "lab.log").read_text(encoding="utf-8", errors="replace")
+        i = text.find("{")
+        if i < 0:
+            raise SkillError(f"lab 결과 없음: {text.strip()[-200:]}")
+        return json.loads(text[i:])
+
+    # ------------------------------------------------------------ 시세 (GET 전용)
+
+    def price(self, symbol: str) -> Decimal | None:
+        from krcommon import toss  # vendor 시세 클라이언트: GET 만 보낸다 (주문 함수가 없다)
+        if not hasattr(self, "_client"):
+            self._client = toss.Client(credentials=self.toss, token_path=str(self.home / ".tossinvest" / "token.json"))
+        for q in self._client.prices([symbol]):
+            if q.get("symbol") == symbol and q.get("lastPrice") not in (None, ""):
+                return Decimal(str(q["lastPrice"]))
+        return None
+
+
+def costs(entry, exit_price, qty: int, cfg: dict) -> int:
+    """수수료 + 매도 거래세 (스킬 계산 그대로, 원 미만 버림)."""
+    return krx.trade_costs(entry, exit_price, qty, cfg.get("commission_rate"), cfg.get("sell_tax_rate"))["total"]
+
+
+def buy_fill(price) -> int:
+    """시장가 매수 모의 체결: 호가 사이 가격은 위 호가로 (스킬 exit 규칙과 같음)."""
+    return krx.ceil_tick(price)
+
+
+def sell_fill(price) -> int:
+    return krx.floor_tick(price)
+
+
+def kst_now():
+    return krx.kst_now()
