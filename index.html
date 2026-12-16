@@ -1716,7 +1716,7 @@
         nextPlan: nextPub, days: pub.reverse(), history: hist, secret: null, daytrade: true,
         krtradeLog: { market: 'KR', paper: true, tz: 'Asia/Seoul', date: now.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' }), entries: 1,
           positions: [{ symbol: '005930', name: '삼성전자', entry_time: '10:20', flat_by: '15:10', stop_rule: 'or-low', target_r: 2, odds: null, evidence: null }],
-          closed: [], skipped: [{ symbol: '000660', time: '09:40', reason: '위험 점검: VI 발동' }], recaps: [] },
+          closed: [], skipped: [{ symbol: '000660', time: '09:40', reason: 'BLOCK', risk: ['손실', '손익비'] }, { symbol: '035720', time: '09:55', reason: '늦은 신호' }], recaps: [] },
         daytradeLog: { paper: true, status: 'active', date: '2026-12-16', entries: 1, maxTrades: 3,
           positions: [{ symbol: 'TSLA', opened: '10:40', basis: { bar: '10:35', pctOver: '0.22', tossPctOver: '0.25', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: '1.8' } },
                       { symbol: 'SHOP', opened: '11:05', basis: null }],
@@ -2600,16 +2600,16 @@
       .filter(d => today && /^\d\d:\d\d/.test(d.time || '')).map(d => ({ ...d, age: nm - (+d.time.slice(0, 2) * 60 + +d.time.slice(3, 5)) }))
       .filter(d => d.age >= 0 && d.age <= OF_MEET_MIN).sort((a, b) => a.age - b.age)[0];
     const who = !M ? [] : M.skip ? [0, 1, 5] : [0, 1, 2, 3, 4, 5, 6], fresh = M && !M.skip && M.age <= 3;
-    const last = pos[pos.length - 1], odds = koOdds(last && last.odds), newsSkip = sk.filter(k => /뉴스|공시/.test(k.reason || '')).slice(-1)[0];
+    const last = pos[pos.length - 1], odds = koOdds(last && last.odds), newsSkip = sk.filter(k => /^DART/.test(k.reason || '')).slice(-1)[0];
     const lines = [
       [!today ? '장 시작 전 · 대기' : on ? '후보 훑는 중' : '오늘 스캔 끝', on],
       [win ? `오늘 모의 진입 ${K.entries}건` : '진입 시간 밖 (09:15~14:50)', win],
       [pos.length ? `${pos.map(p => p.name || p.symbol).join('·')} 손절·목표 지킴` : '보유 없음 · 대기', pos.length > 0],
-      [odds && last ? `${last.name || last.symbol} 과거 재현 ${odds}` : '후보마다 과거 재현', false],
+      [odds && last ? `${last.name || last.symbol} 과거 비슷한 날 다시 돌려 봄: ${odds}` : '후보마다 과거 비슷한 날 다시 돌려 봄', false],
       [`오늘 모의 진입 ${K.entries}건`, false],
-      [win ? '투자경고·VI·거래정지 점검' : '쉬는 중', win],
+      [win ? '위험 종목 지정·급등락 멈춤(VI)·거래정지 확인' : '쉬는 중', win],
       [pos.length ? pos.map(p => `${p.name || p.symbol} ${p.flat_by || ''} 정리`).join('·') : `오늘 모의 주문 ${K.entries}건`, false],
-      [newsSkip ? `${newsSkip.symbol || ''} ${newsSkip.reason}` : '쉬는 중', false],
+      [newsSkip ? `${newsSkip.symbol || ''} ${krWhy(newsSkip.reason) || newsSkip.reason}` : '쉬는 중', false],
     ];
     let idle = 0;
     const want = lines.map(([, busy], i) => {
@@ -2624,7 +2624,45 @@
     return `<section class="office" aria-label="국장 트레이딩룸 상태">
       <h2 class="sign">국장 트레이딩룸 · 서울 · ${n}명 근무 중</h2>
       ${OF_CUT || OF_TD ? '' : `<canvas class="of-sky" id="skyk" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF_US.fail ? ' hidden' : ''}></canvas>`}<div class="of-scene${OF_CUT ? ' cut' : OF_TD ? ' td' : ''}"${OF_US.fail ? ' hidden' : ''}><canvas id="ofk" ${ofWH()} role="img" aria-label="국장 픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" style="--m:#e8546a" aria-hidden="true">${lines.map((_, i) => ofTagHtml(i, DESKS[i][2])).join('')}</div>${cutHtml()}</div><p class="of-clock"${OF_US.fail ? ' hidden' : ''}>${ofClock()}</p>${cutKey()}${M ? `<p class="of-meet"><b>회의 중</b> ${esc(M.symbol || '')} ${M.skip ? '건너뛰기' : '진입'} 판단 · 서울 ${esc(M.time)}</p>` : ''}
-      <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>`;
+      <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>${krJudgeHtml(K, today)}`;
+  }
+  // 국장 건너뜀 사유(laoer/krtrade/engine.py _reject 분류, 공개본은 ':'·'(' 앞만) → 쉬운 말. 표현만 바꿈, 원문은 작은 괄호로
+  const KR_WHY = [[/^위험 점검 다시 BLOCK/, '주문 직전 위험 점검을 다시 해 보니 걸렸어요'], [/^BLOCK/, '위험 점검에서 걸렸어요'],
+    [/^신호 아님/, '사는 신호가 확인되지 않았어요'], [/^계획 없음/, '손절·목표 가격을 정하지 못했어요'], [/^계획만/, '계획만 세우고 주문까지 가지 않았어요'],
+    [/^주문 없음/, '살 수량을 정하지 못했어요'], [/^판정 없음/, '점검 결과를 받지 못했어요'], [/^오늘 이미 거래/, '오늘 이 종목은 이미 거래했어요'],
+    [/^늦은 신호/, '신호가 난 지 너무 오래돼 놓쳤어요'], [/^타임머신 실패/, '과거 비슷한 날을 다시 돌려 보지 못했어요'],
+    [/^타임머신 손절 쪽/, '과거 비슷한 날을 돌려 보니 손절로 끝난 쪽이 많았어요'], [/^DART 확인 실패/, '공시를 확인하지 못했어요'],
+    [/^DART 주요 공시/, '최근 중요한 공시가 있었어요'], [/^진입 시간 밖/, '새로 살 수 있는 시간(09:15~14:50)이 아니었어요'],
+    [/^현재가 없음/, '지금 가격을 받지 못했어요'], [/^현재가가 손절가 이하/, '지금 가격이 이미 손절 가격 아래였어요'],
+    [/^가격이 올라 손실 한도 초과/, '그사이 가격이 올라 한 번에 잃을 수 있는 돈이 한도를 넘었어요'], [/^모의 현금 부족/, '모의 계좌 현금이 부족했어요'],
+    [/^처리 오류/, '처리하다 오류가 났어요']];
+  const krWhy = r => { const m = KR_WHY.find(([re]) => re.test(r || '')); return m ? m[1] : null; };
+  // 국장 위험 점검(trader-kr-risk) 막힘 세부 이유: 봇이 공개한 분류어(krtradeLog skipped.risk)만 쉬운 말로 (금액·수량 없음)
+  const KR_RISK = { '상태 모름': '종목 상태를 받지 못했어요', '종목': '거래하지 않는 종류이거나 거래정지·정리매매 종목이에요',
+    '유의': '투자경고·위험·과열 같은 위험 종목으로 지정돼 있어요', '형식': '주문 형식이 맞지 않아요', '계획 날짜': '오늘 세운 계획이 아니에요',
+    '공매도': '공매도는 하지 않아요', '가격': '가격이 없거나 이미 손절 가격 아래예요', '차단 목록': '사지 않기로 정해 둔 종목이에요',
+    '금액': '주문 금액이 허용 범위를 벗어나요', '현금': '남는 현금이 부족해요', '종목 한도': '한 종목에 너무 많이 담게 돼요',
+    '손절': '손절 가격이 없거나 맞지 않아요', '비용': '수수료·세금이 감수할 손실에 비해 너무 커요',
+    '손실': '손절까지 거리가 멀어 한 번에 잃을 수 있는 돈이 한도를 넘어요', '목표': '목표 가격이 맞지 않아요',
+    '손익비': '노릴 수 있는 이익이 감수할 손실에 비해 너무 작아요', '가격제한': '상한가에 막혀 닿을 수 없는 가격이에요',
+    '하루 손실': '오늘 손실 한도를 넘을 수 있어요', '거래 수': '오늘 살 수 있는 횟수를 넘어요', '하루 주문': '오늘 낼 수 있는 주문 수를 넘어요',
+    '중복': '같은 종목을 이미 주문했어요', '시간': '지금은 새로 살 수 없는 시간이에요', '공시': '확인할 공시가 있어요' };
+  const krRiskWhy = ks => [...new Set((Array.isArray(ks) ? ks : []).map(k => KR_RISK[k] || '다른 위험 규칙에 걸렸어요'))];
+  const KR_EXIT = { target: '목표가', stop: '손절', flat: '15:15 정리' };
+  // 국장 판단 기록·건너뛴 이유 (공개 krtradeLog 만: 종목·서울 시각·사유 분류·R, 금액·수량 없음). 미장 토론룸과 따로
+  function krJudgeHtml(K, today) {
+    const sk = today ? (K.skipped || []) : [], cl = today ? (K.closed || []) : [], rc = K.recaps || [];
+    const rr = x => num(x) === null ? '' : ` <span class="mono ${sign(x)}">${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}R</span>`;
+    const why = r => krWhy(r) ? `${esc(krWhy(r))} <small class="muted">(${esc(r)})</small>` : esc(r || '사유 없음');
+    return `<section class="card"><h2>국장 판단 기록 <small class="muted">모의투자 · 시각은 서울</small></h2>
+      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>
+      <h3 style="margin:10px 0 4px;font-size:0.9rem">오늘 판 종목</h3>${cl.length ? `<ul style="margin:0;padding-left:18px">${cl.map(c => `<li>${esc(c.symbol)} ${esc(KR_EXIT[c.reason] || c.reason || '')}${rr(c.r)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">아직 없어요</p>'}
+      <h3 style="margin:10px 0 4px;font-size:0.9rem">오늘 건너뛴 이유</h3>${sk.length ? `<ul style="margin:0;padding-left:18px">${sk.slice().reverse().map(k => `<li>${esc(k.symbol)} <span class="muted">${esc(k.time || '')}</span> ${why(k.reason)}${k.risk ? `<ul style="margin:2px 0;padding-left:16px;font-size:0.85rem">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">아직 없어요</p>'}
+      <h3 style="margin:10px 0 4px;font-size:0.9rem">날짜별 복기</h3>${rc.length ? rc.map(d => `<div style="padding:6px 0;border-top:1px solid var(--line)"><strong>${md(d.date)}</strong> <span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계${rr(d.totalR)}`}</span>
+        ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')}${rr(t.r)}`).join(' · ')}</div>` : ''}
+        ${(d.notes || []).length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : ''}
+        <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${(d.topReasons || []).length ? ' · ' + d.topReasons.map(k => `${esc(krWhy(k.reason) || k.reason)} ${k.n}건`).join(', ') : ''}</div></div>`).join('') : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}
+    </section>`;
   }
   // 상태 줄: [글, 자리에서 일하나?] 9개. 금액은 잠금 해제(v)일 때만
   function officeHtml(L, v, W, wout) {
@@ -2762,7 +2800,7 @@
       say('risk', 'neutral', '봇을 다시 켤 때 이어받은 종목이라 사기 전 근거 기록이 없어요. 점검 내용은 말할 수 없어요.', '재시작으로 이어받은 포지션');
       say('entry', 'neutral', '봇은 이 종목을 갖고 있었어요.');
     } else {
-      if (num(e.pctOver) !== null) say('scan', 'pro', num(e.pctOver) > 0 ? `초반 고점을 ${num(e.pctOver) < 0.5 ? '살짝 ' : ''}넘고 버텼어요 (${sp(e.pctOver)}).` : `초반 고점 대비 ${sp(e.pctOver)}에서 마감했어요.`, '5분봉 종가 vs 레인지 고가(개장 15분 고가)');
+      if (num(e.pctOver) !== null) say('scan', 'pro', num(e.pctOver) > 0 ? `초반 고점을 ${num(e.pctOver) < 0.5 ? '살짝 ' : ''}넘고 버텼어요 (${sp(e.pctOver)}).` : `초반 고점 대비 ${sp(e.pctOver)}에서 마감했어요.`, '5분 가격 마감 vs 장 시작 15분 고점 (5분봉 종가 vs 레인지 고가)');
       if (num(e.volX) !== null) say('scan', 'pro', `거래량은 평소의 ${num(e.volX).toFixed(1)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`, '돌파 봉 거래량 배수');
       const o = enter ? koOdds(d.odds) : '', on = enter ? dbOddsNum(d.odds) : null;
       const onum = on ? ` 목표가 먼저인 경우 ${on.did}% (본전이려면 ${on.need}% 필요${on.tgt ? `, 전체로는 목표 먼저 ${on.tgt}% · 손절 먼저 ${on.stp}%` : ''}).` : '';
