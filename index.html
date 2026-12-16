@@ -521,7 +521,8 @@
   .db-line { display: flex; gap: 6px; align-items: flex-end; padding-right: 28px; }
   .db-line.con { padding: 0 0 0 28px; } .db-line.con .db-who { justify-content: flex-end; }
   .db-line.mod { padding: 0 14px; }
-  .db-av { flex: 0 0 auto; width: 32px; height: 52px; background: no-repeat -32px -10px / 256px 192px; image-rendering: pixelated; }   /* 오피스 캐릭터 시트의 정면 서기 칸 */
+  .db-av { position: relative; flex: 0 0 auto; width: 32px; height: 52px; background: no-repeat -32px -10px / 256px 192px; image-rendering: pixelated; }   /* 오피스 캐릭터 시트의 정면 서기 칸 */
+  .db-av.headset::after { content: ''; position: absolute; left: 2px; top: 0; width: 28px; height: 28px; background: linear-gradient(#eef1f6, #eef1f6) 6px 0 / 16px 4px no-repeat, linear-gradient(#c9d0dc, #c9d0dc) 4px 2px / 3px 8px no-repeat, linear-gradient(#c9d0dc, #c9d0dc) 21px 2px / 3px 8px no-repeat, linear-gradient(#d8dde6, #d8dde6) 1px 6px / 7px 16px no-repeat, linear-gradient(#d8dde6, #d8dde6) 20px 6px / 7px 16px no-repeat, linear-gradient(#8b93a5, #8b93a5) 3px 9px / 3px 10px no-repeat, linear-gradient(#8b93a5, #8b93a5) 22px 9px / 3px 10px no-repeat, linear-gradient(#f7f9fc, #f7f9fc) 2px 8px / 2px 8px no-repeat, linear-gradient(#f7f9fc, #f7f9fc) 24px 8px / 2px 8px no-repeat; border-radius: 6px; }
   .db-say { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .db-who { display: flex; gap: 6px; align-items: center; font-size: 0.8rem; }
   .db-tag { color: #fff8e7; font-size: 0.68rem; padding: 0 4px; font-weight: 700; background: #5b6f8f; }
@@ -2094,7 +2095,25 @@
     g.save(); if (d === 'left') { g.translate(x + 16, 0); g.scale(-1, 1); g.drawImage(OF_IMG[`characters/char_${i}`], col * 16, row * 32, 16, 32, 0, y, 16, 32); }
     else g.drawImage(OF_IMG[`characters/char_${i}`], col * 16, row * 32, 16, 32, x, y, 16, 32);
     g.restore();
+    if (i === 7) ofHeadset(g, x, y, d);   // 뉴스 감시
     if (!walk) ofProp(g, c, x, y, hop);
+  }
+  // 뉴스 감시 담당 에어팟 맥스풍 헤드폰: 큰 타원 이어컵과 밝은 메쉬 헤드밴드, 붐 마이크 없음
+  function ofHeadset(g, x, y, d) {
+    const px = (dx, dy, w, h, c) => { g.fillStyle = c; g.fillRect(x + dx, y + dy, w, h); };
+    const cup = (cx, side = false) => {
+      px(cx + 1, 5, 2, 1, '#eef1f6'); px(cx, 6, 4, 6, '#d8dde6'); px(cx + 1, 12, 2, 1, '#c9d0dc');
+      px(cx + 1, 7, 2, 4, '#8b93a5'); px(cx, 7, 1, 4, '#f7f9fc');
+      if (side) { px(cx + 3, 5, 1, 1, '#aeb6c4'); px(cx + 3, 7, 1, 1, '#6f7788'); }   // 디지털 크라운
+    };
+    if (d === 'right' || d === 'left') {
+      const L = d === 'left', mx = (dx, w) => L ? 16 - dx - w : dx;
+      px(mx(5, 6), 2, 6, 2, '#eef1f6'); px(mx(4, 1), 3, 1, 3, '#c9d0dc'); px(mx(6, 4), 3, 4, 1, '#c9d0dc');
+      cup(L ? 7 : 5, true);
+      return;
+    }
+    px(4, 2, 8, 2, '#eef1f6'); px(3, 3, 1, 3, '#c9d0dc'); px(12, 3, 1, 3, '#c9d0dc'); px(5, 3, 6, 1, '#c9d0dc');
+    cup(1); cup(11);
   }
   // 손에 든 소품 (작은 사각형만, 새 그림 파일 없음)
   function ofProp(g, c, x, y, hop) {
@@ -2472,7 +2491,8 @@
     const at = dbS.people.map(([i, c, r, f, stand], k) => ({ i, f, stand, k, x: c * OF_T, y: r * OF_T - OF_T + (stand ? 0 : 6) - (k === sp && Math.floor(t / 8) % 2 ? 1 : 0) }));
     [...at].sort((a, b) => a.y - b.y).forEach(({ i, f, stand, x, y }) => {
       const row = { down: 0, up: 1, right: 2, left: 2 }[f], col = stand ? 1 : 7, src = OF_IMG[`characters/char_${i}`];
-      g.save(); if (f === 'left') { g.translate(x * 2 + 16, 0); g.scale(-1, 1); } g.drawImage(src, col * 16, row * 32, 16, 32, x, y, 16, 32); g.restore(); });
+      g.save(); if (f === 'left') { g.translate(x * 2 + 16, 0); g.scale(-1, 1); } g.drawImage(src, col * 16, row * 32, 16, 32, x, y, 16, 32); g.restore();
+      if (i === 7) ofHeadset(g, x, y, f); });
     if (sp >= 0) { const { x: X, y: Y } = at[sp], x = X + 13 > DB_W - 10 ? X - 7 : X + 13, y = Y + 4;   // 말풍선 (오피스 회의와 같은 점 세 개)
       px(x, y, 9, 6, '#fff8e7'); px(x + 1, y + 6, 2, 1, '#fff8e7');
       [1, 4, 7].forEach((d, k) => { if (Math.floor(t / 8) % 4 > k) px(x + d, y + 2, 1, 2, '#1f2a44'); }); }
@@ -2520,7 +2540,7 @@
       return { role: r, side: from === 'mid' ? 'mod' : from, seat: free[from].shift() }; })];
     const who = r => people.find(x => x.role === r);
     dbS = { people: people.map(x => [DB_ROLES[x.role], ...x.seat]), spk: lines.map(l => people.indexOf(who(l.role))) };
-    const av = r => `<i class="db-av" style="background-image:url(${OF_ART}characters/char_${DB_ROLES[r]}.png)" aria-hidden="true"></i>`;
+    const av = r => `<i class="db-av${r === 'news' ? ' headset' : ''}" style="background-image:url(${OF_ART}characters/char_${DB_ROLES[r]}.png)" aria-hidden="true"></i>`;
     const talk = lines.map((l, i) => { const [cls, word] = tag(l), side = who(l.role).side;
       const say = `<div class="db-say"><div class="db-who"><b>${DESKS[DB_ROLES[l.role]][0]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}</p></div>`;
       return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + av(l.role) : av(l.role) + say}</div>`; }).join('');
