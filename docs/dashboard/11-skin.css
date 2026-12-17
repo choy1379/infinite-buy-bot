@@ -74,3 +74,26 @@
   .room .led .up { color: #ff6b6b; } .room .led .down { color: #6aa8ff; }
   .room .sec { transform-box: view-box; transform-origin: 5.5px 5.5px; animation: px-spin 8s steps(8) infinite; }
 
+
+  /* ===== ?bg=office 샘플: 페이지를 탑다운 v2 사무실과 한 공간으로 (머리말 = 벽, 아래 = 나무 바닥). 색은 tdBg() 값 ===== */
+  :root[data-bg="office"] { --planks: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='192' height='60' shape-rendering='crispEdges'><path fill='%238f5327' d='M0 0h192v13H0z'/><path fill='%239a5c2b' d='M10 0h96v13H10z'/><path fill='%236e3d1c' d='M10 0h2v13h-2zM106 0h2v13h-2zM0 13h192v2H0z'/><path fill='%239a5c2b' d='M0 15h192v13H0z'/><path fill='%23a2632f' d='M61 15h96v13H61z'/><path fill='%236e3d1c' d='M61 15h2v13h-2zM157 15h2v13h-2zM0 28h192v2H0z'/><path fill='%23a2632f' d='M0 30h192v13H0z'/><path fill='%238f5327' d='M34 30h96v13H34z'/><path fill='%236e3d1c' d='M34 30h2v13h-2zM130 30h2v13h-2zM0 43h192v2H0z'/><path fill='%23a2632f' d='M0 45h192v13H0z'/><path fill='%239a5c2b' d='M82 45h96v13H82z'/><path fill='%236e3d1c' d='M82 45h2v13h-2zM178 45h2v13h-2zM0 58h192v2H0z'/></svg>"); --night: transparent; --wall: #e6d5b0; --base: #6e4527; --base-hi: #8a5a34; --cap: #3b2a22; --plate: #f3e8cd; }
+  @media (prefers-color-scheme: dark) {
+    :root[data-bg="office"]:not([data-theme="light"]) { --night: rgb(20 12 30 / .55); --wall: #4d4047; --base: #362029; --base-hi: #432a2d; --cap: #1e1420; --plate: #3b3038; }
+  }
+  :root[data-bg="office"][data-theme="dark"] { --night: rgb(20 12 30 / .55); --wall: #4d4047; --base: #362029; --base-hi: #432a2d; --cap: #1e1420; --plate: #3b3038; }
+  [data-bg="office"] body { background: linear-gradient(var(--night), var(--night)), var(--planks) #9a5c2b; overflow-x: clip; }
+  [data-bg="office"] .tabrow { position: relative; isolation: auto; }
+  [data-bg="office"] .tabrow::before { content: ""; position: absolute; z-index: -1; pointer-events: none; left: calc(50% - 50vw); width: 100vw; bottom: calc(100% + 6px); height: 100vh;
+    background: linear-gradient(to top, rgb(0 0 0 / .28) 0 4px, var(--base) 4px 15px, var(--base-hi) 15px 18px, var(--wall) 18px); }
+  [data-bg="office"] .room { --room: var(--wall); --line: var(--cap); --soft: var(--base); box-shadow: 0 0 0 4px var(--cap); }
+  [data-bg="office"] .room::after { background: linear-gradient(var(--base-hi) 0 3px, var(--base) 3px); }
+  [data-bg="office"] .room .win, [data-bg="office"] .room .clock { box-shadow: 0 0 0 4px var(--cap); }
+  [data-bg="office"] .room .win::after { background: var(--cap); }
+  /* 카드: 남색 테두리 + 나무 테 + 바닥 그림자 (안쪽 색·글씨는 그대로) */
+  [data-bg="office"] :is(.card, .stat, .day, .empty, .heat, .desk, #stk):not(.room) {
+    box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame), 0 0 0 7px var(--base-hi), 6px 12px 0 5px rgb(20 10 6 / .3); }
+  [data-bg="office"] .tabs { box-shadow: 0 0 0 3px var(--base-hi); }
+  /* 바닥에 바로 놓이던 글씨는 벽색 명패 위에 */
+  [data-bg="office"] :is(.panel section:not(.card):not(.stats) > h2, .panel section:not(.card) > details > summary, .src:not(.card .src), footer, .perp:not([hidden]), .ticker, .cut-key, #history:not(:empty)) {
+    background: var(--plate); color: var(--ink); box-shadow: 0 0 0 3px var(--base); padding: 6px 10px; }
+  [data-bg="office"] .panel section:not(.card):not(.stats) > h2 { width: fit-content; }
