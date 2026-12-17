@@ -50,14 +50,14 @@
   }
   const ofSpots = (k, i) => { const [c, r, f] = OF_SEAT[i];
     if (OF_TD && i === 4) return [[c, r, f, 'type']];   // 탑다운: 펀드매니저는 쉬는 때도 자기 책상에 앉아 일함 (통로에 세우지 않음)
-    if (OF_TD && ['calc', 'phone', 'bag', 'quiet'].includes(k)) return [...OF_LIFE.sofa, ...OF_LIFE.floor, ...OF_LIFE.pace];   // 탑다운: 책상에 앉은 사람 = 헤더의 '근무 중' 이라 쉬는 사람은 안 앉힘   // 자기 책상에서 하는 생활 동작 (모니터는 꺼진 채)
+    if (OF_TD && ['calc', 'phone', 'bag', 'quiet'].includes(k)) return [...OF_LIFE.sofa, ...OF_LIFE.rest, ...OF_LIFE.pace];   // 탑다운: 책상에 앉은 사람 = 헤더의 '근무 중' 이라 쉬는 사람은 안 앉힘   // 자기 책상에서 하는 생활 동작 (모니터는 꺼진 채)
     return { calc: [[c, r, f, 'type', 'calc']], phone: [[c, r, f, 'sit', 'phone']], bag: [[c, r, f, 'sit', 'bag']], quiet: [[c, r, f, 'sit']] }[k] || OF_LIFE[k]; };
   function ofPick(ch, i, keys) {   // 다른 사람·고양이가 안 쓰는 칸. 같은 동작이 이어지면 다른 칸 (서성이기)
     const used = new Set(OF.chars.filter(o => o !== ch && o.goal).map(o => o.goal.join()));
     if (OF.cat) used.add(OF.cat.goal.join());
     // 탑다운 캐릭터는 폭 4칸·키 7칸이라 그 안은 쓰는 자리. 모든 자리가 막혔을 때만 겹침을 허용
     const near = s => OF_TD && OF.chars.some(o => o !== ch && o.goal && Math.abs(o.goal[0] - s[0]) < 5 && Math.abs(o.goal[1] - s[1]) < 7);
-    for (const strict of [true, false]) for (const k of [...keys.slice(ch.li), ...keys.slice(0, ch.li), 'floor', ...(OF_TD && strict ? ['sofa', 'shelf', 'board', 'plant', 'pace'] : [])]) {
+    for (const strict of [true, false]) for (const k of [...keys.slice(ch.li), ...keys.slice(0, ch.li), ...(OF_TD && strict ? ['rest', 'sofa', 'shelf', 'board', 'plant', 'pace'] : []), 'floor']) {
       const ok = ofSpots(k, i).filter(s => !used.has(`${s[0]},${s[1]}`) && !(strict && near(s))), s = ok.find(s => !ch.goal || `${s[0]},${s[1]}` !== ch.goal.join()) || ok[0];
       if (s) { ch.li = (keys.indexOf(k) + 1) % keys.length; return s; }
     }
