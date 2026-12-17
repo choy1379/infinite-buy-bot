@@ -177,8 +177,8 @@ class KrEngineTest(unittest.TestCase):
     def test_public_state_has_no_money_and_is_separate(self):
         from laoer.dashboard import krtrade_public
         self.skill.prices["005930"] = D("72300")
-        self.run_scan(cand(), cand(symbol="000660", verdict="주문 없음", reasons=["가격이 올라 손실 한도 초과: 60,000 > 50,000원"]),
-                      cand(symbol="035720", verdict="BLOCK", reasons=["손실: 30주 x 위험 2,000원 = 손절 때 60,000, 거래당 최대 손실 50,000 초과",
+        self.run_scan(cand(), cand(symbol="000660", name="SK하이닉스", verdict="주문 없음", reasons=["가격이 올라 손실 한도 초과: 60,000 > 50,000원"]),
+                      cand(symbol="035720", name="카카오", verdict="BLOCK", reasons=["손실: 30주 x 위험 2,000원 = 손절 때 60,000, 거래당 최대 손실 50,000 초과",
                                                                         "손익비: 비용 뺀 손익비 1.20 가 최소 1.5 미만"]))
         pub = krtrade_public(Path(self.tmp.name), kt())
         text = json.dumps(pub, ensure_ascii=False)
@@ -192,7 +192,7 @@ class KrEngineTest(unittest.TestCase):
             self.assertNotIn(leak, text)
         self.assertEqual({r["kind"] for r in pub["journal"]}, {"candidate"})  # 화면용 공개 journal (위 누출 검사에 같이 걸림)
         self.assertTrue(all("fill_price" not in r for r in pub["journal"]))
-        self.assertEqual(pub["names"], {"005930": "삼성전자", "000660": "삼성전자", "035720": "삼성전자"})  # 화면 '이름(코드)'용
+        self.assertEqual(pub["names"], {"005930": "삼성전자", "000660": "SK하이닉스", "035720": "카카오"})  # 화면 '이름(코드)'용
         self.assertIsNone(krtrade_public(Path(self.tmp.name), kt(enabled=False)))
 
     def test_state_survives_restart(self):
