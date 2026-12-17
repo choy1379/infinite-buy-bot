@@ -3085,7 +3085,8 @@
     const done = dbSeen().includes(d.key);
     if (!done) {   // 이번이 처음: 다 나오면 끝난 상태로 고정 (그 사이 다른 안건으로 바뀌었으면 건드리지 않음)
       dbMark(d.key, true);
-      setTimeout(() => { const n = el('dt-debate'); if (n && n.dataset.key === d.key) n.querySelector('.db').classList.add('db-done'); }, (lines.length + 1) * 1400);
+      const run = dbRun;   // 그 사이 '다시 보기'를 또 눌렀으면 이 타이머가 새 재생을 끊지 않게
+      setTimeout(() => { const n = el('dt-debate'); if (n && run === dbRun && n.dataset.key === d.key) n.querySelector('.db').classList.add('db-done'); }, (lines.length + 1) * 1400);
     }
     const sig = [d.key, dbRun, all.map(x => x.key).join(','), lines.map(l => l.text).join('/'), did].join('#');
     return `<section class="card" id="dt-debate" data-key="${esc(d.key)}" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록"><details id="dbFold"${dbOpen() ? ' open' : ''}>
@@ -3238,6 +3239,7 @@
     if (!data.daytrade) { if (!el('tab-daytrade').hidden) showTab('bot', false); return; }
     const v = secret && secret.daytrade, L = data.daytradeLog;
     dbOld = document.getElementById('dt-debate');   // 5초마다 다시 그려도 같은 토론이면 돌던 애니메이션을 그대로 둠
+    dbT0 = dbOld?.querySelector('.db-line')?.getAnimations?.()[0]?.startTime ?? null;
     const st = s => ({ active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s] || s);
     const why = { target: '목표가', stop: '손절', flat: '마감 정리' };
     // 금액 없는 공개 기록 (복기용): 근거는 % 로만
@@ -3365,12 +3367,15 @@
     wireJournal();
   }
 
-  let dbOld = null;
+  let dbOld = null, dbT0 = null;
   function wireJournal() {
     const cb = el('dtBad');
     if (cb) cb.onchange = () => { dtOnlyBad = cb.checked; renderDaytrade(); };
     const nu = el('dt-debate');
-    if (dbOld && nu && dbOld.dataset.sig && dbOld.dataset.sig === nu.dataset.sig) nu.replaceWith(dbOld);
+    if (dbOld && nu && dbOld.dataset.sig && dbOld.dataset.sig === nu.dataset.sig) {
+      nu.replaceWith(dbOld);   // 다시 붙이면 CSS 애니메이션이 0초부터 새로 시작함 → 원래 시작 시각으로 되돌림
+      if (dbT0 !== null) dbOld.getAnimations({ subtree: true }).forEach(a => { a.startTime = dbT0; });
+    }
     dbOld = null;
     const pick = el('dbPick'), again = el('dbAgain');
     if (pick) pick.onchange = () => { dbPick = pick.value; renderDaytrade(); };
