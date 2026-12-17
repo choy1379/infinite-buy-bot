@@ -2788,7 +2788,7 @@
         <div><dt>종목</dt><dd class="mono">${esc(lab(p.symbol))} <strong style="font-size:1.15em;color:var(--accent)">${qty(p.qty)}주</strong></dd></div>
         <div><dt>진입</dt><dd class="mono">${won(p.entry)} <small class="muted">${esc(p.entry_time || '')}</small></dd></div>
         <div><dt>현재가</dt><dd class="mono">${now ? `${won(now)} <small class="${sign(rel(now, p.entry))}">진입 대비 ${pct(rel(now, p.entry))}</small> <small class="muted">${esc(String(p.last_at || '').slice(11, 19))}</small>` : '<span class="muted">아직 못 받음</span>'}</dd></div>
-        ${now ? `<div><dt>평가금액</dt><dd class="mono"><strong>${won(p.qty * now)}</strong> <small class="muted">${qty(p.qty)}주 × ${won(now)}</small></dd></div>
+        ${now ? `<div><dt>평가금액</dt><dd class="mono"><strong>${won(p.qty * now)}</strong></dd></div>
         <div><dt>평가손익 <small class="muted">수수료·세금 전</small></dt><dd class="mono ${sign(now - p.entry)}">${sgnMoney((now - p.entry) * p.qty, 'KRW')}</dd></div>` : ''}
         <div><dt>손절</dt><dd class="mono down">${won(p.stop)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.stop, now || p.entry))}</small></dd></div>
         <div><dt>목표</dt><dd class="mono up">${won(p.target)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.target, now || p.entry))}</small></dd></div></dl>
@@ -3347,7 +3347,7 @@
           <div><dt>종목</dt><dd class="mono">${esc(p.symbol)} <strong style="font-size:1.15em;color:var(--accent)">${qty(p.qty)}주</strong></dd></div>
           <div><dt>진입</dt><dd class="mono">${usd(p.entry)}</dd></div>
           <div><dt>현재가</dt><dd class="mono">${now ? `${usd(now)} <small class="${sign(rel(now, p.entry))}">진입 대비 ${pct(rel(now, p.entry))}</small> <small class="muted">${esc(kst(p.last_at))}</small>` : '<span class="muted">아직 못 받음</span>'}</dd></div>
-          ${now ? `<div><dt>평가금액</dt><dd class="mono"><strong>${usd(num(p.qty) * num(now))}</strong> <small class="muted">${qty(p.qty)}주 × ${usd(now)}</small></dd></div>` : ''}
+          ${now ? `<div><dt>평가금액</dt><dd class="mono"><strong>${usd(num(p.qty) * num(now))}</strong></dd></div>` : ''}
           <div><dt>손절</dt><dd class="mono down">${usd(p.stop)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.stop, now || p.entry))}</small></dd></div>
           <div><dt>목표</dt><dd class="mono up">${usd(p.target)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.target, now || p.entry))}</small></dd></div></dl>
           ${now && num(p.target) > num(p.stop) ? (f => `<div class="gauge" role="img" aria-label="손절과 목표 사이 ${f}% 위치"><span style="width:${f}%"></span></div><div class="gl"><span class="down">손절</span><span class="up">목표</span></div>`)(Math.round(Math.max(0, Math.min(1, (num(now) - num(p.stop)) / (num(p.target) - num(p.stop)))) * 100)) : ''}
