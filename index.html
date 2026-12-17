@@ -2647,7 +2647,9 @@
     [/^처리 오류/, '처리하다 오류가 났어요']];
   // '주문 없음 · 손익비 부족 0.26 < 1' 처럼 봇이 공개한 수량 단계 분류 (미장 '수량 0 · …' 도 같음)
   const sizeWhy = r => { const m = /^(?:주문 없음|수량 0) · (.+)$/.exec(r || ''); return m && m[1].replace(/^손익비 부족 (.+)$/, '가격 대비 손익비 부족 ($1) · 목표까지 남은 폭이 손절까지 폭에 비해 작아요'); };
-  const krWhy = r => { const s = sizeWhy(r); if (s) return s; const m = KR_WHY.find(([re]) => re.test(r || '')); return m ? m[1] : null; };
+  // '계획 없음 · 상한가 330,500 318,500' 처럼 봇이 스킬(exit.py) 거절 문구를 나눈 분류
+  const planWhy = r => { const m = /^계획 없음 · (?:상한가 ([\d,]+) ([\d,]+)$|(손절 폭)$|(범위 없음)$)/.exec(r || ''); return !m ? null : m[1] ? `목표가(${m[1]}원)가 오늘 상한가(${m[2]}원)보다 높아서 사지 않아요` : m[3] ? '손절가가 진입가와 너무 가까워서 사지 않아요' : '장 시작 15분 가격 범위가 없어서 사지 않아요'; };
+  const krWhy = r => { const s = sizeWhy(r) || planWhy(r); if (s) return s; const m = KR_WHY.find(([re]) => re.test(r || '')); return m ? m[1] : null; };
   // 국장 위험 점검(trader-kr-risk) 막힘 세부 이유: 봇이 공개한 분류어(krtradeLog skipped.risk)만 쉬운 말로 (금액·수량 없음)
   const KR_RISK = { '상태 모름': '종목 상태를 받지 못했어요', '종목': '거래하지 않는 종류이거나 거래정지·정리매매 종목이에요',
     '유의': '투자경고·위험·과열 같은 위험 종목으로 지정돼 있어요', '형식': '주문 형식이 맞지 않아요', '계획 날짜': '오늘 세운 계획이 아니에요',
@@ -2694,7 +2696,7 @@
   function krDbLines(d) {
     const out = [], say = (role, stance, text, tech) => out.push({ role, stance, text, tech });
     const e = d.ev || {}, enter = d.kind !== 'skip', st = enter ? 9 : (KR_STAGE.find(([re]) => re.test(d.reason || '')) || [null, -1])[1], past = k => st > k;
-    const raw = String(d.reason || '').split(':')[0].trim(), why = krWhy(d.reason) || d.reason, no = role => say(role, 'con', `${why} → 사지 않아요.`, raw);
+    const raw = String(d.reason || '').split(':')[0].trim(), why = krWhy(d.reason) || d.reason, no = role => say(role, 'con', why.endsWith('사지 않아요') ? `${why}.` : `${why} → 사지 않아요.`, raw);
     const o = String(d.odds || ''), rw = krRiskWhy(d.riskWhy), rwTxt = rw.length ? rw.join('. ') + '.' : '자세한 이유는 공개 기록에 남지 않았어요.';
     say('entry', 'neutral', `${d.symbol}를 살지 검토했어요.${e.bar ? ` 서울 ${e.bar}에 장 초반 고점을 넘었어요.` : ''}`, '장 초반 범위 돌파 후보 · ORB');
     if (num(e.pctOver) !== null) say('scan', 'pro', num(e.pctOver) > 0 ? `장 초반 고점을 넘었어요 (+${num(e.pctOver).toFixed(2)}%).` : `장 초반 고점 대비 ${num(e.pctOver).toFixed(2)}%에서 마감했어요.`, '신호 봉 종가 vs 시가 범위 고가');

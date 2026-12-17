@@ -16,6 +16,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import logging
+import re
 import time
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -31,6 +32,18 @@ ORDER_PREFIX = "KR-"
 STALE_MINUTES = 15          # 스킬 today.py 와 같음: 신호 뒤 15분이 지나면 늦은 진입
 DAY_END = (15, 40)          # 장 마감(15:30) 뒤 하루 정리
 WARN_EVERY = 1800           # 같은 경고는 30분에 한 번
+
+# 스킬 exit.py 거절 문구 → '계획 없음' 세부 분류. ':' 앞이라 공개본에 그대로 나가므로 고정 문구와 상한가 건의 가격 두 개만
+PLAN_WHY = ((r"목표가 ([\d,]+) 가 오늘 상한가 ([\d,]+) 보다 높아", "상한가 {} {}"),
+            (r"손절이 진입가보다 [\d,.]+원 아래뿐", "손절 폭"),
+            (r"손절은 시가 범위", "범위 없음"))
+
+
+def plan_head(text: str) -> str:
+    for pat, label in PLAN_WHY:
+        if m := re.search(pat, text):
+            return f"계획 없음 · {label.format(*m.groups())}"
+    return "계획 없음"
 
 
 def _hm(text: str) -> tuple[int, int]:
@@ -261,7 +274,7 @@ class KrTrader:
 
     def _reject(self, c: dict, reason: str) -> None:
         """탈락 후보 한 줄 (같은 신호·같은 분류는 하루 한 번)."""
-        key = f"{c.get('symbol')}|{c.get('signal_time')}|{reason.split(':')[0]}"
+        key = f"{c.get('symbol')}|{c.get('signal_time')}|{reason.split(':')[0].split(' · ')[0]}"
         if key in self.st["logged"]:
             return
         self.st["logged"].append(key)
@@ -302,7 +315,8 @@ class KrTrader:
     def _candidate(self, c: dict, now: datetime) -> None:
         sym, verdict = c.get("symbol"), c.get("verdict")
         if verdict != "PASS":
-            self._reject(c, f"{verdict or '판정 없음'}: {'; '.join(c.get('reasons') or [])}")
+            why = '; '.join(c.get('reasons') or [])
+            self._reject(c, f"{plan_head(why) if verdict == '계획 없음' else verdict or '판정 없음'}: {why}")
             return
         if any(p["symbol"] == sym for p in self.st["positions"]) or any(
                 o["symbol"] == sym and o.get("kind") == "entry" for o in self.st["orders"]):

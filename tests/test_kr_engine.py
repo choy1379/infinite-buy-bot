@@ -295,6 +295,20 @@ class KrEngineTest(unittest.TestCase):
         self.assertEqual(eng2.st["positions"][0]["symbol"], "005930")
 
 
+class PlanHeadTest(unittest.TestCase):
+    def test_skill_errors_become_public_categories(self):
+        from laoer.daytrade.journal import public_text
+        from laoer.krtrade.engine import plan_head
+        cases = {
+            "exit.py: 목표가 330,500 가 오늘 상한가 318,500 보다 높아 닿을 수 없습니다. 목표를 낮추세요": "계획 없음 · 상한가 330,500 318,500",
+            "exit.py: 손절이 진입가보다 5원 아래뿐입니다. 호가 2칸(10원) 또는": "계획 없음 · 손절 폭",
+            "exit.py: or-mid 손절은 시가 범위(--or-high, --or-low)가 필요합니다": "계획 없음 · 범위 없음",
+            "exit.py: 진입가는 0보다 커야 합니다": "계획 없음",
+        }
+        for err, want in cases.items():
+            self.assertEqual(public_text(f"{plan_head(err)}: {err}"), want)
+
+
 class KrSeparationTest(unittest.TestCase):
     def test_no_toss_order_path_in_krtrade(self):
         for f in (ROOT / "laoer" / "krtrade").glob("*.py"):
