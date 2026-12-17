@@ -2337,7 +2337,7 @@
     if (tdWx !== 'clear') {
       g.translate(X, Y); g.scale(2, 2);
       const w = W / 2, h = H / 2;
-      px(0, 0, w, h, { cloud: 'rgb(110 116 132 / .5)', rain: 'rgb(36 42 58 / .6)', snow: 'rgb(205 212 226 / .4)' }[tdWx]);
+      px(0, 0, w, h, (OF.ny[1] < 360 || OF.ny[1] >= 1140 ? { cloud: 'rgb(48 52 76 / .42)', rain: 'rgb(20 25 42 / .45)', snow: 'rgb(96 106 140 / .28)' } : { cloud: 'rgb(110 116 132 / .5)', rain: 'rgb(36 42 58 / .6)', snow: 'rgb(205 212 226 / .4)' })[tdWx]);
       g.fillStyle = tdWx === 'rain' ? '#4a5064' : tdWx === 'snow' ? '#dfe3ec' : '#9aa1b2';
       for (let k = 0; k < 6; k++) { const cx = ((k * 73 + t * .1) % (w + 80)) - 40, cy = 6 + (k * 7) % 14; g.beginPath(); g.ellipse(cx, cy, 26, 7, 0, 0, 7); g.ellipse(cx + 14, cy - 4, 14, 6, 0, 0, 7); g.fill(); }
       if (tdWx === 'rain') for (let k = 0; k < 90; k++) { const x = (k * 67) % w, y = (k * 29 + t * 3) % h; px(x - (y >> 3), y, 1, 4, 'rgb(170 195 235 / .75)'); }
@@ -2346,6 +2346,38 @@
     g.restore();
     for (let k = 1; k < 5; k++) px(X + k * W / 5 - 3, Y, 6, H, '#3b2a22');   // 창살
     px(X, Y + 38, W, 4, '#3b2a22');
+  }
+  // 창밖 스카이라인: skyline.png (CC0, 360×62 흰 실루엣 3줄) 를 그 사무실 시각 색으로 칠하고 창문 불을 찍음. 못 받으면 ofSky 그림.
+  // 다른 주소(8765)에서는 그림이 cross-origin 이라 이 캔버스에 getImageData 를 쓰면 안 됨
+  let TD_SKY = null;
+  function tdSky(cv) {
+    if (!TD_SKY) { TD_SKY = new Image();
+      TD_SKY.onload = () => { [OF_US, OF_KR].forEach(S => { if (S.sky) delete S.sky.dataset.m; }); ['ofc', 'ofk'].forEach(id => { const c = el(id); if (c) delete c.dataset.drawn; }); };
+      TD_SKY.src = `${OF_ART}topdown/v2/skyline.png`; }
+    if (!TD_SKY.naturalWidth) return ofSky(cv);
+    if (cv.dataset.m === String(OF.ny[1])) return;
+    cv.dataset.m = OF.ny[1];
+    const W = TD_WIN[2] / 2, H = TD_WIN[3] / 2, h = OF.ny[1] / 60, night = h < 6 || h >= 19, kr = cv.id === 'skyk';
+    const [sky, tint, lamp, lit] = night ? [['#070b22', '#2a2c5e'], ['#2b3163', '#1a1f45', '#0d1029'], '#ffd27a', h >= 19 ? [.16, .28, .38] : [.05, .09, .14]]
+      : h < 8 ? [['#e8957a', '#f7d9a8'], ['#d59c9e', '#9a7290', '#584569'], '#ffe0a0', [.03, .06, .09]]
+      : h < 17 ? [['#5aa7e0', '#c4e6f7'], ['#a3c8e3', '#769cbf', '#486a90'], '#d6e8f6', [.05, .09, .12]]
+      : [['#b9546a', '#f2b57a'], ['#b87480', '#7a4b6d', '#3b2a50'], '#ffc978', [.08, .15, .22]];
+    let s = kr ? 7 : 3; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+    const g = cv.getContext('2d'), px = (c, x, y, w, hh, col) => { c.fillStyle = col; c.fillRect(x, y, w, hh); };
+    g.setTransform(OF_X, 0, 0, OF_X, 0, 0); g.imageSmoothingEnabled = false;
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, sky[0]); gr.addColorStop(1, sky[1]); px(g, 0, 0, W, H, gr);
+    if (night) { for (let i = 0; i < 40; i++) px(g, rnd() * W | 0, rnd() * 28 | 0, 1, 1, i % 3 ? '#8f97c4' : '#fff8e7'); px(g, 300, 5, 6, 8, '#ece6c2'); px(g, 299, 6, 8, 6, '#ece6c2'); px(g, 301, 6, 2, 2, '#fff8e7'); }
+    else if (h >= 8 && h < 17) { px(g, 300, 5, 6, 8, '#ffe27a'); px(g, 299, 6, 8, 6, '#ffe27a'); px(g, 301, 6, 2, 2, '#fffbe0'); }
+    const t = document.createElement('canvas'), c = t.getContext('2d'); t.width = W; t.height = H;
+    const off = kr ? 140 : 0;
+    tint.forEach((col, k) => {
+      c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H);
+      [-off, W - off].forEach(x => c.drawImage(TD_SKY, 0, k * H, W, H, x, 0, W, H));
+      c.globalCompositeOperation = 'source-in'; px(c, 0, 0, W, H, col);
+      c.globalCompositeOperation = 'source-atop';
+      for (let y = 2; y < H; y += 3) for (let x = k; x < W; x += 3) if (rnd() < lit[k]) px(c, x, y, 1, k ? 2 : 1, lamp);
+      g.drawImage(t, 0, 0);
+    });
   }
   // 자세: 걷기, 서 있기, 앉기 = 자리 종류 (책상 = 타이핑, 회의 테이블, 소파·안락의자)
   const tdAt = (c, L) => L.some(([a, b]) => c.goal && c.goal[0] === a && c.goal[1] === b);
@@ -2378,8 +2410,9 @@
     OF_MEET.forEach(([c, r, f]) => { const im = I[{ down: 'chair-s', up: 'chair', right: 'chair-e', left: 'chair-w' }[f]];
       if (!taken.includes(`${c},${r}`)) list.push([r * 16 + 12, () => g.drawImage(im, c * 16 + 8 - (im.width >> 1), r * 16 + 12 - im.height)]); });
     OF.chars.forEach((c, i) => { const [col, row] = tdCell(c, poses[i]), x = Math.round(c.x) + 8, y = Math.round(c.y) + 12;
+      const [ox, oy] = poses[i] === 'sofa' && c.goal[1] === 38 ? [c.goal[0] < 60 ? 10 : -8, 10] : [0, 0];   // 1인 소파: 방석 위치에 맞춤
       list.push([y, () => { if (poses[i] === 'walk' || poses[i] === 'stand') { g.fillStyle = 'rgb(0 0 0 / .25)'; g.beginPath(); g.ellipse(x, y - 2, 22, 7, 0, 0, 7); g.fill(); }
-        g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96, y - 178, 192, 192); }]); });
+        g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96 + ox, y - 178 + oy, 192, 192); }]); });
     list.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
     const sp = ofSpeaker();
     if (sp) { const x = Math.round(sp.x) + 36, y = Math.round(sp.y) - 96; g.fillStyle = '#fff8e7'; g.fillRect(x, y, 36, 24); g.fillRect(x + 4, y + 24, 8, 4);
@@ -2512,7 +2545,7 @@
   function ofLife() {   // 생활 동작: 시간이 되면 잠깐 일어났다가 목록의 다음 동작 자리로
     OF.chars.forEach((ch, i) => {
       const w = OF.want[i];
-      if (w.at !== 'life' || ch.path.length || OF.t < ch.until) return;
+      if (w.at !== 'life' || ch.path.length || OF.t < ch.until || (OF_TD && i === 4)) return;
       if (!ch.leaving && ch.pose !== 'stand') { Object.assign(ch, { leaving: true, pose: 'stand', prop: '', until: OF.t + 40 }); return; }
       ch.leaving = false; ofGo(ch, ofPick(ch, i, w.list)); ch.until = OF.t + ofDur(w.dur);
     });
@@ -2535,7 +2568,7 @@
     OF.last = ts;
     if (!OF.nyAt || ts - OF.nyAt > 10000) { OF.ny = ofNy(undefined, OF.tz); OF.nyAt = ts; const ck = cv.closest('.office').querySelector('.of-clock'); if (ck) ck.textContent = ofClock(); }
     if ((OF_CUT || OF_TD) && !OF.sky) { OF.sky = Object.assign(document.createElement('canvas'), { id: OF === OF_KR ? 'skyk' : 'skyc', width: (OF_TD ? TD_WIN[2] / 2 : CUT_W) * OF_X, height: (OF_TD ? TD_WIN[3] / 2 : 90) * OF_X }); OF.sky.dataset.cut = 1; }   // 단면: 통창 안에 그릴 도시 (화면에 안 붙임)
-    ofSky(OF_CUT || OF_TD ? OF.sky : cv.closest('.office').querySelector('.of-sky'));   // 매 프레임: 목록이 다시 그려져 새 캔버스가 생겨도 바로 채움 (분이 같으면 그냥 넘어감)
+    (OF_TD ? tdSky : ofSky)(OF_CUT || OF_TD ? OF.sky : cv.closest('.office').querySelector('.of-sky'));   // 매 프레임: 목록이 다시 그려져 새 캔버스가 생겨도 바로 채움 (분이 같으면 그냥 넘어감)
     if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; [...OF.chars, OF.cat].forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
     else { OF.t++; ofLife(); OF.chars.forEach(c => ofMove(c, OF_SPEED)); ofMove(OF.cat, OF_SPEED / 2); }
     if (OF_CUT) { [...OF.chars, OF.cat].forEach((c, i) => cutMove(c, c === OF.cat ? -1 : i, ofReduce())); cutDraw(cv); } else if (OF_TD) tdDraw(cv); else ofDraw(cv);
@@ -2552,13 +2585,16 @@
     ch.path = ofPath(at[0], at[1], c, r, avoid);
   }
   const ofSpots = (k, i) => { const [c, r, f] = OF_SEAT[i];
+    if (OF_TD && i === 4) return [[c, r, f, 'type']];   // 탑다운: 펀드매니저는 쉬는 때도 자기 책상에 앉아 일함 (통로에 세우지 않음)
     if (OF_TD && ['calc', 'phone', 'bag', 'quiet'].includes(k)) return [...OF_LIFE.sofa, ...OF_LIFE.floor, ...OF_LIFE.pace];   // 탑다운: 책상에 앉은 사람 = 헤더의 '근무 중' 이라 쉬는 사람은 안 앉힘   // 자기 책상에서 하는 생활 동작 (모니터는 꺼진 채)
     return { calc: [[c, r, f, 'type', 'calc']], phone: [[c, r, f, 'sit', 'phone']], bag: [[c, r, f, 'sit', 'bag']], quiet: [[c, r, f, 'sit']] }[k] || OF_LIFE[k]; };
   function ofPick(ch, i, keys) {   // 다른 사람·고양이가 안 쓰는 칸. 같은 동작이 이어지면 다른 칸 (서성이기)
     const used = new Set(OF.chars.filter(o => o !== ch && o.goal).map(o => o.goal.join()));
     if (OF.cat) used.add(OF.cat.goal.join());
-    for (const k of [...keys.slice(ch.li), ...keys.slice(0, ch.li), 'floor']) {
-      const ok = ofSpots(k, i).filter(s => !used.has(`${s[0]},${s[1]}`)), s = ok.find(s => !ch.goal || `${s[0]},${s[1]}` !== ch.goal.join()) || ok[0];
+    // 탑다운은 캐릭터가 4칸쯤 되므로 옆 칸도 쓰는 자리. 모든 자리가 막혔을 때만 겹침을 허용
+    const near = s => OF_TD && OF.chars.some(o => o !== ch && o.goal && Math.abs(o.goal[0] - s[0]) < 4 && Math.abs(o.goal[1] - s[1]) < 4);
+    for (const strict of [true, false]) for (const k of [...keys.slice(ch.li), ...keys.slice(0, ch.li), 'floor', ...(strict ? ['coffee', 'water', 'sofa'] : [])]) {
+      const ok = ofSpots(k, i).filter(s => !used.has(`${s[0]},${s[1]}`) && !(strict && near(s))), s = ok.find(s => !ch.goal || `${s[0]},${s[1]}` !== ch.goal.join()) || ok[0];
       if (s) { ch.li = (keys.indexOf(k) + 1) % keys.length; return s; }
     }
     return [...ch.goal, ch.face, 'stand'];

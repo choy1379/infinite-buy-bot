@@ -9,7 +9,7 @@
   function ofLife() {   // 생활 동작: 시간이 되면 잠깐 일어났다가 목록의 다음 동작 자리로
     OF.chars.forEach((ch, i) => {
       const w = OF.want[i];
-      if (w.at !== 'life' || ch.path.length || OF.t < ch.until) return;
+      if (w.at !== 'life' || ch.path.length || OF.t < ch.until || (OF_TD && i === 4)) return;
       if (!ch.leaving && ch.pose !== 'stand') { Object.assign(ch, { leaving: true, pose: 'stand', prop: '', until: OF.t + 40 }); return; }
       ch.leaving = false; ofGo(ch, ofPick(ch, i, w.list)); ch.until = OF.t + ofDur(w.dur);
     });
@@ -32,7 +32,7 @@
     OF.last = ts;
     if (!OF.nyAt || ts - OF.nyAt > 10000) { OF.ny = ofNy(undefined, OF.tz); OF.nyAt = ts; const ck = cv.closest('.office').querySelector('.of-clock'); if (ck) ck.textContent = ofClock(); }
     if ((OF_CUT || OF_TD) && !OF.sky) { OF.sky = Object.assign(document.createElement('canvas'), { id: OF === OF_KR ? 'skyk' : 'skyc', width: (OF_TD ? TD_WIN[2] / 2 : CUT_W) * OF_X, height: (OF_TD ? TD_WIN[3] / 2 : 90) * OF_X }); OF.sky.dataset.cut = 1; }   // 단면: 통창 안에 그릴 도시 (화면에 안 붙임)
-    ofSky(OF_CUT || OF_TD ? OF.sky : cv.closest('.office').querySelector('.of-sky'));   // 매 프레임: 목록이 다시 그려져 새 캔버스가 생겨도 바로 채움 (분이 같으면 그냥 넘어감)
+    (OF_TD ? tdSky : ofSky)(OF_CUT || OF_TD ? OF.sky : cv.closest('.office').querySelector('.of-sky'));   // 매 프레임: 목록이 다시 그려져 새 캔버스가 생겨도 바로 채움 (분이 같으면 그냥 넘어감)
     if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; [...OF.chars, OF.cat].forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
     else { OF.t++; ofLife(); OF.chars.forEach(c => ofMove(c, OF_SPEED)); ofMove(OF.cat, OF_SPEED / 2); }
     if (OF_CUT) { [...OF.chars, OF.cat].forEach((c, i) => cutMove(c, c === OF.cat ? -1 : i, ofReduce())); cutDraw(cv); } else if (OF_TD) tdDraw(cv); else ofDraw(cv);
@@ -49,13 +49,16 @@
     ch.path = ofPath(at[0], at[1], c, r, avoid);
   }
   const ofSpots = (k, i) => { const [c, r, f] = OF_SEAT[i];
+    if (OF_TD && i === 4) return [[c, r, f, 'type']];   // 탑다운: 펀드매니저는 쉬는 때도 자기 책상에 앉아 일함 (통로에 세우지 않음)
     if (OF_TD && ['calc', 'phone', 'bag', 'quiet'].includes(k)) return [...OF_LIFE.sofa, ...OF_LIFE.floor, ...OF_LIFE.pace];   // 탑다운: 책상에 앉은 사람 = 헤더의 '근무 중' 이라 쉬는 사람은 안 앉힘   // 자기 책상에서 하는 생활 동작 (모니터는 꺼진 채)
     return { calc: [[c, r, f, 'type', 'calc']], phone: [[c, r, f, 'sit', 'phone']], bag: [[c, r, f, 'sit', 'bag']], quiet: [[c, r, f, 'sit']] }[k] || OF_LIFE[k]; };
   function ofPick(ch, i, keys) {   // 다른 사람·고양이가 안 쓰는 칸. 같은 동작이 이어지면 다른 칸 (서성이기)
     const used = new Set(OF.chars.filter(o => o !== ch && o.goal).map(o => o.goal.join()));
     if (OF.cat) used.add(OF.cat.goal.join());
-    for (const k of [...keys.slice(ch.li), ...keys.slice(0, ch.li), 'floor']) {
-      const ok = ofSpots(k, i).filter(s => !used.has(`${s[0]},${s[1]}`)), s = ok.find(s => !ch.goal || `${s[0]},${s[1]}` !== ch.goal.join()) || ok[0];
+    // 탑다운은 캐릭터가 4칸쯤 되므로 옆 칸도 쓰는 자리. 모든 자리가 막혔을 때만 겹침을 허용
+    const near = s => OF_TD && OF.chars.some(o => o !== ch && o.goal && Math.abs(o.goal[0] - s[0]) < 4 && Math.abs(o.goal[1] - s[1]) < 4);
+    for (const strict of [true, false]) for (const k of [...keys.slice(ch.li), ...keys.slice(0, ch.li), 'floor', ...(strict ? ['coffee', 'water', 'sofa'] : [])]) {
+      const ok = ofSpots(k, i).filter(s => !used.has(`${s[0]},${s[1]}`) && !(strict && near(s))), s = ok.find(s => !ch.goal || `${s[0]},${s[1]}` !== ch.goal.join()) || ok[0];
       if (s) { ch.li = (keys.indexOf(k) + 1) % keys.length; return s; }
     }
     return [...ch.goal, ch.face, 'stand'];

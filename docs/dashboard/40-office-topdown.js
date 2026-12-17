@@ -291,7 +291,7 @@
     if (tdWx !== 'clear') {
       g.translate(X, Y); g.scale(2, 2);
       const w = W / 2, h = H / 2;
-      px(0, 0, w, h, { cloud: 'rgb(110 116 132 / .5)', rain: 'rgb(36 42 58 / .6)', snow: 'rgb(205 212 226 / .4)' }[tdWx]);
+      px(0, 0, w, h, (OF.ny[1] < 360 || OF.ny[1] >= 1140 ? { cloud: 'rgb(48 52 76 / .42)', rain: 'rgb(20 25 42 / .45)', snow: 'rgb(96 106 140 / .28)' } : { cloud: 'rgb(110 116 132 / .5)', rain: 'rgb(36 42 58 / .6)', snow: 'rgb(205 212 226 / .4)' })[tdWx]);
       g.fillStyle = tdWx === 'rain' ? '#4a5064' : tdWx === 'snow' ? '#dfe3ec' : '#9aa1b2';
       for (let k = 0; k < 6; k++) { const cx = ((k * 73 + t * .1) % (w + 80)) - 40, cy = 6 + (k * 7) % 14; g.beginPath(); g.ellipse(cx, cy, 26, 7, 0, 0, 7); g.ellipse(cx + 14, cy - 4, 14, 6, 0, 0, 7); g.fill(); }
       if (tdWx === 'rain') for (let k = 0; k < 90; k++) { const x = (k * 67) % w, y = (k * 29 + t * 3) % h; px(x - (y >> 3), y, 1, 4, 'rgb(170 195 235 / .75)'); }
@@ -300,6 +300,38 @@
     g.restore();
     for (let k = 1; k < 5; k++) px(X + k * W / 5 - 3, Y, 6, H, '#3b2a22');   // 창살
     px(X, Y + 38, W, 4, '#3b2a22');
+  }
+  // 창밖 스카이라인: skyline.png (CC0, 360×62 흰 실루엣 3줄) 를 그 사무실 시각 색으로 칠하고 창문 불을 찍음. 못 받으면 ofSky 그림.
+  // 다른 주소(8765)에서는 그림이 cross-origin 이라 이 캔버스에 getImageData 를 쓰면 안 됨
+  let TD_SKY = null;
+  function tdSky(cv) {
+    if (!TD_SKY) { TD_SKY = new Image();
+      TD_SKY.onload = () => { [OF_US, OF_KR].forEach(S => { if (S.sky) delete S.sky.dataset.m; }); ['ofc', 'ofk'].forEach(id => { const c = el(id); if (c) delete c.dataset.drawn; }); };
+      TD_SKY.src = `${OF_ART}topdown/v2/skyline.png`; }
+    if (!TD_SKY.naturalWidth) return ofSky(cv);
+    if (cv.dataset.m === String(OF.ny[1])) return;
+    cv.dataset.m = OF.ny[1];
+    const W = TD_WIN[2] / 2, H = TD_WIN[3] / 2, h = OF.ny[1] / 60, night = h < 6 || h >= 19, kr = cv.id === 'skyk';
+    const [sky, tint, lamp, lit] = night ? [['#070b22', '#2a2c5e'], ['#2b3163', '#1a1f45', '#0d1029'], '#ffd27a', h >= 19 ? [.16, .28, .38] : [.05, .09, .14]]
+      : h < 8 ? [['#e8957a', '#f7d9a8'], ['#d59c9e', '#9a7290', '#584569'], '#ffe0a0', [.03, .06, .09]]
+      : h < 17 ? [['#5aa7e0', '#c4e6f7'], ['#a3c8e3', '#769cbf', '#486a90'], '#d6e8f6', [.05, .09, .12]]
+      : [['#b9546a', '#f2b57a'], ['#b87480', '#7a4b6d', '#3b2a50'], '#ffc978', [.08, .15, .22]];
+    let s = kr ? 7 : 3; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
+    const g = cv.getContext('2d'), px = (c, x, y, w, hh, col) => { c.fillStyle = col; c.fillRect(x, y, w, hh); };
+    g.setTransform(OF_X, 0, 0, OF_X, 0, 0); g.imageSmoothingEnabled = false;
+    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, sky[0]); gr.addColorStop(1, sky[1]); px(g, 0, 0, W, H, gr);
+    if (night) { for (let i = 0; i < 40; i++) px(g, rnd() * W | 0, rnd() * 28 | 0, 1, 1, i % 3 ? '#8f97c4' : '#fff8e7'); px(g, 300, 5, 6, 8, '#ece6c2'); px(g, 299, 6, 8, 6, '#ece6c2'); px(g, 301, 6, 2, 2, '#fff8e7'); }
+    else if (h >= 8 && h < 17) { px(g, 300, 5, 6, 8, '#ffe27a'); px(g, 299, 6, 8, 6, '#ffe27a'); px(g, 301, 6, 2, 2, '#fffbe0'); }
+    const t = document.createElement('canvas'), c = t.getContext('2d'); t.width = W; t.height = H;
+    const off = kr ? 140 : 0;
+    tint.forEach((col, k) => {
+      c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H);
+      [-off, W - off].forEach(x => c.drawImage(TD_SKY, 0, k * H, W, H, x, 0, W, H));
+      c.globalCompositeOperation = 'source-in'; px(c, 0, 0, W, H, col);
+      c.globalCompositeOperation = 'source-atop';
+      for (let y = 2; y < H; y += 3) for (let x = k; x < W; x += 3) if (rnd() < lit[k]) px(c, x, y, 1, k ? 2 : 1, lamp);
+      g.drawImage(t, 0, 0);
+    });
   }
   // 자세: 걷기, 서 있기, 앉기 = 자리 종류 (책상 = 타이핑, 회의 테이블, 소파·안락의자)
   const tdAt = (c, L) => L.some(([a, b]) => c.goal && c.goal[0] === a && c.goal[1] === b);
@@ -332,8 +364,9 @@
     OF_MEET.forEach(([c, r, f]) => { const im = I[{ down: 'chair-s', up: 'chair', right: 'chair-e', left: 'chair-w' }[f]];
       if (!taken.includes(`${c},${r}`)) list.push([r * 16 + 12, () => g.drawImage(im, c * 16 + 8 - (im.width >> 1), r * 16 + 12 - im.height)]); });
     OF.chars.forEach((c, i) => { const [col, row] = tdCell(c, poses[i]), x = Math.round(c.x) + 8, y = Math.round(c.y) + 12;
+      const [ox, oy] = poses[i] === 'sofa' && c.goal[1] === 38 ? [c.goal[0] < 60 ? 10 : -8, 10] : [0, 0];   // 1인 소파: 방석 위치에 맞춤
       list.push([y, () => { if (poses[i] === 'walk' || poses[i] === 'stand') { g.fillStyle = 'rgb(0 0 0 / .25)'; g.beginPath(); g.ellipse(x, y - 2, 22, 7, 0, 0, 7); g.fill(); }
-        g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96, y - 178, 192, 192); }]); });
+        g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96 + ox, y - 178 + oy, 192, 192); }]); });
     list.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
     const sp = ofSpeaker();
     if (sp) { const x = Math.round(sp.x) + 36, y = Math.round(sp.y) - 96; g.fillStyle = '#fff8e7'; g.fillRect(x, y, 36, 24); g.fillRect(x + 4, y + 24, 8, 4);
