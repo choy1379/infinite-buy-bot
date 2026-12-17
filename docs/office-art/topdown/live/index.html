@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>탑다운 샘플 화풍 미리보기</title>
+<style>
+  body { margin: 0; background: #14121c; color: #cfc9e0; font: 12px system-ui, sans-serif; text-align: center; }
+  canvas { display: block; margin: 6px auto; width: min(100vw, 960px); image-rendering: pixelated; }
+  label { display: inline-block; padding: 4px; }
+</style>
+<div>샘플 화풍 미리보기: PixelLab 책상 + 트레이더 1명 · 동작 미리보기 (봇 상태와 연결 안 됨)</div>
+<canvas width="720" height="470"></canvas>
+<label><input type="checkbox" id="box"> 못 지나가는 곳 보기</label>
+<script>
+  const DESK = [24, 256, 488], DY = 70;   // 책상 왼쪽 x 3개, 위 y. 가운데 책상이 트레이더 자리
+  const SOLID = DESK.flatMap(x => [[x + 8, DY + 110, x + 200, DY + 175], [x + 60, DY + 178, x + 150, DY + 204]]);
+  const FLOOR = [[20, 150, 700, 460]];
+  const inside = (r, x, y) => x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+  const open = (x, y) => FLOOR.some(r => inside(r, x, y)) && !SOLID.some(r => inside(r, x, y));
+  const S = 4;   // 길찾기 칸 크기 px
+  function path(a, b) {   // BFS. 도착점까지 [x, y] 목록, 길이 없으면 []
+    const k = p => p[0] + ',' + p[1], s = a.map(v => Math.round(v / S) * S), t = b.map(v => Math.round(v / S) * S), from = new Map([[k(s), null]]), q = [s];
+    for (let i = 0; i < q.length && !from.has(k(t)); i++) for (const [dx, dy] of [[S, 0], [-S, 0], [0, S], [0, -S]]) {
+      const n = [q[i][0] + dx, q[i][1] + dy];
+      if (!from.has(k(n)) && open(...n)) { from.set(k(n), q[i]); q.push(n); }
+    }
+    const out = [];
+    for (let p = from.has(k(t)) ? t : null; p; p = from.get(k(p))) out.unshift(p);
+    return out;
+  }
+  const TOUR = [{ to: [360, 172], wait: 1.5 }, { to: [620, 400], wait: 1.2 }, { to: [356, 296], sit: 9 }, { to: [100, 420], wait: 1.2 }];
+  const SIT = { x: 356, foot: DY + 201 };
+  const ROW = { s: 0, n: 1, e: 2, w: 3 };
+  const me = { x: 100, y: 420, d: 'n', q: [], step: 0, wait: .5, sit: 0, t: 0 };
+  function update(dt) {
+    me.t += dt;
+    if (me.sit > 0) { if ((me.sit -= dt) <= 0) me.q = [TOUR[2].to]; return; }   // 다 앉았으면 의자에서 걸어 나옴
+    if (me.q.length) {
+      const [tx, ty] = me.q[0], dx = tx - me.x, dy = ty - me.y, d = Math.hypot(dx, dy), v = 90 * dt;
+      if (d > 0) me.d = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'w' : 'e') : (dy < 0 ? 'n' : 's');
+      if (d <= v) { me.x = tx; me.y = ty; me.q.shift(); if (!me.q.length && me.out) { me.out = false; return; }
+        if (!me.q.length) { const g = TOUR[me.step];
+        if (g.sit && me.y !== SIT.foot) { me.q = [[SIT.x, SIT.foot]]; return; }   // 의자까지 걸어 들어간 뒤 앉음
+        me.out = !!g.sit; me.wait = g.wait || 0; me.sit = g.sit || 0; if (g.wait) me.d = 's'; me.step = (me.step + 1) % TOUR.length; } }
+      else { me.x += dx / d * v; me.y += dy / d * v; }
+    } else if ((me.wait -= dt) <= 0) me.q = path([me.x, me.y], TOUR[me.step].to);
+  }
+  const load = n => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = n + '.png'; });
+  const cv = document.querySelector('canvas'), g = cv.getContext('2d');
+  let sheet, desk, chair;
+  function floor() {   // 따뜻한 나무 판자 + 위쪽 벽
+    for (let y = 0, k = 0; y < 470; y += 22, k++) for (let x = -(k * 61 % 140), j = 0; x < 720; x += 140, j++) {
+      g.fillStyle = ["#8f5426", "#86491f", "#985b2a"][(k * 7 + j * 5) % 3]; g.fillRect(x, y, 139, 21);
+      g.fillStyle = "#5e3114"; g.fillRect(x + 139, y, 1, 22); g.fillRect(x, y + 21, 140, 1);
+    }
+    g.fillStyle = "#3b2115"; g.fillRect(0, 0, 720, 58); g.fillStyle = "#6b3d1c"; g.fillRect(0, 58, 720, 6);
+  }
+  function draw() {
+    g.imageSmoothingEnabled = false;
+    floor();
+    const sitting = me.sit > 0, list = [];
+    DESK.forEach((x, i) => {
+      list.push([DY + 175, () => g.drawImage(desk, x, DY)]);
+      if (i !== 1 || !sitting) list.push([DY + 200, () => g.drawImage(chair, x + 42, DY + 74)]);
+    });
+    if (sitting) list.push([DY + 200, () => g.drawImage(sheet, [0, 1, 2, 3, 4, 3, 2, 1][Math.floor(me.t * 6) % 8] * 192, 4 * 192, 192, 192, DESK[1] + 10, DY + 42, 192, 192)]);
+    else list.push([me.y, () => {
+      const x = Math.round(me.x), y = Math.round(me.y);
+      g.fillStyle = "rgba(0,0,0,.28)"; g.beginPath(); g.ellipse(x, y, 20, 6, 0, 0, 7); g.fill();
+      g.drawImage(sheet, (me.q.length ? Math.floor(me.t * 9) % 6 : 0) * 192, ROW[me.d] * 192, 192, 192, x - 96, y - 143, 192, 192);
+    }]);
+    list.sort((a, b) => a[0] - b[0]).forEach(e => e[1]());
+    if (document.getElementById("box").checked) { g.fillStyle = "rgba(255,60,60,.35)"; SOLID.forEach(([a, b, c, d]) => g.fillRect(a, b, c - a, d - b)); }
+  }
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let seen = true, last = 0;
+  new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(cv);
+  function loop(ts) {
+    requestAnimationFrame(loop);
+    const dt = Math.min((ts - last) / 1000, .1); last = ts;
+    if (!seen || document.hidden) return;
+    if (!still.matches) update(dt);
+    draw();
+  }
+  Promise.all(["trader", "desk", "chair"].map(load)).then(im => { [sheet, desk, chair] = im; requestAnimationFrame(loop); });
+  if (location.search.includes('check')) {   // 자가 점검: 모든 경유지에 벽·가구를 안 밟고 닿는지
+    let at = [100, 420];
+    const bad = TOUR.filter(t => { const p = path(at, t.to), ok = p.length && p.slice(1).every(q => open(...q)); at = t.to; return !ok; });
+    console.log(bad.length ? 'FAIL ' + JSON.stringify(bad) : 'OK');
+    document.title = bad.length ? 'FAIL' : 'OK';
+  }
+</script>
+</html>

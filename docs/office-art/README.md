@@ -76,3 +76,14 @@ node tools/office.mjs <pa 폴더> .                                             
 | `trader.png` 4~5행 (앉기 4방향, 왼쪽 타이핑) | `create_character_state` + v3 애니메이션 | character `0ad5a5d6-f2db-4625-9ca7-fe5a4a3a3fc8` |
 
 점검: `topdown/test/index.html?check` 를 열어 탭 제목이 `OK` 이면 모든 경유지에 가구를 안 밟고 닿는다.
+
+## 탑다운 샘플 화풍 미리보기 (`topdown/live/`, `?topdown=1` 에서만)
+
+2026-12-17 PixelLab MCP 로 생성 ([PixelLab 이용약관](https://pixellab.ai/termsofservice)). 사용자가 준 샘플 이미지의 일부를 참조 이미지로 넣었다.
+
+| 파일 | 만든 도구 | PixelLab id |
+|---|---|---|
+| `desk.png` | `create_image_pro` | image `0a10257e-ad73-43aa-a9d1-2f8ca0561609` |
+| `trader.png` 0~3행 (걷기 정면·뒤·오른쪽·왼쪽, 6프레임, 칸 192px) | `create_image_pro` 정면 → `create_character` v3 → `walking-6-frames` | image `9e7a291a-7489-450d-a90f-4c6c3809cf1b`, character `62a61267-a27b-4773-aab9-1583ca9ab876` |
+| `trader.png` 4행 (의자에 앉아 타이핑, 5프레임) | `create_image_pro` → `animate_image` | image `0522d1d2-0c53-4a3d-8fc8-6cd7bccc6317`, `bb5acea8-ae97-442b-8fc9-f923a0688285` |
+| `chair.png` (빈 의자) | `edit_image_pro_flash` + 남은 신발 픽셀 지움 | image `0ce36caa-497c-4044-b3b1-2ad3c03144e2` |
