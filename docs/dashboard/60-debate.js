@@ -50,6 +50,16 @@
     'ATR 봉 부족': '손절 폭(ATR)을 잴 5분봉이 모자라요', '야후 데이터 문제': '야후 가격 데이터를 쓸 수 없었어요', '기타': '그 밖의 이유로 거절했어요' };
   const dbSkipLines = k => [...(/^스킬 진입 조건 미달 · /.test(k.reason || '') ? k.reason.split(' · ').slice(1).map(p => DB_SKILL[p]).filter(Boolean) : []),
     ...(k.vol ? [`돌파 봉 거래량 ${k.vol.replace(' < ', ' (기준 ')})`] : []), ...dbRiskWhy(k.risk)];
+  // 일일 복기의 '손절 정황' 줄: 공개 journal 손절 거래 줄의 ctx_* (봇이 장 마감 뒤 채움). 없는 값은 그 칸만 빠짐
+  const stopCtxHtml = (rows, date, tm, news) => {
+    const li = (Array.isArray(rows) ? rows : []).filter(r => r.kind === 'trade' && r.exit_reason === 'stop' && r.date === date).map(r => {
+      const p = num(r.ctx_index_pct), v = num(r.ctx_exit_vol_x);
+      const parts = [r.ctx_index && Number.isFinite(p) ? `${r.ctx_index} ${p > 0 ? '+' : ''}${p.toFixed(2)}%` : '',
+        Number.isFinite(v) ? `팔기 직전 5분 거래량 ${v.toFixed(2)}배` : '', r.ctx_news ? `${news} ${r.ctx_news}` : ''].filter(Boolean);
+      return parts.length ? `<li>${esc(`${r.symbol} ${tm(r.entry_time) || ''}→${tm(r.exit_time) || ''} · ${parts.join(' · ')}`)}</li>` : '';
+    }).join('');
+    return li ? `<div style="margin-top:4px;font-size:0.85rem"><b>손절 정황</b> <small class="muted">산 뒤 팔 때까지 지수 변화 · 거래량은 장 초반 15분 평균 대비</small><ul style="margin:2px 0 0;padding-left:18px">${li}</ul></div>` : '';
+  };
   const dbRiskWhy = ks => [...new Set((Array.isArray(ks) ? ks : []).map(k => DB_RISK[k] || '다른 위험 규칙에 걸렸어요'))];
   // R(처음 정한 손절까지의 손실 = 1R) 결과를 쉬운 말로
   const dbSize = x => { const r = num(x); return r === null ? '결과를 모르는 채로' : r >= 1 ? '큰 이익으로' : r > 0 ? '작은 이익으로' : r === 0 ? '본전으로'
