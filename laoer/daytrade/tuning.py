@@ -34,9 +34,9 @@ def first_whatifs(rows: list[dict]) -> list[dict]:
 
 def by_reason(rows: list[dict]) -> list[tuple[str, dict]]:
     """건너뛴 사유별 (사유, 표본·승률·평균 R), 표본 많은 순."""
-    from .journal import public_text, stats
+    from .journal import HELD, public_text, stats
     by: dict[str, list[dict]] = {}
-    for r in first_whatifs(rows):
+    for r in first_whatifs([r for r in rows if not str(r.get("reject_reason") or "").startswith(HELD)]):  # 보유 종목은 공개 문구에 안 나가게
         by.setdefault(public_text(r.get("reject_reason")) or "사유 없음", []).append(r)
     return sorted(((k, stats(v)) for k, v in by.items()), key=lambda kv: -kv[1]["n"])
 

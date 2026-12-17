@@ -255,7 +255,7 @@ def daytrade_public(state_dir, dt) -> dict | None:
         "recaps": dt_journal.recaps(rows, paper=bool(dt.dry_run)),
         "ai": aigate.public(Path(state_dir) / "daytrade") if dt.dry_run else [],  # 토론룸: 사기 직전 AI 토론
         "aiScore": aigate.score(Path(state_dir) / "daytrade") if dt.dry_run else None,
-        "weekly": aigate.latest_proposal(Path(state_dir) / "daytrade"),
+        "weekly": aigate.latest_proposal(Path(state_dir) / "daytrade") if dt.dry_run else None,
         # 거래량 기준(min_volume_x)과 배수 구간별 성과 (R 만, 금액·수량 없음). 판단 표시만, 바꾸는 건 사용자가 config 에서
         "volume": volume_table([r for r in rows if r.get("paper", bool(dt.dry_run)) == bool(dt.dry_run)], dt.min_volume_x),
     }

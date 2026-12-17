@@ -507,7 +507,11 @@ class KrTrader:
     def _propose(self, now: datetime, syms: list[str], text: str, proposal: str | None) -> None:
         st = self.st.get("week_rows") or {}
         head = f"journal 거래 {st.get('n', 0)}건" + (f", 평균 {st['avg_r']:+.2f}R" if st.get("avg_r") is not None else "")
-        skips = skip_proposals(journal.read(self.journal_path), "kr")
+        try:
+            skips = skip_proposals(journal.read(self.journal_path), "kr")
+        except Exception:  # noqa: BLE001 — 통계 실패가 주간 기록·알림을 막지 않게
+            log.exception("건너뛴 후보 제안 계산 실패")
+            skips = []
         found = [*([proposal] if proposal else []), *skips]
         journal.append(self.dir / "proposals.jsonl", {
             "week": self._week_key(now), "at": now.isoformat(timespec="seconds"), "symbols": syms, "journal": st,

@@ -61,25 +61,23 @@ def history(rows: list[dict]) -> list[str]:
 
 
 def score(state_subdir: Path) -> dict | None:
-    """AI 의견이 맞았나: go 는 R > 0, 보류는 R <= 0 이면 맞음. R 은 실제 거래, 없으면 그날 '샀다면'."""
+    """AI 의견이 맞았나: go 는 R > 0, 보류는 R <= 0 이면 맞음. go 의 R 은 실제 거래(뒤 점검에서 못 산 것은 안 셈), 보류의 R 은 그 보류 줄의 '샀다면'."""
     d = Path(state_subdir)
-    trade, wi, veto = {}, {}, {}
+    trade, veto = {}, {}
     for r in journal.read(d / "journal.jsonl"):
-        if r.get("pnl_r") is None or r.get("paper") is False:
+        if not isinstance(r, dict) or r.get("pnl_r") is None or r.get("paper") is False:
             continue
         k = (r.get("date"), r.get("symbol"))
         if r.get("kind") == "trade":
             trade.setdefault(k, r)
-        elif r.get("kind") == "whatif":
-            wi.setdefault(k, r)
-            if str(r.get("reject_reason") or "").startswith("AI 보류"):
-                veto.setdefault(k, r)
+        elif r.get("kind") == "whatif" and str(r.get("reject_reason") or "").startswith("AI 보류"):
+            veto.setdefault(k, r)
     rs: dict[bool, list[float]] = {True: [], False: []}
     for g in journal.read(d / "ai-gate.jsonl"):
         if not isinstance(g, dict) or not isinstance(g.get("go"), bool):
             continue
         k = (g.get("date"), g.get("symbol"))
-        hit = (trade.get(k) or wi.get(k)) if g["go"] else (veto.get(k) or wi.get(k))
+        hit = (trade if g["go"] else veto).get(k)
         v = journal._f((hit or {}).get("pnl_r"))
         if v is not None:
             rs[g["go"]].append(v)

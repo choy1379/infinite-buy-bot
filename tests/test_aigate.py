@@ -158,7 +158,7 @@ class StatsTest(unittest.TestCase):
             g = aigate.Gate("kr", self.dir, Notes(), ask=lambda *a: answer("skip"))
             self.assertEqual(g.review("d", "X", {}), "AI 보류: 이유")
 
-    def test_score_joins_trade_or_whatif(self):
+    def test_score_joins_trade_or_veto_whatif(self):
         self.assertIsNone(aigate.score(self.dir))
         for sym, go in (("T", True), ("W", True), ("V", False), ("N", True)):
             journal.append(self.dir / "ai-gate.jsonl", {"date": "d", "symbol": sym, "go": go}, fields=None)
@@ -167,8 +167,8 @@ class StatsTest(unittest.TestCase):
         self.add("whatif", "V", "2", "늦은 신호")
         self.add("whatif", "V", "-1", "AI 보류: x")
         s = aigate.score(self.dir)
-        self.assertEqual((s["n"], s["hits"]), (3, 2))
-        self.assertEqual(s["go"], {"n": 2, "avgR": 0.25})
+        self.assertEqual((s["n"], s["hits"]), (2, 2))
+        self.assertEqual(s["go"], {"n": 1, "avgR": 1.5})
         self.assertEqual(s["skip"], {"n": 1, "avgR": -1.0})
 
 
