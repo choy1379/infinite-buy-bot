@@ -37,11 +37,14 @@
   const me = { x: 128, y: 244, d: 'n', q: [], step: 0, wait: .5, sit: 0, t: 0 };
   function update(dt) {
     me.t += dt;
-    if (me.sit > 0) { me.sit -= dt; return; }
+    if (me.sit > 0) { if ((me.sit -= dt) <= 0) me.q = [TOUR[3].to]; return; }   // 다 앉았으면 의자에서 걸어 나옴
     if (me.q.length) {
       const [tx, ty] = me.q[0], dx = tx - me.x, dy = ty - me.y, d = Math.hypot(dx, dy), v = 42 * dt;
       if (d > 0) me.d = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'w' : 'e') : (dy < 0 ? 'n' : 's');
-      if (d <= v) { me.x = tx; me.y = ty; me.q.shift(); if (!me.q.length) { const g = TOUR[me.step]; me.wait = g.wait || 0; me.sit = g.sit || 0; if (g.wait) me.d = 's'; me.step = (me.step + 1) % TOUR.length; } }
+      if (d <= v) { me.x = tx; me.y = ty; me.q.shift(); if (!me.q.length && me.out) { me.out = false; return; }
+        if (!me.q.length) { const g = TOUR[me.step];
+        if (g.sit && me.x !== SIT.x) { me.q = [[SIT.x, SIT.foot]]; return; }   // 의자까지 걸어 들어간 뒤 앉음
+        me.out = !!g.sit; me.wait = g.wait || 0; me.sit = g.sit || 0; if (g.wait) me.d = 's'; me.step = (me.step + 1) % TOUR.length; } }
       else { me.x += dx / d * v; me.y += dy / d * v; }
     } else if ((me.wait -= dt) <= 0) me.q = path([me.x, me.y], TOUR[me.step].to);
   }
