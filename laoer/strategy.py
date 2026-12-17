@@ -62,6 +62,7 @@ class Params:
     star_slope: Decimal | None = None
     first_buy_premium_pct: Decimal = Decimal(12)
     extra_buy_levels: int = 0
+    buy: bool = True  # False = 신규 매수 중지 (매도는 그대로)
     quarter_sell: bool = True
 
     @property

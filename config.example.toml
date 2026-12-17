@@ -21,6 +21,7 @@ target_pct = 15              # 목표 수익률(%) — 보유의 3/4를 평단 x
 # star_slope = 1.5
 first_buy_premium_pct = 12   # 사이클 첫 매수 LOC 한도가 = 현재가 +12% (사실상 종가 매수)
 extra_buy_levels = 0         # 하락 추가매수: 종가가 더 빠지면 1주씩 더 사는 LOC 단계 수 (0 = 끔)
+buy = true                   # false = 신규 매수 전부 중지 (새 사이클·분할·추가매수). 익절 매도는 그대로. 바꾼 뒤 봇 재시작
 quarter_sell = true          # 보유의 1/4 를 별지점 LOC 매도 (쿼터매도)
 compound = false             # true면 사이클이 끝날 때 수익/손실을 다음 사이클 원금에 반영
 

@@ -175,6 +175,23 @@ class BotFlowTest(unittest.TestCase):
     def at(self, y, m, d, hh, mm):
         self.now[0] = datetime(y, m, d, hh, mm, tzinfo=KST)
 
+    def test_buy_off_places_no_buys_and_keeps_sells(self):
+
+        bot = self.make_bot()
+        on = bot.cfg
+        for qty, avg, extra in ((0, 0, 0), (5, 100, 0), (60, 100, 0), (5, 100, 3)):
+            self.broker.holding = lambda s, q=qty, a=avg: Holding(s, D(q), D(a), D(100), D(q * a), D(0)) if q else None
+            self.broker.sellable_quantity = lambda s, q=qty: D(q)
+            self.broker.buying_power = lambda c: D(100000)
+            bot.state.cycle = None
+            bot.cfg = replace(on, params=replace(on.params, extra_buy_levels=extra))
+            normal, _, _ = bot.make_plan("2026-10-06", mutate=False)
+            self.assertTrue(normal.buys, (qty, extra))
+            bot.cfg = replace(on, params=replace(on.params, extra_buy_levels=extra, buy=False))
+            off, _, _ = bot.make_plan("2026-10-06", mutate=False)
+            self.assertEqual(off.orders, normal.sells)
+
+
     def test_full_cycle(self):
         bot = self.make_bot()
         # 장 시작 전: 기다리기만 한다

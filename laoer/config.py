@@ -324,7 +324,10 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
         first_buy_premium_pct=_dec(s.get("first_buy_premium_pct", 12), "first_buy_premium_pct"),
         extra_buy_levels=int(s.get("extra_buy_levels", 0)),
         quarter_sell=bool(s.get("quarter_sell", True)),
+        buy=s.get("buy", True),
     )
+    if not isinstance(params.buy, bool):
+        raise ConfigError("[strategy] buy 는 true 또는 false 이어야 합니다 (따옴표 없이).")
     if params.target_pct <= 0:
         raise ConfigError("target_pct 는 0보다 커야 합니다.")
 

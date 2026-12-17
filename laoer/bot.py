@@ -209,6 +209,9 @@ class Bot:
             cash=cash,
             budget_left=max(ZERO, seed - qty * avg),
         )
+        if not self.cfg.params.buy:  # 모든 주문 경로(place·preview·대시보드)가 여기를 지난다
+            plan.orders = plan.sells
+            notes.append("매수 중지 중 (config.toml [strategy] buy = false): 매수 주문을 내지 않습니다.")
         plan.notes[:0] = notes
         return plan, cycle, cash
 
@@ -551,7 +554,7 @@ class Bot:
                     "보유가 0주가 되어 사이클이 끝난 것으로 봅니다.",
                     f"이번 사이클 매수 원가(추정) {usd(done['bought'])} · {done.get('trading_days', 0)}거래일",
                     "실현손익은 토스증권 앱 거래내역에서 확인하세요.",
-                    "다음 정규장부터 새 사이클 첫 매수를 안내합니다.",
+                    "다음 정규장부터 새 사이클 첫 매수를 안내합니다." if self.cfg.params.buy else "매수 중지 중이라 새 사이클을 사지 않습니다.",
                 ],
                 "success",
             )
@@ -579,7 +582,9 @@ class Bot:
             lines.append(f"보유 {qty_str(h.qty)}주 · 평단 {usd(h.avg)} · 평가손익 {pct(h.pl_rate)}")
             lines.append(f"T {t_value(h.qty, h.avg, unit)}/{self.cfg.params.splits} · 1회 매수금 {usd(unit)}")
         else:
-            lines.append("보유 0주 — 다음 정규장에 새 사이클 첫 매수")
+            lines.append("보유 0주 — " + ("다음 정규장에 새 사이클 첫 매수" if self.cfg.params.buy else "매수 중지 중"))
+        if not self.cfg.params.buy:
+            lines.append("⏸ 매수 중지 (config.toml [strategy] buy = false)")
         lines.append(f"현재가 {usd(price)} · 매수가능 {usd(cash)}")
         if cycle:
             lines.append(

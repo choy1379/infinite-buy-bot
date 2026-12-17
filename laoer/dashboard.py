@@ -530,6 +530,7 @@ def build_payload(
         "updatedAt": now.isoformat(),
         "mode": bot.mode_label(),
         "splits": cfg.params.splits,
+        "buyPaused": not cfg.params.buy,
         "targetPct": str(cfg.params.target_pct),
         "bot": {
             "lastError": bot.last_error,

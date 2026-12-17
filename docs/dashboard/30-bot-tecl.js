@@ -142,6 +142,7 @@
     let notice = '';
     if (data.bot && data.bot.lastError) notice = `<div class="notice bad">봇 오류 (${kst(data.bot.lastErrorAt)}): ${esc(data.bot.lastError)}</div>`;
     else if (stale) notice = `<div class="notice warn">${Math.floor((Date.now() - new Date(data.updatedAt)) / 3600000)}시간째 갱신이 없어요. 봇 PC가 꺼졌거나 절전 중일 수 있어요.</div>`;
+    if (data.buyPaused) notice += `<div class="notice warn">⏸ 매수 중지 — 새 매수 주문을 내지 않아요. 익절 매도는 그대로.</div>`;
     el('notice').innerHTML = notice;
   }
 
@@ -187,10 +188,10 @@
       <div class="stat"><div class="label">T값</div>
         <div class="value mono">${t === null ? '0' : t.toFixed(2)}<span class="muted" style="font-size:.9rem"> / ${splits}</span></div>
         <div class="bar ${t !== null && t >= splits / 2 ? 'half' : ''}" role="img" aria-label="자금 사용 ${tPct.toFixed(0)}%"><span style="width:${tPct}%"></span></div>
-        <div class="sub">${phase}</div></div>
+        <div class="sub">${phase}${data.buyPaused ? ' · 매수 중지' : ''}</div></div>
       <div class="stat"><div class="label">사이클</div>
         <div class="value">${c ? `#${c.id}` : '–'}</div>
-        <div class="sub">${c ? `${md(c.started)} 시작 · ${c.tradingDays}거래일째` : '다음 장에 새로 시작'}</div></div>
+        <div class="sub">${c ? `${md(c.started)} 시작 · ${c.tradingDays}거래일째` : data.buyPaused ? '매수 중지' : '다음 장에 새로 시작'}</div></div>
       <div class="stat"><div class="label">다음 주문${ns ? ' ' + kst(ns.orderAt).split(' ')[0] : ''}</div>
         <div class="value mono">${ns ? kst(ns.orderAt).split(' ').pop() : '–'}</div>
         <div class="sub">${ns ? `장 ${kst(ns.start).split(' ').pop()}~${kst(ns.end).split(' ').pop()}` : ''}</div></div>`;
