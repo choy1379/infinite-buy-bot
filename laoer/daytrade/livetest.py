@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import signal
 import sys
 import time
 from datetime import datetime, time as dtime, timezone
@@ -94,6 +95,7 @@ def main() -> int:
     from laoer.config import load_config
     from laoer.toss import TossClient
 
+    signal.signal(signal.SIGINT, signal.SIG_IGN)  # 매수·매도 도중 Ctrl+C 로 끊기면 주문이 주인 없이 남는다
     cfg = load_config(Path("config.toml"))
     toss = TossClient(cfg.toss.client_id, cfg.toss.client_secret, base_url=cfg.toss.base_url,
                       token_path=toss_token_path(cfg), account_seq=cfg.toss.account_seq)
