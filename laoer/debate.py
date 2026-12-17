@@ -128,16 +128,19 @@ def run(market: str, date: str, journal_path: Path, paper: bool, client=None,
 
             def ask(system: str, user: str) -> str:
                 nonlocal cost
-                usd = worst_call(len(system) + len(user))  # 응답을 못 받아도 과금됐을 수 있어 최악으로 센다
+                usd = worst_call(len(system) + len(user))
+                # 부르기 전에 최악으로 적어 둔다: 못 적으면 안 부르고, 도중에 죽거나 응답을 못 받아도 한도에 남는다
+                _add_spent(usage, month, usd)
                 try:
                     r = client.messages.create(
                         model=MODEL, max_tokens=MAX_TOKENS, system=system,
                         messages=[{"role": "user", "content": user}],
                         extra_body={"thinking": {"type": "between_tools"}, "output_config": {"effort": "low"}})
-                    usd = _call_cost(r.usage.input_tokens or 0, r.usage.output_tokens or 0)
+                    actual = _call_cost(r.usage.input_tokens or 0, r.usage.output_tokens or 0)
+                    _add_spent(usage, month, actual - usd)
+                    usd = actual
                 finally:
                     cost += usd
-                    _add_spent(usage, month, usd)
                 text = "".join(b.text for b in r.content if getattr(b, "type", None) == "text").strip()
                 if r.stop_reason not in ("end_turn", "max_tokens") or not text:
                     raise ValueError(f"stop_reason={r.stop_reason}")
@@ -176,8 +179,8 @@ def public(state_subdir: Path, paper: bool, limit: int = 5) -> list[dict]:
     """대시보드용, 최근 날짜 먼저. 날짜마다 끝난 토론이 있으면 그것, 없으면 마지막 줄(건너뜀 이유)."""
     days: dict[str, dict] = {}
     for r in journal.read(Path(state_subdir) / "debate.jsonl"):
-        d = r.get("date")
-        if d and r.get("paper") == paper and (days.get(d) or {}).get("status") != "done":
+        d = r.get("date") if isinstance(r, dict) else None  # 깨진 줄이 대시보드 발행을 막지 않게
+        if isinstance(d, str) and r.get("paper") == paper and (days.get(d) or {}).get("status") != "done":
             days[d] = r
     keep = ("date", "status", "reason", "conclusion", "roles")
     return [{k: days[d][k] for k in keep if k in days[d]} for d in sorted(days, reverse=True)[:limit]]

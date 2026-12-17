@@ -82,6 +82,10 @@ class DebateTest(unittest.TestCase):
         self.assertGreater(r["cost_usd"], 0)
         self.assertNotIn("sk-secret", (self.j.parent / "debate.jsonl").read_text(encoding="utf-8"))
 
+    def test_public_ignores_broken_lines(self):
+        (self.j.parent / "debate.jsonl").write_text('null\n{"date": [1], "paper": true}\n5\n', encoding="utf-8")
+        self.assertEqual(debate.public(self.j.parent, True), [])
+
     def test_no_rows_writes_nothing(self):
         self.assertIsNone(self.run_(Client(), date="2026-12-18"))
         self.assertFalse((self.j.parent / "debate.jsonl").exists())
