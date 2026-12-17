@@ -1092,6 +1092,93 @@ class EngineTest(unittest.TestCase):
         self.assertNotIn("AMD", [c[1] for c in self.toss.placed()])
 
 
+class SellAllAndBrokerStopTest(unittest.TestCase):
+    setUp, make, at, _enter_nvda = EngineTest.setUp, EngineTest.make, EngineTest.at, EngineTest._enter_nvda
+
+    def _live(self):
+        self.oco = None
+
+        def place_oco(**kw):
+            self.toss.calls.append(("oco", kw["symbol"], kw["qty"]))
+            leg = lambda: {"status": "WATCHING", "triggeredOrderId": None}
+            self.oco = {"status": "WATCHING", "first": leg(), "second": leg()}
+            return "c-1"
+
+        def get_conditional(cid):
+            if self.oco is None:
+                raise TossError(404, "not-found", "")
+            return self.oco
+
+        def cancel_conditional(cid):
+            self.toss.calls.append(("oco-cancel", cid))
+            self.oco = None
+
+        self.toss.place_oco, self.toss.get_conditional, self.toss.cancel_conditional = place_oco, get_conditional, cancel_conditional
+        eng = self.make(dry_run=False)
+        self._enter_nvda()
+        self.assertEqual(pos1(eng).oco_id, "c-1")
+        self.assertFalse([c for c in self.toss.placed() if c[2] == "SELL"])
+        self.toss.holdings["NVDA"] = Holding(pos1(eng).qty, "100.2")
+        self.toss.holdings["TECL"] = Holding(205, "190")
+        self.toss.prices["NVDA"] = D("101")
+        return eng
+
+    def test_sell_all_sells_only_daytrade_qty_and_cancels_oco(self):
+        eng = self._live()
+        qty = pos1(eng).qty
+        self.clock.t = et(11, 0)
+        before = len(self.toss.calls)
+        self.assertEqual(eng.sell_all(), [])
+        acts = [c for c in self.toss.calls[before:] if c[0] in ("place", "cancel", "oco", "oco-cancel")]
+        self.assertEqual([c[0] for c in acts], ["oco-cancel", "place"])
+        self.assertEqual(acts[1][1:5], ("NVDA", "SELL", "MARKET", qty))
+        self.assertEqual(eng.positions, [])
+        self.assertTrue(eng.state["day"]["entry_blocked"])
+
+    def test_sell_all_outside_regular_hours_touches_nothing(self):
+        eng = self._live()
+        self.clock.t = et(17, 0)
+        before = len(self.toss.calls)
+        self.assertIn("정규장이 아니라", " ".join(eng.sell_all()))
+        self.assertFalse([c for c in self.toss.calls[before:] if c[0] in ("place", "cancel", "oco-cancel")])
+        self.assertEqual(pos1(eng).oco_id, "c-1")
+
+    def test_sell_all_never_sells_tecl_even_if_in_state(self):
+        eng = self._live()
+        pos1(eng).symbol = "TECL"
+        eng.save()
+        self.toss.holdings["TECL"] = Holding(pos1(eng).qty, "190")
+        self.clock.t = et(11, 0)
+        self.assertIn("TECL", " ".join(eng.sell_all()))
+        self.assertFalse([c for c in self.toss.placed() if c[2] == "SELL"])
+
+    def test_paper_sell_all_sends_nothing(self):
+        eng = self.make()
+        self._enter_nvda()
+        self.clock.t = et(11, 0)
+        self.assertEqual(eng.sell_all(), [])
+        self.assertEqual(eng.positions, [])
+        self.assertEqual(self.toss.placed(), [])
+
+    def test_stop_fired_while_bot_was_off_is_closed_not_orphaned(self):
+        eng = self._live()
+        qty = pos1(eng).qty
+        self.toss.orders["srv"] = {"symbol": "NVDA", "side": "SELL", "qty": qty, "price": D("96.53"), "status": "PENDING",
+                                   "filled": 0, "avg": None, "cid": None}
+        self.toss.fill("srv", qty, "98.4")
+        self.oco = {"status": "COMPLETED", "first": {"status": "CANCELED"},
+                    "second": {"status": "COMPLETED", "triggeredOrderId": "srv"}}
+        del self.toss.holdings["NVDA"]
+        eng = self.make(dry_run=False)
+        self.clock.t = et(11, 0)
+        eng.reconcile()
+        self.assertFalse(eng.state["orphans"])
+        self.at(et(11, 0, 5))
+        self.assertIsNone(pos1(eng))
+        self.assertFalse([c for c in self.toss.placed() if c[2] == "SELL"])
+        self.assertTrue(any("손절" in m.text() for m in self.cap.msgs))
+
+
 class Killed(BaseException):
     """프로세스 강제 종료 흉내 (_stage 의 except Exception 을 빠져나간다)."""
 

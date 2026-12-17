@@ -174,7 +174,7 @@ def cmd_daytrade(cfg: Config, args) -> int:
     if args.revert and live:
         print(f"단타 프로세스(PID {live})가 돌고 있어 되돌리지 않습니다. 먼저 stop-daytrade.cmd 로 멈추세요.")
         return 1
-    if not (args.status or args.revert) and live:
+    if not (args.status or args.revert) and live:  # --sell-all 도 여기서 막힌다
         print(f"단타가 이미 실행 중입니다 (PID {live}). 중복 실행하지 않습니다.")
         return 1
     toss = TossClient(
@@ -189,6 +189,12 @@ def cmd_daytrade(cfg: Config, args) -> int:
         print(revert(eng.ledger))
     elif args.status:
         print(eng.status().text())
+    elif args.sell_all:
+        problems = eng.sell_all()
+        print(eng.status().text())
+        for p in problems:
+            print(f"[!] {p}")
+        return 3 if eng.busy() else (1 if problems else 0)  # 3: 아직 든 게 있음 — cmd 가 봇을 다시 켜 감시를 잇는다
     elif args.once:
         try:
             eng.refuse_if_other_mode()
@@ -389,6 +395,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--status", action="store_true", help="상태만 보여줌 (주문 없음)")
     p.add_argument("--revert", action="store_true", help="주간 자기조정을 직전 설정으로 되돌림 (단타가 멈춘 상태에서만)")
     p.add_argument("--once", action="store_true", help="시작 정리 + 한 번 확인 + 상태 출력 후 종료 (모의 리허설용, dry_run = true 일 때만)")
+    p.add_argument("--sell-all", action="store_true", help="단타 보유분만 걸린 주문을 취소하고 전부 시장가로 팜 (단타가 멈춘 상태에서. sell-stop-daytrade.cmd)")
     p.add_argument("--enabled-check", action="store_true", help=argparse.SUPPRESS)  # start.cmd 용: 켜져 있으면 0, 아니면 1
     p = sub.add_parser("krtrade", help="국장 단타 봇 (미장 단타·TECL 봇과 별도 프로세스, 모의 체결만). 인자 없이 쓰면 상시 실행")
     p.add_argument("--status", action="store_true", help="상태만 보여줌")

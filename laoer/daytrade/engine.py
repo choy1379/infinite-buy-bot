@@ -40,7 +40,7 @@ from laoer.state import State
 from laoer.toss import OPEN_STATUSES, TossError
 
 from . import messages as M
-from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, _fill, client_id
+from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, _fill, client_id, triggered_orders
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import Skill, SkillError, to_ny
@@ -1029,6 +1029,9 @@ class DayTrader:
             try:
                 pos = self._swap(pos, self.broker.arm_target(pos))
                 self.save()
+                if pos.target_order_id and not pos.oco_id and hasattr(self.toss, "place_oco"):
+                    self._send(Message(f"[단타] {pos.symbol} 증권사 손절을 못 걸었습니다 (토스 거절)",
+                                       ["목표 주문만 걸림. 손절은 봇이 켜져 있는 동안만 됩니다."], "warn"))
                 return pos
             except TossError as e:
                 err = e
@@ -1141,7 +1144,7 @@ class DayTrader:
         """목표 주문 ID 가 없는 실거래 포지션: 1분에 한 번 미체결 목록에서 이 포지션의 목표 주문을 다시 찾는다
         (접수됐는데 응답을 못 받은 주문이 수량을 묶어 손절을 막지 않게)."""
         now = self.clock()
-        if self.paper or pos.target_order_id or pos.exit_order_id or now >= flat_by:
+        if self.paper or pos.oco_id or pos.target_order_id or pos.exit_order_id or now >= flat_by:
             return
         last = self._tp_lookup_at.get(pos.symbol)
         if last and now - last < TARGET_LOOKUP_EVERY:
@@ -1225,7 +1228,7 @@ class DayTrader:
         self.state["entry_watch"] = None
         self.save()
         pos = self._by_entry(ew["order_id"])
-        if pos and pos.target_order_id is None and pos.exit_qty == 0 and pos.exit_order_id is None \
+        if pos and pos.target_order_id is None and pos.oco_id is None and pos.exit_qty == 0 and pos.exit_order_id is None \
                 and self.clock() < _t(pos.flat_by):
             self._arm(pos)
 
@@ -1284,7 +1287,14 @@ class DayTrader:
                 h = self.toss.holding(pos.symbol)
                 held = int(h.qty) if h else 0
                 unrecorded = 0
-                for oid in (pos.target_order_id, pos.exit_order_id):
+                triggered = []  # 꺼져 있는 동안 조건주문(손절·목표)이 발동해 팔렸을 수 있다
+                if pos.oco_id:
+                    try:
+                        triggered = triggered_orders(self.toss.get_conditional(pos.oco_id))
+                    except TossError as err:
+                        if err.status != 404:
+                            raise
+                for oid in (pos.target_order_id, pos.exit_order_id, *triggered):
                     if oid:
                         unrecorded += _fill(self.toss.get_order(oid))[0]
             except Exception as e:  # noqa: BLE001 — 확인 못 하면 감시는 이어간다 (손절이 우선)
@@ -1298,12 +1308,50 @@ class DayTrader:
                          "토스 앱에서 직접 확인·정리하세요. 이 종목은 단타 대상에서 빠집니다."]
                 if pos.target_order_id:
                     lines.append(f"목표 지정가 매도 주문 {pos.target_order_id} 가 토스에 남아 있을 수 있음 — 직접 취소하세요")
+                if pos.oco_id:
+                    lines.append(f"목표·손절 조건주문 {pos.oco_id} 가 토스에 남아 있을 수 있음 — 직접 취소하세요")
                 self._send(Message(f"[단타] 재시작: {pos.symbol} 수량 불일치 — 손대지 않습니다", lines, "warn"))
                 return
         flat = self.clock() >= _t(pos.flat_by)
         what = "청산 시각이 지나 바로 매도합니다" if flat else "감시 재개"
         self._send(Message(f"[단타] 재시작: {pos.symbol} {remaining}주 {what}",
                            [f"손절 {M.usd(pos.stop)} · 목표 {M.usd(pos.target)}"], "warn"))
+
+    # ------------------------------------------------------------------ 전량 매도
+
+    def sell_all(self) -> list[str]:
+        """단타 봇이 멈춘 상태에서: 이 모드의 단타 포지션만 걸린 주문을 취소하고 시장가로 판다. 문제 목록을 돌려준다 (없으면 []).
+        파는 종목·수량은 엔진 상태에서만 온다 (계좌 보유를 훑지 않음) — TECL 과 사용자가 든 종목은 대상이 아니다."""
+        problems = [p] if (p := self.other_mode_problem()) else []
+        if not self.paper and self.busy():
+            now = self.clock()
+            if not any(s.start <= now < s.end for s in self._sessions()):
+                # 시장가는 정규장에서만 된다. 손절 조건주문을 먼저 걷고 못 팔면 더 나쁘니 아무것도 건드리지 않는다
+                return problems + ["미국 정규장이 아니라 시장가로 못 팝니다. 아무것도 건드리지 않았습니다 (걸린 손절도 그대로)."]
+        self.reconcile()
+        if self.state.get("entry_watch"):
+            self._watch_entry_order()
+        if self.state.get("day"):
+            self.state["day"]["entry_blocked"] = True  # 오늘 다시 켜도 새로 사지 않는다
+            self.save()
+        for pos in list(self.positions):
+            if pos.symbol.upper() == self.cfg.symbol.upper():
+                problems.append(f"{pos.symbol}: TECL 봇 종목이라 팔지 않습니다 — 상태 파일 확인")
+                continue
+            try:
+                price = self.broker.flatten(pos, "manual")
+            except Exception as e:  # noqa: BLE001 — 한 종목 실패가 나머지 매도를 막지 않게
+                log.exception("%s 전량 매도 실패", pos.symbol)
+                problems.append(f"{pos.symbol}: 못 팔았습니다 ({e}) — 손절 주문이 풀렸을 수 있음, 토스 앱 확인")
+                continue
+            finally:
+                self.save()
+            self._close(pos, "manual", price)
+        if self.state.get("entry_watch") or self.state.get("pending_entry"):
+            problems.append("확인이 안 끝난 매수 주문이 있습니다 — 토스 앱 확인")
+        for o in self.state.get("orphans") or []:
+            problems.append(f"{o.get('symbol')}: 수량 불일치 기록이라 손대지 않았습니다 — 토스 앱 확인")
+        return problems
 
     # ------------------------------------------------------------------ 루프
 

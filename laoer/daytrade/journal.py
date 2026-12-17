@@ -245,7 +245,7 @@ def stats(rows: list[dict]) -> dict:
 SLIP_PCT = 0.30   # 신호 봉 종가보다 이만큼(%) 넘게 벗어나 체결되면 이상 거래
 NEAR_STOP_R = -0.8  # 손절로 끝나지 않았는데 MAE 가 이만큼 내려갔으면 손절 근처
 GIVEBACK_R = 1.0  # MFE 가 청산 R 보다 이만큼 크면 수익을 많이 돌려줌
-REASON_KO = {"target": "목표가", "stop": "손절", "flat": "마감 정리"}
+REASON_KO = {"target": "목표가", "stop": "손절", "flat": "마감 정리", "manual": "전량 매도"}
 
 
 def _f(v) -> float | None:

@@ -38,8 +38,7 @@ OPEN_STATUSES = {"PENDING", "PARTIAL_FILLED", "PENDING_CANCEL", "PENDING_REPLACE
 # POST /api/v1/orders 의 orderType 은 LIMIT/MARKET 만, timeInForce 는 DAY/CLS/OPG.
 # 미국 주식 시장가 매도(MARKET + SELL)는 가능 (price 는 보내면 400).
 MARKET_SELL_SUPPORTED = True
-# 일반 주문에 STOP 유형은 없다. 서버 조건주문(POST /api/v1/conditional-orders)은 있지만
-# 이 클라이언트는 쓰지 않고, 봇이 직접 손절을 감시한다.
+# 일반 주문에 STOP 유형은 없다. 손절은 서버 조건주문(place_oco)으로 걸고, 봇 감시는 보조.
 STOP_ORDER_SUPPORTED = False
 
 
@@ -183,6 +182,10 @@ class TossClient:
         if self._access_token and (not force or (stale and self._access_token != stale)):
             return self._access_token
         cached = self._load_cached_token()
+        if stale and (not cached or cached == stale):
+            # 다른 프로세스(국장 스킬은 파일을 지우고 새로 받는다)가 새 토큰을 적는 중일 수 있다: 바로 받으면 서로 밀어낸다
+            self._sleep(1)
+            cached = self._load_cached_token()
         if cached and cached != stale:
             self._access_token = cached
         else:
@@ -203,7 +206,7 @@ class TossClient:
         url = self.base_url + path
         if params:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-        reauthed = False
+        reauths = 0
         attempt = 0
         while True:
             attempt += 1
@@ -232,8 +235,10 @@ class TossClient:
 
             if 200 <= status < 300:
                 return payload
-            if status == 401 and auth and not reauthed:
-                reauthed = True
+            # 3개 봇이 동시에 다시 받으면 방금 읽은 토큰도 무효일 수 있어 몇 번 더 본다 (401 은 처리 전 거절이라 주문도 안전)
+            if status == 401 and auth and reauths < 3:
+                reauths += 1
+                attempt -= 1
                 self._token(force=True, stale=token)
                 continue
             if status == 429 and attempt < self.max_attempts:
@@ -380,6 +385,21 @@ class TossClient:
             body["price"] = format(price, "f")
         # clientOrderId 가 10분간 멱등 키라서 재시도해도 중복 주문이 생기지 않는다.
         return self._call("POST", "/api/v1/orders", json_body=body, account=True)["result"]["orderId"]
+
+    def place_oco(self, *, symbol: str, qty: int, target: Decimal, stop: Decimal, stop_limit: Decimal,
+                  expire: str, client_order_id: str) -> str:
+        """목표·손절 매도 한 묶음(OCO): 한쪽 감시가에 닿으면 그 지정가 주문을 내고 다른 쪽은 서버가 취소한다."""
+        leg = lambda trigger, price: {"orderSide": "SELL", "triggerPrice": format(trigger, "f"), "orderPrice": format(price, "f")}
+        body = {"clientOrderId": client_order_id, "symbol": symbol, "type": "OCO", "quantity": str(int(qty)),
+                "orderType": "LIMIT", "expireDate": expire, "first": leg(target, target), "second": leg(stop, stop_limit)}
+        return self._call("POST", "/api/v1/conditional-orders", json_body=body, account=True)["result"]["conditionalOrderId"]
+
+    def get_conditional(self, conditional_id: str) -> dict:
+        path = "/api/v1/conditional-orders/" + urllib.parse.quote(conditional_id, safe="")
+        return self._call("GET", path, account=True)["result"]
+
+    def cancel_conditional(self, conditional_id: str) -> None:
+        self._call("DELETE", "/api/v1/conditional-orders/" + urllib.parse.quote(conditional_id, safe=""), account=True)
 
     def get_order(self, order_id: str) -> dict:
         path = "/api/v1/orders/" + urllib.parse.quote(order_id, safe="")

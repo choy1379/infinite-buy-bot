@@ -106,6 +106,132 @@ def pos(**kw):
     return Position(**base)
 
 
+class OcoToss(FakeToss):
+    """조건주문까지 되는 가짜 토스. trigger() 로 한쪽 다리를 발동시켜 지정가 매도 주문을 만든다."""
+
+    def __init__(self):
+        super().__init__()
+        self.oco: dict | None = None
+        self.oco_error: TossError | None = None
+
+    def place_oco(self, **kw):
+        self.calls.append(("oco", kw))
+        if self.oco_error:
+            raise self.oco_error
+        leg = lambda: {"status": "WATCHING", "triggeredOrderId": None}
+        self.oco = {"status": "WATCHING", "first": leg(), "second": leg()}
+        return "c-1"
+
+    def get_conditional(self, cid):
+        if self.oco is None:
+            raise TossError(404, "not-found", "")
+        return self.oco
+
+    def cancel_conditional(self, cid):
+        self.calls.append(("oco-cancel", cid))
+        self.oco = None
+
+    def trigger(self, leg, price, filled=0):
+        other = "second" if leg == "first" else "first"
+        oid = f"oid-{len(self.orders) + 1}"
+        self.orders[oid] = {"symbol": "NVDA", "side": "SELL", "qty": 10, "price": D(price), "type": "LIMIT",
+                            "status": "PENDING", "filled": 0, "avg": None, "cid": None}
+        if filled:
+            self.fill(oid, filled, D(price))
+        self.oco["status"] = "ORDERED"
+        self.oco[leg] = {"status": "ORDERED", "triggeredOrderId": oid}
+        self.oco[other] = {"status": "CANCELED", "triggeredOrderId": None}
+        return oid
+
+
+class OcoTests(unittest.TestCase):
+    def setUp(self):
+        self.clock, self.toss = Clock(), OcoToss()
+        self.b = DtBroker(self.toss, self.clock, self.clock.sleep)
+        self.p = self.b.arm_target(pos())
+
+    def test_arm_places_one_oco_and_no_plain_order(self):
+        kw = self.toss.calls[0][1]
+        self.assertEqual((kw["qty"], kw["target"], kw["stop"], kw["stop_limit"]), (10, D("104"), D("98"), D("96.04")))
+        self.assertEqual(kw["client_order_id"], "dt-20261215-NVDA-1-oco")
+        self.assertEqual(kw["expire"], "2026-12-23")  # KST 날짜 + 7일
+        self.assertEqual((self.p.oco_id, self.p.target_order_id, self.toss.placed()), ("c-1", None, []))
+
+    def test_definite_reject_falls_back_to_limit_target(self):
+        self.toss.oco_error = TossError(400, "invalid-request", "")
+        p = self.b.arm_target(pos())
+        self.assertIsNone(p.oco_id)
+        self.assertEqual(self.toss.placed("SELL")[0][2:5], ("LIMIT", 10, D("104")))
+
+    def test_ambiguous_error_places_nothing_else(self):
+        self.toss.oco_error = TossError(0, "network-error", "")
+        with self.assertRaises(TossError):
+            self.b.arm_target(pos())
+        self.assertEqual(self.toss.placed(), [])
+
+    def test_server_stop_filled(self):
+        self.toss.trigger("second", "97.5", filled=10)
+        self.assertEqual(self.b.check(self.p, FLAT_BY), ("stop", D("97.5")))
+        self.assertEqual(self.toss.placed(), [])
+
+    def test_server_target_filled(self):
+        self.toss.trigger("first", "104", filled=10)
+        self.assertEqual(self.b.check(self.p, FLAT_BY), ("target", D("104")))
+
+    def test_price_over_target_waits_for_server(self):
+        self.toss.last_price = D("105")
+        self.assertIsNone(self.b.check(self.p, FLAT_BY))
+        self.assertEqual(self.toss.placed(), [])
+
+    def test_bot_stop_cancels_oco_before_market_sell(self):
+        self.toss.last_price = D("97")
+        self.assertEqual(self.b.check(self.p, FLAT_BY), ("stop", D("99")))
+        kinds = [c[0] for c in self.toss.calls if c[0] in ("oco-cancel", "place")]
+        self.assertEqual(kinds, ["oco-cancel", "place"])
+
+    def test_target_leg_open_partial_then_stop_sells_only_the_rest(self):
+        oid = self.toss.trigger("first", "104", filled=4)
+        self.toss.last_price = D("97")
+        reason, price = self.b.check(self.p, FLAT_BY)
+        self.assertIn(("cancel", oid), self.toss.calls)
+        self.assertEqual(self.toss.placed("SELL")[0][2:4], ("MARKET", 6))
+        self.assertEqual((reason, price), ("stop", (4 * D("104") + 6 * D("99")) / 10))
+
+    def test_fill_during_cancel_is_not_sold_twice(self):
+        def cancel(cid):  # 취소 직전에 서버 손절이 발동·전량 체결
+            self.toss.trigger("second", "97.8", filled=10)
+            raise TossError(409, "conflict", "")
+        self.toss.cancel_conditional = cancel
+        self.assertEqual(self.b.flatten(self.p, "stop"), D("97.8"))
+        self.assertEqual(self.toss.placed(), [])
+
+    def test_cancel_unconfirmed_holds_the_sell(self):
+        self.toss.cancel_conditional = lambda cid: (_ for _ in ()).throw(TossError(409, "conflict", ""))
+        with self.assertRaises(BrokerError):
+            self.b.flatten(self.p, "stop")
+        self.assertEqual(self.toss.placed(), [])
+        self.assertEqual(self.p.oco_id, "c-1")
+
+    def test_flat_by_cancels_oco(self):
+        self.clock.t = FLAT_BY
+        self.assertEqual(self.b.check(self.p, FLAT_BY)[0], "flat")
+        self.assertIn(("oco-cancel", "c-1"), self.toss.calls)
+
+    def test_oco_gone_outside_falls_back_to_price_watch(self):
+        self.toss.oco = None
+        self.toss.last_price = D("105")
+        self.assertEqual(self.b.check(self.p, FLAT_BY)[0], "target")
+
+    def test_paper_never_touches_toss_orders(self):
+        toss = OcoToss()
+        b = PaperBroker(toss, self.clock, self.clock.sleep)
+        p = b.arm_target(pos())
+        toss.last_price = D("90")
+        self.assertEqual(b.check(p, FLAT_BY)[0], "stop")
+        b.flatten(p, "manual")
+        self.assertEqual({c[0] for c in toss.calls}, {"price"})
+
+
 class EntryTests(unittest.TestCase):
     def test_entry_timeout_cancels(self):
         b, toss, clock = make()

@@ -1,9 +1,9 @@
 """단타 주문·감시. 실거래(`DtBroker`)와 모의(`PaperBroker`)가 같은 인터페이스를 쓴다.
 
 - 진입: 지정가 매수 DAY, `timeout_sec` 안에 다 안 차면 취소하고 체결분만 Position 으로.
-- 목표: 지정가 매도 DAY (`arm_target`).
+- 목표·손절: 토스 OCO 조건주문 하나 (`arm_target`). 봇·PC 가 꺼져도 손절된다. 토스가 거절하면 목표 지정가 매도 DAY 만.
 - 감시: `check` 한 번 = 한 번 조회. 청산 시각/목표 체결/손절가 이하를 본다.
-- 청산: 목표 주문을 취소(그 사이 체결분은 반영)하고 남은 수량을 시장가 매도.
+- 청산: OCO·목표 주문을 취소(그 사이 체결분은 반영)하고 남은 수량을 시장가 매도.
 
 Position 은 청산 중 체결분(`exit_qty`, `exit_amount`)을 제자리에서 쌓는다. 그래서 청산이
 중간에 실패해 예외가 나도 같은 Position 으로 `flatten` 을 다시 부르면 남은 수량만 판다.
@@ -15,8 +15,8 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime
-from decimal import Decimal
+from datetime import datetime, timedelta, timezone
+from decimal import ROUND_DOWN, Decimal
 from typing import Callable
 
 from laoer.toss import MARKET_SELL_SUPPORTED, OPEN_STATUSES, TossError
@@ -33,6 +33,24 @@ SELL_POLL_SEC = 1
 SELL_WAIT_SEC = 30
 CANCEL_WAIT_SEC = 10
 ZERO = Decimal(0)
+# shortcut: 조건주문 OCO 는 지정가만 돼서 손절 지정가를 감시가보다 2% 낮게 둔다. 그보다 큰 갭 하락은 안 팔리고 봇 감시가 판다.
+STOP_LIMIT_SLIP = Decimal("0.02")
+OCO_DAYS = 7  # 조건주문 만료일: 봇이 며칠 꺼져 있어도 손절이 남게
+KST = timezone(timedelta(hours=9))
+LEG_LIVE = {"WATCHING", "PAUSED", "ORDERING", "ORDERED", "HOLDING"}
+
+
+def _tick_down(p: Decimal) -> Decimal:
+    return p.quantize(Decimal("0.01") if p >= 1 else Decimal("0.0001"), rounding=ROUND_DOWN)
+
+
+def _legs(d: dict) -> list[dict]:
+    return [d[k] for k in ("first", "second") if d.get(k)]
+
+
+def triggered_orders(d: dict) -> list[str]:
+    """조건주문 조회 결과 → 발동해서 생긴 주문 ID 들."""
+    return [str(leg["triggeredOrderId"]) for leg in _legs(d) if leg.get("triggeredOrderId")]
 
 
 class BrokerError(Exception):
@@ -67,6 +85,7 @@ class Position:
     last_at: str | None = None
     basis: dict | None = None     # 진입 근거 (판단에 쓴 값, 거래 기록·알림·대시보드용). 재시작으로 이어받은 건 없음
     flat_by: str | None = None    # 이 포지션을 다 팔 시각 (ISO). 여러 종목을 같이 들어서 포지션마다
+    oco_id: str | None = None     # 토스에 걸린 목표·손절 조건주문 (실거래)
 
 
 def client_id(date: str, symbol: str, n: int, leg: str) -> str:
@@ -187,6 +206,20 @@ class DtBroker(_Base):
                         fees=_fees(od))
 
     def arm_target(self, pos: Position) -> Position:
+        if hasattr(self.toss, "place_oco"):
+            stop = _tick_down(pos.stop)
+            try:
+                oco = self.toss.place_oco(
+                    symbol=pos.symbol, qty=pos.qty - pos.exit_qty, target=_tick_down(pos.target), stop=stop,
+                    stop_limit=_tick_down(stop * (1 - STOP_LIMIT_SLIP)),
+                    expire=str(self.clock().astimezone(KST).date() + timedelta(days=OCO_DAYS)),
+                    client_order_id=client_id(_date(pos), pos.symbol, pos.n, "oco"))
+            except TossError as err:
+                if not 400 <= err.status < 500 or err.status in (408, 409, 429):  # 접수됐을 수 있음: 같은 ID 로 재시도
+                    raise
+                log.warning("%s 조건주문(손절) 거절, 목표 주문만 건다: %s", pos.symbol, err)
+            else:
+                return replace(pos, oco_id=oco)
         oid = self.toss.place_order(symbol=pos.symbol, side="SELL", tif="DAY", qty=pos.qty - pos.exit_qty,
                                     price=pos.target, client_order_id=client_id(_date(pos), pos.symbol, pos.n, "tp"))
         return replace(pos, target_order_id=oid)
@@ -195,6 +228,10 @@ class DtBroker(_Base):
         """한 번 조회. 청산했으면 (사유, 전체 수량 평균 청산가). 조회 실패는 None (stale 플래그 갱신)."""
         if self.clock() >= flat_by:
             return "flat", self.flatten(pos, "flat")
+        if pos.oco_id:
+            res = self._check_oco(pos)
+            if res:
+                return res
         if pos.target_order_id:
             try:
                 od = self.toss.get_order(pos.target_order_id)
@@ -215,15 +252,80 @@ class DtBroker(_Base):
             return None
         if p <= pos.stop:
             return "stop", self.flatten(pos, "stop")
-        if not pos.target_order_id and pos.target > 0 and p >= pos.target:
+        if not pos.target_order_id and not pos.oco_id and pos.target > 0 and p >= pos.target:
             return "target", self.flatten(pos, "target")
         return None
+
+    def _get_oco(self, oid: str) -> dict | None:
+        try:
+            return self.toss.get_conditional(oid)
+        except TossError as err:
+            if err.status == 404:
+                return None
+            raise
+
+    def _check_oco(self, pos: Position) -> tuple[str, Decimal] | None:
+        """토스에서 발동·체결됐는지 한 번 본다. 조회 실패는 None (손절 가격 감시는 이어간다)."""
+        try:
+            d = self._get_oco(pos.oco_id)
+            if d is None:
+                log.warning("%s 조건주문 %s 가 없음 (밖에서 취소됨), 봇 감시만", pos.symbol, pos.oco_id)
+                pos.oco_id = None
+                return None
+            for key, reason in (("first", "target"), ("second", "stop")):
+                oid = (d.get(key) or {}).get("triggeredOrderId")
+                if not oid:
+                    continue
+                od = self.toss.get_order(oid)
+                done = _fill(od)[0] >= pos.qty - pos.exit_qty
+                if done or od.get("status") not in OPEN_STATUSES:  # 열린 일부 체결은 flatten 이 정산한다
+                    self._record_od(pos, od)
+                    pos.oco_id = None
+                return (reason, self._exit_price(pos)) if done else None
+            if d.get("status") in ("COMPLETED", "EXPIRED"):
+                pos.oco_id = None
+        except Exception as err:  # noqa: BLE001
+            log.warning("%s 조건주문 %s 조회 실패: %s", pos.symbol, pos.oco_id, err)
+        return None
+
+    def _close_oco(self, pos: Position, reason: str) -> None:
+        """조건주문을 취소하고, 이미 발동해 생긴 주문은 닫아 체결분을 반영한다. 확인 못 하면 BrokerError (매도 보류)."""
+        oid = pos.oco_id
+        d = self._get_oco(oid)
+        if d is not None and not triggered_orders(d):
+            deleted = False
+            try:
+                self.toss.cancel_conditional(oid)
+                deleted = True
+            except TossError as err:
+                if err.status not in (400, 404, 409):
+                    raise
+                log.warning("조건주문 %s 취소 실패: %s", oid, err)
+            start = self.clock()
+            while True:  # 취소와 발동이 겹쳤는지 다시 읽는다
+                d = self._get_oco(oid)
+                if d is None or triggered_orders(d):
+                    break
+                live = {leg.get("status") for leg in _legs(d)} & LEG_LIVE
+                if not live or (deleted and not live & {"ORDERING", "ORDERED"}):
+                    break
+                if (self.clock() - start).total_seconds() >= CANCEL_WAIT_SEC:
+                    raise BrokerError(f"조건주문(손절) {oid} 취소 미확인 — 매도 보류 ({reason})", order_id=oid)
+                self.sleep(SELL_POLL_SEC)
+        for t in triggered_orders(d) if d else []:
+            od = self._cancel_and_settle(t)
+            if od.get("status") in OPEN_STATUSES:
+                raise BrokerError(f"조건주문이 낸 매도 {t} 취소 미확인 — 매도 보류 ({reason})", order_id=t)
+            self._record_od(pos, od)
+        pos.oco_id = None
 
     def flatten(self, pos: Position, reason: str) -> Decimal:
         """목표 주문 취소(체결분 반영) → 남은 수량 시장가 매도 → 전체 평균 청산가. 실패 시 BrokerError/TossError.
         청산 매도 주문 ID 는 접수 즉시 pos 에 적으므로, 어디서 실패하든 다시 부르면 그 주문부터 정리한다."""
         if pos.exit_order_id:
             self._settle_exit(pos, reason)
+        if pos.oco_id:  # 먼저 걷는다: 조건주문과 시장가 매도가 둘 다 나가지 않게
+            self._close_oco(pos, reason)
         if pos.target_order_id:
             od = self._cancel_and_settle(pos.target_order_id)
             if od.get("status") in OPEN_STATUSES:

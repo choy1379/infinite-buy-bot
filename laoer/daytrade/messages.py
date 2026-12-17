@@ -13,7 +13,7 @@ from laoer.notify import Message
 REASON_MAX = 200
 REVIEW_MAX = 1500
 NOTE_MAX = 300
-EXIT_LABELS = {"target": "목표 도달", "stop": "손절", "flat": "장 마감 전 청산"}
+EXIT_LABELS = {"target": "목표 도달", "stop": "손절", "flat": "장 마감 전 청산", "manual": "전량 매도 명령"}
 
 
 def usd(v) -> str:

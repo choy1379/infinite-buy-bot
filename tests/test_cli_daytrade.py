@@ -11,7 +11,7 @@ from laoer import __main__ as cli
 
 
 def args(**k):
-    return SimpleNamespace(**{"status": False, "revert": False, "once": False, **k})
+    return SimpleNamespace(**{"status": False, "revert": False, "once": False, "sell_all": False, **k})
 
 
 def cfg(tmp, dt):

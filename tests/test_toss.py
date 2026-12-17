@@ -197,6 +197,33 @@ class TossClientTest(unittest.TestCase):
         self.assertEqual(c.price("TECL"), D("101.25"))
         self.assertEqual(self.fake.tokens_issued, 2)
 
+    def test_survives_token_revoked_again_right_after_reread(self):
+        # 다른 봇이 연달아 두 번 새로 받은 상황: 파일에서 읽은 토큰마저 무효여도 최신 토큰까지 따라간다
+        c = self.client()
+        c.price("TECL")
+        path = Path(self.tmp.name) / "tok.json"
+        waits = []
+
+        def sleep(sec):  # 기다리는 동안 다른 프로세스가 최신 토큰을 적는다
+            waits.append(sec)
+            path.write_text(json.dumps({"access_token": "latest", "expires_at": time.time() + 3600}))
+
+        c._sleep = sleep
+        path.write_text(json.dumps({"access_token": "already-revoked", "expires_at": time.time() + 3600}))
+        self.fake.valid_token = "latest"
+        self.assertEqual(c.price("TECL"), D("101.25"))
+        self.assertEqual((waits, self.fake.tokens_issued), ([1], 1))
+
+    def test_waits_for_token_file_deleted_by_kr_skill(self):
+        c = self.client()
+        c.price("TECL")
+        path = Path(self.tmp.name) / "tok.json"
+        path.unlink()
+        c._sleep = lambda sec: path.write_text(json.dumps({"access_token": "from-kr", "expires_at": time.time() + 3600}))
+        self.fake.valid_token = "from-kr"
+        self.assertEqual(c.price("TECL"), D("101.25"))
+        self.assertEqual(self.fake.tokens_issued, 1)
+
     def test_candles_follow_next_before_until_since(self):
         kst = timezone(timedelta(hours=9))
 
