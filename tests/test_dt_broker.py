@@ -154,8 +154,13 @@ class OcoTests(unittest.TestCase):
         kw = self.toss.calls[0][1]
         self.assertEqual((kw["qty"], kw["target"], kw["stop"], kw["stop_limit"]), (10, D("104"), D("98"), D("96.04")))
         self.assertEqual(kw["client_order_id"], "dt-20261215-NVDA-1-oco")
-        self.assertEqual(kw["expire"], "2026-12-23")  # KST 날짜 + 7일
+        self.assertEqual(kw["expire"], "2026-12-16")  # flat_by 없으면 오늘 (T0 = KST 12-16 00:00)
         self.assertEqual((self.p.oco_id, self.p.target_order_id, self.toss.placed()), ("c-1", None, []))
+
+    def test_oco_expires_with_the_session_not_days_later(self):
+        self.clock.t = T0 - timedelta(hours=1)  # KST 12-15 23:00 진입, 청산은 KST 12-16 05:55
+        self.b.arm_target(pos(flat_by=FLAT_BY.isoformat()))
+        self.assertEqual(self.toss.calls[-1][1]["expire"], "2026-12-16")
 
     def test_definite_reject_falls_back_to_limit_target(self):
         self.toss.oco_error = TossError(400, "invalid-request", "")

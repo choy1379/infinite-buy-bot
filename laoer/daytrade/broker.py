@@ -1,7 +1,7 @@
 """단타 주문·감시. 실거래(`DtBroker`)와 모의(`PaperBroker`)가 같은 인터페이스를 쓴다.
 
 - 진입: 지정가 매수 DAY, `timeout_sec` 안에 다 안 차면 취소하고 체결분만 Position 으로.
-- 목표·손절: 토스 OCO 조건주문 하나 (`arm_target`). 봇·PC 가 꺼져도 손절된다. 토스가 거절하면 목표 지정가 매도 DAY 만.
+- 목표·손절: 토스 OCO 조건주문 하나, 그 세션까지만 (`arm_target`). 세션 중에 봇·PC 가 꺼져도 손절된다. 토스가 거절하면 목표 지정가 매도 DAY 만.
 - 감시: `check` 한 번 = 한 번 조회. 청산 시각/목표 체결/손절가 이하를 본다.
 - 청산: OCO·목표 주문을 취소(그 사이 체결분은 반영)하고 남은 수량을 시장가 매도.
 
@@ -35,7 +35,6 @@ CANCEL_WAIT_SEC = 10
 ZERO = Decimal(0)
 # shortcut: 조건주문 OCO 는 지정가만 돼서 손절 지정가를 감시가보다 2% 낮게 둔다. 그보다 큰 갭 하락은 안 팔리고 봇 감시가 판다.
 STOP_LIMIT_SLIP = Decimal("0.02")
-OCO_DAYS = 7  # 조건주문 만료일: 봇이 며칠 꺼져 있어도 손절이 남게
 KST = timezone(timedelta(hours=9))
 LEG_LIVE = {"WATCHING", "PAUSED", "ORDERING", "ORDERED", "HOLDING"}
 
@@ -208,11 +207,16 @@ class DtBroker(_Base):
     def arm_target(self, pos: Position) -> Position:
         if hasattr(self.toss, "place_oco"):
             stop = _tick_down(pos.stop)
+            # 스킬: 손절·목표는 day 주문으로 종가에 끝난다. 토스는 세션을 못 고르고 만료도 날짜 단위라
+            # 청산 시각의 KST 날짜까지만 둔다 (평소엔 flatten 이 청산 시각에 먼저 취소)
+            expire = self.clock().astimezone(KST).date()
+            if pos.flat_by:
+                expire = max(expire, datetime.fromisoformat(pos.flat_by).astimezone(KST).date())
             try:
                 oco = self.toss.place_oco(
                     symbol=pos.symbol, qty=pos.qty - pos.exit_qty, target=_tick_down(pos.target), stop=stop,
                     stop_limit=_tick_down(stop * (1 - STOP_LIMIT_SLIP)),
-                    expire=str(self.clock().astimezone(KST).date() + timedelta(days=OCO_DAYS)),
+                    expire=str(expire),
                     client_order_id=client_id(_date(pos), pos.symbol, pos.n, "oco"))
             except TossError as err:
                 if not 400 <= err.status < 500 or err.status in (408, 409, 429):  # 접수됐을 수 있음: 같은 ID 로 재시도
