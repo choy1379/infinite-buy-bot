@@ -1805,8 +1805,8 @@
             { symbol: 'META', pctOver: '-1.05', volX: '2.10', needVolX: '1.5', breakout: false, volumeOk: true, spent: false, bars: ['-0.4', '-0.7', '-1.3', '-1.05'] },
             { symbol: 'NVDA', pctOver: '1.40', volX: '1.30', needVolX: '1.5', breakout: true, volumeOk: false, spent: true, bars: ['0.3', '0.8', '1.4'] }] },
           volume: { minVolX: 1.5, minSamples: 30, minGain: 0.02,
-            buckets: [{ label: '<1.5배', n: 12, win: 0.33, avgR: -0.21, totalR: -2.5 }, { label: '1.5–2배', n: 9, win: 0.56, avgR: 0.31, totalR: 2.8 }, { label: '≥2배', n: 6, win: 0.5, avgR: 0.18, totalR: 1.1 }],
-            thresholds: [{ x: 0, n: 27, win: 0.44, avgR: 0.05, totalR: 1.4, verdict: '데이터 부족' }, { x: 1.5, n: 15, win: 0.53, avgR: 0.26, totalR: 3.9, verdict: '현재' }, { x: 2, n: 6, win: 0.5, avgR: 0.18, totalR: 1.1, verdict: '데이터 부족' }] },
+            buckets: [{ label: '<0.5배', n: 3, win: 0, avgR: -0.6, totalR: -1.8 }, { label: '0.5–1배', n: 4, win: 0.25, avgR: -0.15, totalR: -0.6 }, { label: '1–1.5배', n: 5, win: 0.6, avgR: -0.02, totalR: -0.1 }, { label: '1.5–2배', n: 9, win: 0.56, avgR: 0.31, totalR: 2.8 }, { label: '≥2배', n: 6, win: 0.5, avgR: 0.18, totalR: 1.1 }],
+            thresholds: [{ x: 0, n: 27, win: 0.44, avgR: 0.05, totalR: 1.4, verdict: '데이터 부족' }, { x: 0.5, n: 24, win: 0.5, avgR: 0.13, totalR: 3.2, verdict: '데이터 부족', thin: ['0.5–1배', '1–1.5배'] }, { x: 1, n: 20, win: 0.55, avgR: 0.19, totalR: 3.8, verdict: '데이터 부족', thin: ['1–1.5배'] }, { x: 1.5, n: 15, win: 0.53, avgR: 0.26, totalR: 3.9, verdict: '현재' }, { x: 2, n: 6, win: 0.5, avgR: 0.18, totalR: 1.1, verdict: '데이터 부족' }] },
           recaps: [{ date: '2026-12-16', trades: 1, wins: 1, losses: 0, totalR: '2.00', list: [{ symbol: 'NVDA', entry: '10:05', exit: '목표가', r: '2.00' }],
                      notes: [], skipped: 3, topReasons: [{ reason: '토스 돌파 아님', n: 2 }, { reason: 'risk BLOCK', n: 1 }] },
                    { date: '2026-12-15', trades: 1, wins: 0, losses: 1, totalR: '-0.31', list: [{ symbol: 'AMD', entry: '10:20', exit: '마감 정리', r: '-0.31' }],
@@ -3347,8 +3347,8 @@
     const st = (lo, hi) => { const a = known.filter(([x]) => x >= lo && x < hi).map(k => k[1]), n = a.length, s = a.reduce((p, q) => p + q, 0);
       return { n, win: n ? a.filter(v => v > 0).length / n : 0, avgR: n ? s / n : 0, totalR: s }; };
     return `<h3 style="margin:14px 0 4px;font-size:0.9rem"><span class="pill idle">모의</span> 기간 기록 <small class="muted">위 표는 실거래만 · 규칙 판단에 안 씀</small></h3>
-      <div class="table-wrap"><table>${head(false)}<tbody>${[['<1.5배', -Infinity, 1.5], ['1.5–2배', 1.5, 2], ['≥2배', 2, Infinity]].map(([k, lo, hi]) => row(esc(k), st(lo, hi))).join('')}</tbody></table></div>
-      <div class="table-wrap" style="margin-top:8px"><table>${head(true)}<tbody>${[0, 1.5, 2].map(x => row(`${x}배 이상`, st(x ? x : -Infinity, Infinity), '모의')).join('')}</tbody></table></div>`;
+      <div class="table-wrap"><table>${head(false)}<tbody>${[['<0.5배', -Infinity, 0.5], ['0.5–1배', 0.5, 1], ['1–1.5배', 1, 1.5], ['1.5–2배', 1.5, 2], ['≥2배', 2, Infinity]].map(([k, lo, hi]) => row(esc(k), st(lo, hi))).join('')}</tbody></table></div>
+      <div class="table-wrap" style="margin-top:8px"><table>${head(true)}<tbody>${[0, 0.5, 1, 1.5, 2].map(x => row(`${x}배 이상`, st(x ? x : -Infinity, Infinity), '모의')).join('')}</tbody></table></div>`;
   }
   // 2026-12-18 에 5분봉으로 한 번 돌린 결과 (고정값). 봇 기록·주간 제안 계산과 섞지 않는다
   function backtestVolume(kr = false) {
@@ -3399,11 +3399,11 @@
       '매매 방식 (셋업)': r => r.setup === 'orb' ? '초반 고점 돌파 (orb)' : r.setup || '?',
       [kr ? '진입 시간대 (서울)' : '진입 시간대 (한국)']: r => { const k = tm(r.date, r.entry_time); return hm(k) === null ? '모름' : `${k.slice(0, 2)}시대`; },
       '초반 고점을 넘은 정도 (돌파 %)': r => { const v = num(ev(r).pctOver); return v === null ? '모름' : v < 0.25 ? '<0.25%' : v < 0.5 ? '0.25–0.5%' : v < 1 ? '0.5–1%' : '≥1%'; },
-      ...(kr ? {} : { '거래량 (평소 대비 배수)': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 1 ? '<1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; } }),
+      ...(kr ? {} : { '거래량 (평소 대비 배수)': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 0.5 ? '<0.5배' : v < 1 ? '0.5–1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; } }),
       '손절 규칙': r => r.stop_rule || '?',
       '목표 (R)': r => r.target_r === null || r.target_r === undefined ? '?' : `${r.target_r}R`,
     };
-    const group = f => { const g = {}; T.forEach(r => { const k = f(r); (g[k] = g[k] || []).push(num(r.pnl_r)); }); const O = ['22시대', '23시대', '00시대', '01시대', '02시대', '03시대', '04시대', '05시대', '<0.25%', '0.25–0.5%', '0.5–1%', '≥1%', '<1배', '1–1.5배', '1.5–2배', '≥2배', '모름'];
+    const group = f => { const g = {}; T.forEach(r => { const k = f(r); (g[k] = g[k] || []).push(num(r.pnl_r)); }); const O = ['22시대', '23시대', '00시대', '01시대', '02시대', '03시대', '04시대', '05시대', '<0.25%', '0.25–0.5%', '0.5–1%', '≥1%', '<0.5배', '0.5–1배', '1–1.5배', '1.5–2배', '≥2배', '모름'];
       const o = k => O.includes(k) ? O.indexOf(k) : 0;
       return Object.entries(g).sort((a, b) => o(a[0]) - o(b[0]) || a[0].localeCompare(b[0])); };
     const row = (k, rs) => { const n = rs.length, avg = rs.reduce((a, b) => a + b, 0) / n, win = rs.filter(x => x > 0).length / n;

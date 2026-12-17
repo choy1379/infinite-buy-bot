@@ -417,7 +417,7 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual(log["skipped"], [{"symbol": "AMD", "at": "10:10", "reason": "risk BLOCK", "risk": ["loss"]}])  # 분류 단어만, 금액 없음
         self.assertEqual(log["recaps"], [])  # journal 이 아직 없으면 빈 복기
         v = log["volume"]  # 거래량 기준: R·표본만 (금액·수량 키 없음)
-        self.assertEqual((v["minVolX"], [c["verdict"] for c in v["thresholds"]]), (1.5, ["데이터 부족", "현재", "데이터 부족"]))
+        self.assertEqual((v["minVolX"], [c["verdict"] for c in v["thresholds"]]), (1.5, ["데이터 부족"] * 3 + ["현재", "데이터 부족"]))
         self.assertEqual(set(v["buckets"][0]), {"label", "n", "win", "avgR", "totalR"})
         w = log["watch"]
         self.assertEqual((w["at"], w["bar"], w["note"], w["atIso"], w["until"], w["scanSec"]),  # 모르는 note·NaN 은 뺌

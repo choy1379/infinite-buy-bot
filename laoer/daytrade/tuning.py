@@ -15,6 +15,10 @@ MENU: dict[str, tuple[str, ...]] = {
 }
 MIN_SAMPLES = 30
 MIN_GAIN = 0.02
+INF = float("inf")
+# 표에 보이는 구간 / 0·1.5·2 판단(30건)에 쓰는 구간. 판단 구간은 잘게 나누지 않는다 (나누면 30건 규칙이 더 빡빡해짐)
+SHOW_SPANS = (("<0.5배", -INF, 0.5), ("0.5–1배", 0.5, 1.0), ("1–1.5배", 1.0, 1.5), ("1.5–2배", 1.5, 2.0), ("≥2배", 2.0, INF))
+JUDGE_SPANS = (("<1.5배", -INF, 1.5),) + SHOW_SPANS[3:]
 SKIP_LOOK_R = 0.2   # 이 거름 사유로 건너뛴 후보가 샀다면 평균 이만큼 이상이면 완화 제안 (제안만)
 # 샀다면 성적으로 완화를 제안해도 되는 거름 사유 (시장별 허용 목록). 여기 없는 것(손실 한도·손익비·수량·현금·하루 한도·
 # 시간·공시·뉴스·AI 보류 등 스킬 위험 규칙)은 데이터가 좋아도 제안하지 않는다. 미장은 거래량 배수(MENU)만 푼다.
@@ -118,13 +122,14 @@ def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows
         f"{b['label']} {b['n']}건 승률 {b['win'] * 100:.0f}% 평균 {b['avgR']:+.2f}R 합계 {b['totalR']:+.2f}R"
         for b in vt["buckets"] if b["n"]) or "거래량 배수가 남은 표본 없음"))
     cur = next(c for c in vt["thresholds"] if c["verdict"] == "현재")
-    thin = {lab for c in vt["thresholds"] for lab in c.get("thin") or []}  # 실제 비교에 걸린 모자란 구간만
+    menu_x = {float(v) for v in MENU["min_volume_x"]}  # 0.5·1 은 표시만, 제안하지 않음
+    thin = {lab for c in vt["thresholds"] if c["x"] in menu_x for lab in c.get("thin") or []}  # 실제 비교에 걸린 모자란 구간만
     if thin:
         notes.append(f"거래량 구간 표본 {MIN_SAMPLES}건 미만: " +
-                     ", ".join(f"{b['label']} {b['n']}건" for b in vt["buckets"] if b["label"] in thin) +
+                     ", ".join(f"{b['label']} {b['n']}건" for b in _buckets(volume_rows(rows), JUDGE_SPANS) if b["label"] in thin) +
                      " — 이 구간이 걸린 기준 비교는 데이터 부족, 바꾸지 않음")
     for c in vt["thresholds"]:
-        if c["verdict"] == "현재" or not c["n"] or not cur["n"]:
+        if c["verdict"] == "현재" or c["x"] not in menu_x or not c["n"] or not cur["n"]:
             continue
         tried.append((c["avgR"] - cur["avgR"], c["verdict"] != "데이터 부족",
                       f"min_volume_x {cur['x']:g} → {c['x']:g}: journal{'(거래+샀다면)' if wi else ''} 평균 {cur['avgR']:+.2f}R (표본 {cur['n']}) → "
@@ -168,27 +173,34 @@ def _vstats(rs: list[dict]) -> dict:
     return {"n": s["n"], "win": s["win"] or 0.0, "avgR": s["avg_r"] or 0.0, "totalR": (s["avg_r"] or 0.0) * s["n"]}
 
 
+def _buckets(known: list[dict], spans) -> list[dict]:
+    return [{"label": lab, **_vstats([t for t in known if lo <= float(t["entry_evidence"]["volX"]) < hi])}
+            for lab, lo, hi in spans]
+
+
 def volume_table(rows: list[dict], min_volume_x) -> dict:
-    """거래량 배수 구간별 성과와 min_volume_x 후보(0·1.5·2) 비교. R 만 (금액·수량 없음). 판단만 하고 적용은 안 함."""
+    """거래량 배수 구간별 성과와 min_volume_x 후보(0·0.5·1·1.5·2) 비교. R 만 (금액·수량 없음). 판단만 하고 적용은 안 함.
+    0.5·1 후보는 표시만 (MENU 밖): 주간 제안 대상이 아니고, 나아도 '참고'."""
     known = volume_rows(rows)
-    vx = lambda t: float(t["entry_evidence"]["volX"])
     cur_x = float(min_volume_x or 0)
-    spans = (("<1.5배", float("-inf"), 1.5), ("1.5–2배", 1.5, 2.0), ("≥2배", 2.0, None))
-    buckets = [{"label": lab, **_vstats([t for t in known if vx(t) >= lo and (hi is None or vx(t) < hi)])}
-               for lab, lo, hi in spans]
-    th = [{"x": x, **_vstats([t for t in known if vx(t) >= x])} for x in (0.0, 1.5, 2.0)]
-    cur = next((c for c in th if c["x"] == cur_x), None) or {"x": cur_x, **_vstats([t for t in known if vx(t) >= cur_x])}
+    at = lambda x: _vstats([t for t in known if float(t["entry_evidence"]["volX"]) >= x])
+    buckets, judged = _buckets(known, SHOW_SPANS), _buckets(known, JUDGE_SPANS)
+    th = [{"x": x, **at(x)} for x in (0.0, 0.5, 1.0, 1.5, 2.0)]
+    cur = next((c for c in th if c["x"] == cur_x), None) or {"x": cur_x, **at(cur_x)}
     for c in th:
+        menu = _norm("min_volume_x", c["x"]) is not None
+        spans, bs = (JUDGE_SPANS, judged) if menu else (SHOW_SPANS, buckets)
         # 비교에 걸린 구간(두 기준 중 낮은 쪽 이상) 하나라도 표본이 모자라면 데이터 부족 (전체 합이 아니라 구간별)
-        thin = [b["label"] for b, (_, _, hi) in zip(buckets, spans)
-                if (hi is None or hi > min(c["x"], cur_x)) and b["n"] < MIN_SAMPLES]
+        thin = [b["label"] for b, (_, _, hi) in zip(bs, spans) if hi > min(c["x"], cur_x) and b["n"] < MIN_SAMPLES]
         if c["x"] == cur_x:
             c["verdict"] = "현재"
         elif thin:
             c["verdict"] = "데이터 부족"
             c["thin"] = thin
+        elif c["avgR"] >= cur["avgR"] + MIN_GAIN - 1e-9:
+            c["verdict"] = "제안 후보" if menu else "참고"
         else:
-            c["verdict"] = "제안 후보" if c["avgR"] >= cur["avgR"] + MIN_GAIN - 1e-9 else "개선 부족"
+            c["verdict"] = "개선 부족"
     if cur not in th:
         th.append({**cur, "verdict": "현재"})
     return {"minVolX": cur_x, "minSamples": MIN_SAMPLES, "minGain": MIN_GAIN, "buckets": buckets, "thresholds": th}

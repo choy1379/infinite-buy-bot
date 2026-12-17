@@ -71,8 +71,8 @@
     const st = (lo, hi) => { const a = known.filter(([x]) => x >= lo && x < hi).map(k => k[1]), n = a.length, s = a.reduce((p, q) => p + q, 0);
       return { n, win: n ? a.filter(v => v > 0).length / n : 0, avgR: n ? s / n : 0, totalR: s }; };
     return `<h3 style="margin:14px 0 4px;font-size:0.9rem"><span class="pill idle">모의</span> 기간 기록 <small class="muted">위 표는 실거래만 · 규칙 판단에 안 씀</small></h3>
-      <div class="table-wrap"><table>${head(false)}<tbody>${[['<1.5배', -Infinity, 1.5], ['1.5–2배', 1.5, 2], ['≥2배', 2, Infinity]].map(([k, lo, hi]) => row(esc(k), st(lo, hi))).join('')}</tbody></table></div>
-      <div class="table-wrap" style="margin-top:8px"><table>${head(true)}<tbody>${[0, 1.5, 2].map(x => row(`${x}배 이상`, st(x ? x : -Infinity, Infinity), '모의')).join('')}</tbody></table></div>`;
+      <div class="table-wrap"><table>${head(false)}<tbody>${[['<0.5배', -Infinity, 0.5], ['0.5–1배', 0.5, 1], ['1–1.5배', 1, 1.5], ['1.5–2배', 1.5, 2], ['≥2배', 2, Infinity]].map(([k, lo, hi]) => row(esc(k), st(lo, hi))).join('')}</tbody></table></div>
+      <div class="table-wrap" style="margin-top:8px"><table>${head(true)}<tbody>${[0, 0.5, 1, 1.5, 2].map(x => row(`${x}배 이상`, st(x ? x : -Infinity, Infinity), '모의')).join('')}</tbody></table></div>`;
   }
   // 2026-12-18 에 5분봉으로 한 번 돌린 결과 (고정값). 봇 기록·주간 제안 계산과 섞지 않는다
   function backtestVolume(kr = false) {
@@ -123,11 +123,11 @@
       '매매 방식 (셋업)': r => r.setup === 'orb' ? '초반 고점 돌파 (orb)' : r.setup || '?',
       [kr ? '진입 시간대 (서울)' : '진입 시간대 (한국)']: r => { const k = tm(r.date, r.entry_time); return hm(k) === null ? '모름' : `${k.slice(0, 2)}시대`; },
       '초반 고점을 넘은 정도 (돌파 %)': r => { const v = num(ev(r).pctOver); return v === null ? '모름' : v < 0.25 ? '<0.25%' : v < 0.5 ? '0.25–0.5%' : v < 1 ? '0.5–1%' : '≥1%'; },
-      ...(kr ? {} : { '거래량 (평소 대비 배수)': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 1 ? '<1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; } }),
+      ...(kr ? {} : { '거래량 (평소 대비 배수)': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 0.5 ? '<0.5배' : v < 1 ? '0.5–1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; } }),
       '손절 규칙': r => r.stop_rule || '?',
       '목표 (R)': r => r.target_r === null || r.target_r === undefined ? '?' : `${r.target_r}R`,
     };
-    const group = f => { const g = {}; T.forEach(r => { const k = f(r); (g[k] = g[k] || []).push(num(r.pnl_r)); }); const O = ['22시대', '23시대', '00시대', '01시대', '02시대', '03시대', '04시대', '05시대', '<0.25%', '0.25–0.5%', '0.5–1%', '≥1%', '<1배', '1–1.5배', '1.5–2배', '≥2배', '모름'];
+    const group = f => { const g = {}; T.forEach(r => { const k = f(r); (g[k] = g[k] || []).push(num(r.pnl_r)); }); const O = ['22시대', '23시대', '00시대', '01시대', '02시대', '03시대', '04시대', '05시대', '<0.25%', '0.25–0.5%', '0.5–1%', '≥1%', '<0.5배', '0.5–1배', '1–1.5배', '1.5–2배', '≥2배', '모름'];
       const o = k => O.includes(k) ? O.indexOf(k) : 0;
       return Object.entries(g).sort((a, b) => o(a[0]) - o(b[0]) || a[0].localeCompare(b[0])); };
     const row = (k, rs) => { const n = rs.length, avg = rs.reduce((a, b) => a + b, 0) / n, win = rs.filter(x => x > 0).length / n;

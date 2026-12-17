@@ -84,7 +84,8 @@ class VolumeTableTest(unittest.TestCase):
             + [{"kind": "candidate"}, trade(1, "abc"), trade(1, "NaN"), trade(None, "2")]
         vt = tuning.volume_table(rows, 1.5)
         b = {x["label"]: x for x in vt["buckets"]}
-        self.assertEqual((b["<1.5배"]["n"], b["<1.5배"]["totalR"]), (30, -30.0))
+        self.assertEqual(list(b), ["<0.5배", "0.5–1배", "1–1.5배", "1.5–2배", "≥2배"])
+        self.assertEqual((b["1–1.5배"]["n"], b["1–1.5배"]["totalR"], b["0.5–1배"]["n"]), (30, -30.0, 0))
         self.assertEqual((b["1.5–2배"]["n"], b["1.5–2배"]["win"]), (30, 1.0))
         self.assertAlmostEqual(b["≥2배"]["avgR"], 2.0)
         th = {c["x"]: c for c in vt["thresholds"]}
@@ -97,6 +98,16 @@ class VolumeTableTest(unittest.TestCase):
         self.assertEqual(th[2.0]["verdict"], "제안 후보")
         th = {c["x"]: c for c in tuning.volume_table(rows[30:], 2.0)["thresholds"]}
         self.assertEqual(th[1.5]["verdict"], "개선 부족")  # <1.5배 구간이 비어도 1.5 vs 2 비교엔 안 걸림
+
+    def test_display_only_candidates(self):
+        rows = [trade(2, "0.7")] * 30 + [trade(2, "1.2")] * 30 + [trade(-1, "1.7")] * 30 + [trade(-1, "2.5")] * 30
+        th = {c["x"]: c for c in tuning.volume_table(rows, 1.5)["thresholds"]}
+        self.assertEqual((th[0.5]["n"], th[1.0]["n"]), (120, 90))
+        self.assertEqual((th[0.5]["verdict"], th[1.0]["verdict"], th[0.0]["verdict"]), ("참고", "참고", "제안 후보"))
+        notes = tuning.propose_week({**PARAMS, "min_volume_x": 1.5}, table({"2R": (0.0, 40)}), rows)
+        self.assertFalse(any("→ 0.5:" in n or "→ 1:" in n for n in notes))
+        th = {c["x"]: c for c in tuning.volume_table(rows[30:], 1.5)["thresholds"]}
+        self.assertEqual(th[0.5]["thin"], ["0.5–1배"])  # <0.5 구간은 0.5 vs 1.5 비교에 안 걸림
 
     def test_proposal_needs_both_samples(self):
         rows = [trade(-1, "1.0")] * 10 + [trade(1, "2.0")] * 15  # 현재(0) 25건 → 데이터 부족
