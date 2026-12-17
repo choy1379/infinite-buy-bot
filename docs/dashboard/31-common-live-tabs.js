@@ -59,7 +59,7 @@
 
   // ---- 시장 탭: 선물 시세(봇 PC의 /api/market) + TradingView 미국 주식 히트맵
   const TAB_KEY = 'tecl-dashboard-tab';
-  const TABS = ['bot', 'market', 'daytrade'];
+  const TABS = ['daytrade', 'bot', 'market'];
   const MKT_MS = 10000;
   let mktTimer = null, heatLoaded = false;
   const marketOpen = () => !el('tab-market').hidden;
@@ -109,7 +109,7 @@
   for (const t of TABS) el(`tabbtn-${t}`).addEventListener('click', () => showTab(t, true));
 
   // ---- 탭 순서: 끌어서 바꾸고 이 브라우저에 저장. PC 는 끌기, 휴대폰은 길게 누른 뒤 옆으로 밀기
-  const ORDER_KEY = 'tecl-dashboard-tab-order', tabBar = el('tabbar');
+  const ORDER_KEY = 'tecl-dashboard-tab-order-v2', tabBar = el('tabbar');
   try {
     const saved = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]').filter(t => TABS.includes(t));
     for (const t of [...saved, ...TABS.filter(t => !saved.includes(t))]) tabBar.appendChild(el(`tabbtn-${t}`));
