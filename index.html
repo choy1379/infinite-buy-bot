@@ -2960,14 +2960,24 @@
   const dbSkipLines = k => [...(/^스킬 진입 조건 미달 · /.test(k.reason || '') ? k.reason.split(' · ').slice(1).map(p => DB_SKILL[p]).filter(Boolean) : []),
     ...(k.vol ? [`돌파 봉 거래량 ${k.vol.replace(' < ', ' (기준 ')})`] : []), ...dbRiskWhy(k.risk)];
   // 일일 복기의 '손절 정황' 줄: 공개 journal 손절 거래 줄의 ctx_* (봇이 장 마감 뒤 채움). 없는 값은 그 칸만 빠짐
+  // 정황 숫자 → 말로 읽은 추정 (화면 전용, 봇 판단과 무관). 기준: 지수 -0.5% / -0.2%, 거래량 1.5배 / 0.5배, 최대 수익 +1R
+  const stopWhy = (r, p, v, news) => {
+    const out = [], idx = r.ctx_index && Number.isFinite(p), hi = num(r.mfe_r);
+    if (idx) out.push(p <= -0.5 ? '시장이 같이 크게 밀려서 손절됐을 가능성이 커요' : p <= -0.2 ? '시장도 약했지만, 시장 탓만으로 보기는 어려워요' : '시장은 버텼는데 이 종목만 밀렸어요');
+    if (r.ctx_news === '있음') out.push(`그날 ${news}가 있어서 종목 자체 소식 때문일 수 있어요`);
+    if (Number.isFinite(v)) out.push(v >= 1.5 ? '손절 직전에 거래가 몰렸어요 (급하게 밀린 모양)' : v <= 0.5 ? '거래가 한산한 채로 서서히 흘러내렸어요' : '손절 직전 거래량은 보통이었어요');
+    if (Number.isFinite(hi) && hi >= 1) out.push(`한때 +${hi.toFixed(2)}R 까지 올랐다가 되밀렸어요`);
+    return out.join(' · ');
+  };
   const stopCtxHtml = (rows, date, tm, news) => {
     const li = (Array.isArray(rows) ? rows : []).filter(r => r.kind === 'trade' && r.exit_reason === 'stop' && r.date === date).map(r => {
       const p = num(r.ctx_index_pct), v = num(r.ctx_exit_vol_x);
       const parts = [r.ctx_index && Number.isFinite(p) ? `${r.ctx_index} ${p > 0 ? '+' : ''}${p.toFixed(2)}%` : '',
         Number.isFinite(v) ? `팔기 직전 5분 거래량 ${v.toFixed(2)}배` : '', r.ctx_news ? `${news} ${r.ctx_news}` : ''].filter(Boolean);
-      return parts.length ? `<li>${esc(`${r.symbol} ${tm(r.entry_time) || ''}→${tm(r.exit_time) || ''} · ${parts.join(' · ')}`)}</li>` : '';
+      const why = stopWhy(r, p, v, news);
+      return parts.length ? `<li>${esc(`${r.symbol} ${tm(r.entry_time) || ''}→${tm(r.exit_time) || ''} · ${parts.join(' · ')}`)}${why ? `<div class="muted">→ ${esc(why)}</div>` : ''}</li>` : '';
     }).join('');
-    return li ? `<div style="margin-top:4px;font-size:0.85rem"><b>손절 정황</b> <small class="muted">산 뒤 팔 때까지 지수 변화 · 거래량은 장 초반 15분 평균 대비</small><ul style="margin:2px 0 0;padding-left:18px">${li}</ul></div>` : '';
+    return li ? `<div style="margin-top:4px;font-size:0.85rem"><b>손절 정황</b> <small class="muted">산 뒤 팔 때까지 지수 변화 · 거래량은 장 초반 15분 평균 대비 · → 는 이 숫자로 읽은 추정</small><ul style="margin:2px 0 0;padding-left:18px">${li}</ul></div>` : '';
   };
   const dbRiskWhy = ks => [...new Set((Array.isArray(ks) ? ks : []).map(k => DB_RISK[k] || '다른 위험 규칙에 걸렸어요'))];
   // R(처음 정한 손절까지의 손실 = 1R) 결과를 쉬운 말로
