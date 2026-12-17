@@ -110,9 +110,9 @@ node tools/office.mjs <pa 폴더> .                                             
 
 토론룸(`index.html` 의 `dbDraw`)도 이 v2 그림을 쓴다: 사무실 그림의 회의실(x 768~1232, y 0~352)을 잘라 같은 캐릭터·탁자·의자·화분·차트 액자로 그리고, 대화 목록 얼굴은 캐릭터 시트의 서 있기 칸이다.
 
-### 리스크매니저 새 캐릭터 샘플 (`topdown/v2/risk-rm.png`, `?rmsample=1` 에서만)
+### 리스크매니저 새 캐릭터 (`topdown/v2/risk-rm.png`, 기본 화면)
 
-2026-12-17 PixelLab MCP 로 생성, 55 generations. 사용자 원본 디자인(글로 된 설명), 기존 `risk.png` 를 화풍·자세 참조로 씀. 기본 화면은 그대로 `risk.png`. 시트 규격은 위 v2 와 같음.
+2026-12-17 PixelLab MCP 로 생성, 55 generations. 사용자 원본 디자인(글로 된 설명), 기존 `risk.png` 를 화풍·자세 참조로 씀. 시트 규격은 위 v2 와 같음. 이전 시트로 돌아가기: `index.html` 의 `TD_CAST` 에서 `'risk-rm'` 을 `'risk'` 로 바꾸면 됨.
 
 | 부분 | 만든 도구 | PixelLab id |
 |---|---|---|
