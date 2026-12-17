@@ -129,11 +129,25 @@
       </div><span class="muted" style="font-size:0.85rem">${us} · ${kr}</span></div></section>`;
   }
   function wireDtMarket() {
-    document.querySelectorAll('[data-dt-market]').forEach(b => b.addEventListener('click', () => {
+    document.querySelectorAll('[data-dt-market]').forEach(b => b.onclick = () => {   // 안 바뀐 카드는 그대로 남으므로 addEventListener 면 겹쳐 쌓임
       dtMarket = b.dataset.dtMarket;
       try { localStorage.setItem('ibb-dt-market', dtMarket); } catch (e) {}
       renderDaytrade();
-    }));
+    });
+  }
+  // 폴링(5~15초)마다 바뀐 카드만 교체. 통째로 갈면 새 사무실 캔버스가 빈 채로, 이름표는 구석에 몰린 채로 보여 깜빡임
+  function dtPaint(box, html) {
+    const t = document.createElement('template'); t.innerHTML = html;
+    const nu = [...t.content.children], old = [...box.children];
+    nu.forEach(n => { n._src = n.dataset.sig || n.outerHTML; });
+    if (nu.length !== old.length) return box.replaceChildren(...nu);
+    nu.forEach((n, i) => { const o = old[i];
+      if (o._src === n._src) return;
+      const os = n.matches('.office') && o.querySelector('.of-scene'), ns = os && n.querySelector('.of-scene');
+      if (ns && ns.className === os.className && ns.firstElementChild.id === os.firstElementChild.id) {   // 글만 바뀐 사무실: 그리던 캔버스·이름표는 옮겨 심음
+        os.firstElementChild.setAttribute('aria-label', ns.firstElementChild.getAttribute('aria-label')); ns.replaceWith(os);
+      }
+      o.replaceWith(n); });
   }
   function renderDaytrade() {
     const box = el('dt');
@@ -211,7 +225,7 @@
         return;
       }
       const market = dtMarketNow();
-      box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
+      dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -225,7 +239,7 @@
           ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(kt(t.date, t.opened) || '?')} → ${esc(kt(t.date, t.closed) || '?')}</td>
             <td class="num mono ${sign(t.r)}">${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${weeklyCard(L)}${volCard}${skippedCard}${journalCard()}`);
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${weeklyCard(L)}${volCard}${skippedCard}${journalCard()}`));
       wireDtMarket();
       wireJournal();
       return;
@@ -238,7 +252,7 @@
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
     const market = dtMarketNow();
-    box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
+    dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
@@ -267,7 +281,7 @@
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
             <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${weeklyCard(L)}${volCard}${skippedCard}${journalCard()}`);
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${weeklyCard(L)}${volCard}${skippedCard}${journalCard()}`));
     wireDtMarket();
     wireJournal();
   }
@@ -277,7 +291,7 @@
     const cb = el('dtBad');
     if (cb) cb.onchange = () => { dtOnlyBad = cb.checked; renderDaytrade(); };
     const nu = el('dt-debate');
-    if (dbOld && nu && dbOld.dataset.sig && dbOld.dataset.sig === nu.dataset.sig) {
+    if (dbOld && nu && dbOld !== nu && dbOld.dataset.sig && dbOld.dataset.sig === nu.dataset.sig) {
       nu.replaceWith(dbOld);   // 다시 붙이면 CSS 애니메이션이 0초부터 새로 시작함 → 원래 시작 시각으로 되돌림
       if (dbT0 !== null) dbOld.getAnimations({ subtree: true }).forEach(a => { a.startTime = dbT0; });
     }

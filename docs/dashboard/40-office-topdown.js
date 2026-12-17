@@ -166,7 +166,7 @@
     if (!box) return;
     P.map((p, i) => [p, i]).sort((a, b) => b[0].o - a[0].o).forEach(([p, i]) => {
       const t = box.children[i], w = t.offsetWidth, h = t.offsetHeight;
-      let x = p.x * k;
+      let x = Math.min(Math.max(p.x * k, w / 2), cv.clientWidth - w / 2);   // 가장자리 자리의 이름표가 잘리지 않게
       const hit = (y, xx = x) => placed.some(q => Math.abs(q.x - xx) < (q.w + w) / 2 + 1 && Math.abs(q.y - y) < h + 1);
       let y = p.y * k + (p.down ? h : 0);   // down: p.y 가 이름표 윗변, 겹치면 아래로 쌓음
       const below = p.b * k + h, nx = side && hit(y) && [x + w / 2 + 2, x - w / 2 - 2].find(xx => xx > w / 2 && xx < cv.clientWidth - w / 2 && !hit(y, xx));   // 머리 위가 막히면 (옆,) 발밑, 그것도 막히면 위로 쌓음
