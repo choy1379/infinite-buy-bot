@@ -499,7 +499,7 @@
   .of-led { position: absolute; left: 10.1%; top: 3.6%; width: 21.4%; height: 6.3%; display: flex; align-items: center; overflow: hidden; background: #0f1a33; box-shadow: 0 0 0 2px #3a3f55; pointer-events: none; }
   .of-led.off { background: #161a28; }   /* 장중(봇이 지켜볼 때)만 켜짐 */
   .of-led span { flex: none; white-space: nowrap; color: #8ff0a4; font: 700 clamp(8px, 1.5vw, 13px)/1 ui-monospace, monospace; animation: px-led var(--dur, 30s) linear infinite; }
-  @media (max-width: 560px) { .of-tags span { font-size: 11px; padding: 1px 2px; } .of-list .of-st { font-size: 0.72rem; } .of-list p { font-size: 0.78rem; } }
+  @media (max-width: 560px) { .of-tags span { font-size: 11px; padding: 1px 2px; } }
   .of-scene.cut .of-led { left: 21.36%; top: 53.46%; width: 15.45%; height: 3.08%; box-shadow: none; }   /* 단면: 회의 공간 전광판 그림(CUT_F.led) 화면 칸 (94,139 68×8) */
   .of-scene.cut.narrow .of-led { left: 39.17%; top: 51.73%; width: 28.33%; height: 1.54%; }   /* 좁은 화면: 4줄로 접은 장면 (cutDraw) */
   .cut-zone .z0 { left: 7.5%; top: 3%; } .cut-zone .z1 { left: 7.5%; top: 53%; } .cut-zone .z2 { left: 58%; top: 53%; }
@@ -522,13 +522,17 @@
   .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 896px; font: 0.78rem ui-monospace, monospace; color: #c9cde6; background: #0b0f1e; font-variant-numeric: tabular-nums; }
   .of-clock::before { content: '● '; color: #8ff0a4; }
   .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
-  .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; }
-  .of-list li { display: flex; gap: 6px; align-items: flex-start; background: var(--surface); padding: 6px; line-height: 1.3; min-width: 0; box-shadow: 0 0 0 2px var(--frame); }
-  .of-list li.rest { opacity: .78; }
+  .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); grid-auto-rows: 1fr; gap: 8px; }
+  .of-list li { display: flex; gap: 6px; align-items: flex-start; background: var(--surface); padding: 8px; line-height: 1.35; min-width: 0; box-shadow: 0 0 0 2px var(--frame); }
   .of-list i { flex: 0 0 auto; width: 12px; height: 14px; margin-top: 2px; }
-  .of-list b { font-size: 0.8rem; } .of-list small { font-size: 0.68rem; color: var(--muted); }
-  .of-list .of-st { font-size: 0.68rem; padding: 0 4px; background: var(--soft); white-space: nowrap; }
-  .of-list p { margin: 2px 0 0; font-size: 0.72rem; overflow-wrap: anywhere; }
+  .of-list li > div { min-width: 0; flex: 1; }
+  .of-list .of-nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .of-list .of-nm b { font-size: 0.86rem; } .of-list small { font-size: 0.72rem; color: var(--muted); }
+  .of-list .of-st { display: inline-block; margin: 4px 0; font-size: 0.72rem; font-weight: 600; padding: 1px 6px; white-space: nowrap; color: #fff; }
+  .of-list .of-st.ok { background: #15803d; } .of-list .of-st.wait { background: #f5c542; color: #3b2f00; }
+  .of-list .of-st.off { background: #667085; } .of-list .of-st.bad { background: #d92d20; }
+  .of-list p { margin: 0; font-size: 0.82rem; color: var(--ink); overflow-wrap: anywhere; word-break: keep-all; }
+  .of-list p b { font-weight: 700; }
   @keyframes px-spin { to { transform: rotate(360deg); } }
   @keyframes px-led { from { transform: translateX(0); } to { transform: translateX(-50%); } }
   @media (prefers-reduced-motion: reduce) {
@@ -2676,7 +2680,7 @@
     return `<section class="office" aria-label="국장 트레이딩룸 상태">
       <h2 class="sign">국장 트레이딩룸 · 서울 · ${n - m}명 근무 중${m ? ` · ${m}명 회의 중` : ''}</h2>
       ${OF_CUT || OF_TD ? '' : `<canvas class="of-sky" id="skyk" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF_US.fail ? ' hidden' : ''}></canvas>`}<div class="of-scene${OF_CUT ? ' cut' : OF_TD ? ' td' : ''}"${OF_US.fail ? ' hidden' : ''}><canvas id="ofk" ${ofWH()} role="img" aria-label="국장 픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" style="--m:#e8546a" aria-hidden="true">${lines.map((_, i) => ofTagHtml(i, DESKS[i][2])).join('')}</div>${cutHtml()}</div><p class="of-clock"${OF_US.fail ? ' hidden' : ''}>${ofClock()}</p>${cutKey()}${M ? `<p class="of-meet"><b>회의 중</b> ${esc(M.symbol || '')} ${M.skip ? '건너뛰기' : '진입'} 판단 · 서울 ${esc(M.time)}</p>` : ''}
-      <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>`;
+      <ul class="of-list">${lines.map((l, i) => ofCard(i, want[i], work, want[i].word, l[0])).join('')}</ul></section>`;
   }
   // 국장 건너뜀 사유(laoer/krtrade/engine.py _reject 분류, 공개본은 ':'·'(' 앞만) → 쉬운 말. 표현만 바꿈, 원문은 작은 괄호로
   const KR_WHY = [[/^위험 점검 다시 BLOCK/, '주문 직전 위험 점검을 다시 해 보니 걸렸어요'], [/^BLOCK/, '위험 점검에서 걸렸어요'],
@@ -2901,6 +2905,11 @@
         : '<p class="muted" style="margin:0">없음</p>'}</section>
       ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
   }
+  // 담당 카드 (미장·국장 공통): 이름+부제 / 상태칩 / 설명. 설명 속 숫자는 굵게 (&#39; 같은 esc 결과는 건드리지 않음)
+  const ofCard = (i, w, work, word, line) => {
+    const t = word || (w.at === 'meet' ? '회의 테이블' : '자리에서 일함'), tone = /확인 필요|경고|한도/.test(t) ? 'bad' : /출근|준비|회의|서성|대기/.test(t) ? 'wait' : work(w) ? 'ok' : 'off';
+    return `<li class="${work(w) ? w.at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><div class="of-nm"><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small></div><span class="of-st ${tone}">${t}</span><p>${esc(line).replace(/(?<![&#\w.])(?:T )?[-+−]?[$₩]?\d[\d,.]*(?:[:/]\d[\d,.]*)?(?:%|배|R)?/g, '<b>$&</b>')}</p></div></li>`;
+  };
   // 상태 줄: [글, 자리에서 일하나?] 9개. 금액은 잠금 해제(v)일 때만
   function officeHtml(L, v, W, wout) {
     const s = v || L, items = (W && W.items) || [], pos = plist(v || L), on = !!(W && !wout);
@@ -2945,7 +2954,7 @@
       <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
       ${OF_CUT || OF_TD ? '' : `<canvas class="of-sky" id="skyc" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF.fail ? ' hidden' : ''}></canvas>`}<div class="of-scene${OF_CUT ? ' cut' : OF_TD ? ' td' : ''}"${OF.fail ? ' hidden' : ''}><canvas id="ofc" ${ofWH()} role="img" aria-label="픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-led${led.length ? '' : ' off'}" aria-hidden="true">${led.length ? `<span style="--dur:${Math.max(12, led.length * 4)}s">${esc(led.join(' · '))} · ${esc(led.join(' · '))} · </span>` : ''}</div><div class="of-tags" style="--m:#3d7bd9" aria-hidden="true">${DESKS.map((k, i) => ofTagHtml(i, k[2])).join('')}</div>${cutHtml()}</div><p class="of-clock"${OF.fail ? ' hidden' : ''}>${ofClock()}</p>${cutKey()}${meetLine}
-      <ul class="of-list">${DESKS.map((k, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${k[2]};box-shadow:inset 0 3px 0 ${k[3]}"></i><div><b>${OF_TAG[i]}</b> <small>${k[0]}</small> <span class="of-st">${want[i].alert ? '확인 필요' : want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(lines[i][0])}</p></div></li>`).join('')}</ul></section>`;
+      <ul class="of-list">${DESKS.map((_, i) => ofCard(i, want[i], work, want[i].alert ? '확인 필요' : want[i].word, lines[i][0])).join('')}</ul></section>`;
   }
 
   // trader-timemachine 판정 첫 줄(영문) → 한글

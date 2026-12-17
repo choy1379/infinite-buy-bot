@@ -33,7 +33,7 @@
     return `<section class="office" aria-label="국장 트레이딩룸 상태">
       <h2 class="sign">국장 트레이딩룸 · 서울 · ${n - m}명 근무 중${m ? ` · ${m}명 회의 중` : ''}</h2>
       ${OF_CUT || OF_TD ? '' : `<canvas class="of-sky" id="skyk" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF_US.fail ? ' hidden' : ''}></canvas>`}<div class="of-scene${OF_CUT ? ' cut' : OF_TD ? ' td' : ''}"${OF_US.fail ? ' hidden' : ''}><canvas id="ofk" ${ofWH()} role="img" aria-label="국장 픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" style="--m:#e8546a" aria-hidden="true">${lines.map((_, i) => ofTagHtml(i, DESKS[i][2])).join('')}</div>${cutHtml()}</div><p class="of-clock"${OF_US.fail ? ' hidden' : ''}>${ofClock()}</p>${cutKey()}${M ? `<p class="of-meet"><b>회의 중</b> ${esc(M.symbol || '')} ${M.skip ? '건너뛰기' : '진입'} 판단 · 서울 ${esc(M.time)}</p>` : ''}
-      <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>`;
+      <ul class="of-list">${lines.map((l, i) => ofCard(i, want[i], work, want[i].word, l[0])).join('')}</ul></section>`;
   }
   // 국장 건너뜀 사유(laoer/krtrade/engine.py _reject 분류, 공개본은 ':'·'(' 앞만) → 쉬운 말. 표현만 바꿈, 원문은 작은 괄호로
   const KR_WHY = [[/^위험 점검 다시 BLOCK/, '주문 직전 위험 점검을 다시 해 보니 걸렸어요'], [/^BLOCK/, '위험 점검에서 걸렸어요'],
