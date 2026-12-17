@@ -190,7 +190,7 @@ class DayTrader:
         self._tp_lookup_at: dict[str, datetime] = {}  # 종목별 목표 주문 다시 찾기 시각
         self._watched_at: datetime | None = None  # 마지막 포지션 감시 (스캔 중간 감시 간격용)
         self._ai_fail_bar: datetime | None = None
-        self.gate: aigate.Gate | None = None  # 사기 직전 AI 토론 (create 가 모의일 때만 붙인다)
+        self.gate: aigate.Gate | None = None  # 사기 직전 AI 토론 (create 가 붙인다. 모의·실거래 모두, 의견만)
         self._guard_poll = float(self.dt.watch_sec)  # 느린 호출 중 감시 간격 (실제 초, 테스트가 줄인다)
         self.state = self._load()
         self.positions: list[Position] = [pos_from_json(d) for d in self.state["positions"]]
@@ -208,8 +208,7 @@ class DayTrader:
                         stop_equity_pct=dt.stop_equity_pct, pause_days=dt.pause_days)
         broker = (PaperBroker if dt.dry_run else DtBroker)(toss, clock, sleep)
         eng = cls(cfg, toss, notifier, skill, AI(dt.ai, now=clock), ledger, broker, clock, sleep)
-        if dt.dry_run:  # shortcut: 모의에서만. 실거래에도 쓰려면 사용자가 정한 뒤 이 조건을 푼다
-            eng.gate = aigate.Gate("us", state_dir / "daytrade", notifier)
+        eng.gate = aigate.Gate("us", state_dir / "daytrade", notifier, paper=bool(dt.dry_run))
         return eng
 
     # ------------------------------------------------------------------ 상태 파일
@@ -792,14 +791,17 @@ class DayTrader:
                 log.info("%s 뉴스 %s: %s", sym, tag, it.get("title"))
                 return self._news_skip(sym, tag, f"뉴스 {NEWS_BLOCK[tag]} 꼬리표 ({tag}: {it.get('title')})")
         self.state["day"].get("news", {}).pop(sym, None)  # 앞 봉의 실패·꼬리표가 감시 현황에 남지 않게
-        if self.gate is not None and self.paper:
-            facts = {"breakout_time_ny": to_ny(h.bar_end).strftime("%H:%M"),
-                     "pct_over_opening_high": str(((h.close / h.range_high - 1) * 100).quantize(CENT)),
-                     "volume_x": None if plan.volume_x is None else str(plan.volume_x),
-                     "stop_rule": p["stop"], "target": p["target"],
-                     "timemachine": (str(verdict or "").splitlines() or [""])[0][:300],
-                     "news": [{"title": str(it.get("title") or "")[:200], "tags": it.get("tags")} for it in news[:8]]}
-            self.gate.review(self.state["day"]["date"], sym, facts)  # 기다리지 않음: 의견만 기록
+        if self.gate is not None:
+            try:  # 의견 준비가 실패해도 매수는 그대로
+                facts = {"breakout_time_ny": to_ny(h.bar_end).strftime("%H:%M"),
+                         "pct_over_opening_high": str(((h.close / h.range_high - 1) * 100).quantize(CENT)),
+                         "volume_x": None if plan.volume_x is None else str(plan.volume_x),
+                         "stop_rule": p["stop"], "target": p["target"],
+                         "timemachine": (str(verdict or "").splitlines() or [""])[0][:300],
+                         "news": [{"title": str(it.get("title") or "")[:200], "tags": it.get("tags")} for it in news[:8]]}
+                self.gate.review(self.state["day"]["date"], sym, facts)  # 기다리지 않음: 의견만 기록
+            except Exception:  # noqa: BLE001
+                log.exception("%s AI 토론 준비 실패", sym)
         reason = None
         if self.ai.available:
             ctx = {"symbol": sym, "bar_end": _iso(h.bar_end), "bar_close": str(h.close),

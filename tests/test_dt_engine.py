@@ -1038,6 +1038,28 @@ class EngineTest(unittest.TestCase):
             self.assertNotEqual(c[1], "TECL")
         self.assertEqual((st / "state.json").read_text(encoding="utf-8"), tecl_before)
 
+    def test_live_entry_asks_gate_and_gate_failure_does_not_block(self):
+        for boom in (False, True):
+            with self.subTest(boom=boom):
+                if boom:
+                    self.setUp()
+                asked = []
+
+                class Gate:
+                    def review(s, date, sym, facts):
+                        asked.append(sym)
+                        if boom:
+                            raise ValueError("깨짐")
+
+                eng = self.make(dry_run=False)
+                eng.gate = Gate()
+                self.toss.prices["NVDA"] = D("100.5")
+                self.skill.hits = [hit("NVDA", et(10, 0))]
+                self.at(et(9, 30))
+                self.at(et(10, 0, 5))
+                self.assertEqual(asked, ["NVDA"])
+                self.assertEqual(pos1(eng).symbol, "NVDA")
+
     def test_ai_unavailable_runs_rules_only(self):
         self.ai = FakeAI(available=False)
         self.make()

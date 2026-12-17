@@ -152,6 +152,17 @@ class StatsTest(unittest.TestCase):
         self.assertEqual(journal.read(self.dir / "ai-gate.jsonl")[0]["basis"], seen[0]["history"])
         self.assertNotIn("basis", aigate.public(self.dir)[0])
 
+    def test_live_and_paper_stats_do_not_mix(self):
+        self.add("trade", "P", "2")
+        journal.append(self.dir / "journal.jsonl", {"kind": "trade", "paper": False, "date": "d", "symbol": "L", "pnl_r": "-1"})
+        for sym in ("P", "L"):
+            journal.append(self.dir / "ai-gate.jsonl", {"date": "d", "symbol": sym, "go": True}, fields=None)
+        rows = journal.read(self.dir / "journal.jsonl")
+        self.assertIn("평균 -1.00R", aigate.history(rows, paper=False)[0])
+        self.assertIn("평균 +2.00R", aigate.history(rows)[0])
+        self.assertEqual(aigate.score(self.dir, paper=False)["go"], {"n": 1, "avgR": -1.0})
+        self.assertEqual(aigate.score(self.dir)["go"], {"n": 1, "avgR": 2.0})
+
     def test_stats_failure_still_debates(self):
         with mock.patch.object(aigate, "history", side_effect=ValueError("깨짐")), self.assertLogs("laoer.aigate", "ERROR"):
             g = aigate.Gate("kr", self.dir, Notes(), ask=lambda *a: answer("skip"))
