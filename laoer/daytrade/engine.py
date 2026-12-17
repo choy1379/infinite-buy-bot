@@ -912,10 +912,23 @@ class DayTrader:
                                        "target": str(plan.target), "flat_by": _iso(w.flat_by), "before": before,
                                        "at": _iso(self.clock())}
         self.save()
+        threading.Thread(target=self._book_note, args=(sym, qty, plan, n, date), daemon=True).start()  # 429 대기가 주문을 밀지 않게
         out = self._enter_order(sym, qty, plan, w, reason, n, date, before, basis)
         self.state["pending_entry"] = None  # 예외면 남겨 둔다: 다음 감시(_settle_pending)가 토스에서 찾는다
         self.save()
         return out
+
+    def _book_note(self, sym: str, qty: int, plan, n: int, date: str) -> None:
+        """진입 주문 직전 1호가·잔량을 state/daytrade/book.jsonl 에 덧붙임 (백테스트 체결 가정 점검용). 실패해도 매매엔 영향 없음."""
+        try:
+            bk = self.toss.orderbook(sym)
+            ask, bid = (bk.get("asks") or [{}])[0], (bk.get("bids") or [{}])[0]
+            row = {"at": _iso(self.clock()), "date": date, "n": n, "symbol": sym, "qty": int(qty), "limit": str(plan.entry),
+                   "ask": ask.get("price"), "ask_vol": ask.get("volume"), "bid": bid.get("price"), "bid_vol": bid.get("volume")}
+            with open(self.journal_path.with_name("book.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        except Exception as e:  # shortcut: 호가 기록은 덤, 어떤 오류도 삼킴
+            log.debug("호가 기록 실패 %s: %s", sym, e)
 
     def _enter_order(self, sym: str, qty: int, plan, w: Window, reason: str | None, n: int, date: str,
                      before: int | None, basis: dict | None = None) -> str:

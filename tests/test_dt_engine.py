@@ -1622,5 +1622,21 @@ class FinalFixTest(unittest.TestCase):
         self.assertEqual(len(self.eng.state["day"]["skipped"]), 4)  # 기록은 다 남김
 
 
+class BookNoteTest(unittest.TestCase):
+    def test_writes_best_levels_and_swallows_errors(self):
+        from types import SimpleNamespace as NS
+        with tempfile.TemporaryDirectory() as d:
+            t = DayTrader.__new__(DayTrader)
+            t.journal_path = Path(d) / "journal.jsonl"
+            t.clock = lambda: datetime(2026, 12, 18, 15, 0, tzinfo=timezone.utc)
+            t.toss = NS(orderbook=lambda s: {"asks": [{"price": "10.02", "volume": "5"}], "bids": [{"price": "10.00", "volume": "7"}]})
+            t._book_note("ABC", 3, NS(entry=D("10.05")), 1, "2026-12-18")
+            row = json.loads((Path(d) / "book.jsonl").read_text(encoding="utf-8"))
+            self.assertEqual((row["ask"], row["bid"], row["limit"], row["qty"]), ("10.02", "10.00", "10.05", 3))
+            t.toss = NS(orderbook=lambda s: 1 / 0)
+            t._book_note("ABC", 3, NS(entry=D("10.05")), 2, "2026-12-18")  # 예외 없이 지나감
+            self.assertEqual(len((Path(d) / "book.jsonl").read_text(encoding="utf-8").splitlines()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
