@@ -398,6 +398,29 @@ class KrTrader:
         lines.append(f"탈락 후보 {len(self.st['logged'])}건 (journal 에 사유)")
         lines.append(f"모의 장부 {self.equity():,}원 (예산 {self.kt.budget_krw:,}원)")
         self._send(Message(f"[국장·모의] {today} 하루 정리", lines, "info"))
+        try:
+            self._whatif(today)
+        except Exception:  # noqa: BLE001 — 기록용이라 실패해도 봇은 계속
+            log.exception("샀다면 기록 실패")
+
+    def _whatif(self, date: str) -> None:
+        """그날 건너뛴 후보(종목·신호 시각마다 한 번)를 샀다면 journal 에 한 줄. 기록·표시 전용, 판단·주문에 안 씀."""
+        rows = [r for r in journal.read(self.journal_path) if r.get("date") == date]
+        seen = {(r.get("symbol"), r.get("entry_time")) for r in rows if r.get("kind") == "whatif"}
+        cands: dict[tuple, dict] = {}
+        for r in rows:
+            key = (r.get("symbol"), r.get("entry_time"))
+            if r.get("kind") == "candidate" and r.get("symbol") and key not in seen:
+                if key not in cands or not cands[key].get("stop_rule"):  # 같은 신호가 두 줄이면 계획이 있는 줄로
+                    cands[key] = r
+        for (sym, at), r in cands.items():
+            self._watch(self.clock())
+            try:
+                w = self.skill.whatif(sym, date, at, r.get("stop_rule"), r.get("target_r"))
+            except Exception as e:  # noqa: BLE001 — 시세 실패는 줄을 안 남김 ('계산 불가'와 다름)
+                log.warning("샀다면 재현 실패 %s %s: %s", sym, at, e)
+                continue
+            journal.append(self.journal_path, journal.whatif_row(r, w))
 
     def _week_key(self, now: datetime) -> str:
         y, w, _ = now.isocalendar()

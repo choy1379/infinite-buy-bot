@@ -173,6 +173,49 @@ class KrEngineTest(unittest.TestCase):
         self.assertIsNone(self.eng._tm_stats(dict(c, signal_time="11:00")))   # 다른 신호의 파일
         self.assertIsNone(self.eng._tm_stats(dict(c, dir="trader-kr/today/none")))
 
+    def test_whatif_rows_once_without_prices(self):
+        calls = []
+
+        def whatif(sym, date, at, label, r):
+            calls.append(sym)
+            if sym == "333333":
+                raise S.SkillError("봉 없음")
+            return S.replay([], None, at, label, r, {}) if not label else {"exit_reason": "target", "exit_time": "11:00", "pnl_r": "2.00"}
+        self.skill.whatif = whatif
+        plan = {"stop_label": "시가 범위 중간값", "target_r": 2.0, "stop": 70000}
+        self.run_scan(cand(verdict="BLOCK", reasons=["VI"], plan=plan), cand(symbol="111111", verdict="확인 실패", plan=None),
+                      cand(symbol="333333", verdict="BLOCK", reasons=["VI"], plan=plan))
+        self.eng._whatif("2026-12-16")
+        self.eng._whatif("2026-12-16")
+        wi = [r for r in J.public(self.rows()) if r["kind"] == "whatif"]
+        self.assertEqual([(r["symbol"], r["exit_reason"], r["pnl_r"]) for r in wi],
+                         [("005930", "target", "2.00"), ("111111", "no_plan", None)])
+        self.assertEqual(calls.count("005930"), 1)
+        self.assertNotIn("70000", json.dumps(wi))
+
+    def test_whatif_replay_rules(self):
+        from krcommon import bars as kbars  # noqa: F401
+        ses = S.krx.Session(S.krx.parse_day("2026-12-16"))
+        t0 = S.krx.ts_of(ses.open_dt)
+
+        def day(special):
+            out = []
+            for m in range(375):
+                h, l, c = (10500, 9500, 10000) if m < 15 else (10650, 10450, 10600)
+                h, l, c = special.get(m, (h, l, c))
+                out.append({"t": t0 + 60 * m, "o": c, "h": h, "l": l, "c": c, "v": 1})
+            return out
+        run = lambda sp: S.replay(day(sp), ses, "09:20", "시가 범위 중간값", 2.0, {"flat_by": "15:15"})  # noqa: E731
+        up, down = (11900, 10450, 11800), (10650, 9900, 10000)   # 진입 10,600 / 손절 10,000 / 목표 11,800
+        self.assertEqual(run({})["exit_reason"], "flat")
+        self.assertEqual((run({})["exit_time"], run({})["pnl_r"]), ("15:15", "0.00"))
+        self.assertEqual(run({17: down})["exit_reason"], "flat")          # 신호 봉 안의 움직임은 진입 전
+        self.assertEqual((run({20: up})["pnl_r"], run({20: up})["exit_time"]), ("2.00", "09:25"))
+        self.assertEqual(run({20: down})["pnl_r"], "-1.00")
+        self.assertEqual(run({20: up, 22: down})["exit_reason"], "target")  # 같은 5분봉: 1분봉으로 먼저 닿은 쪽
+        self.assertEqual(run({20: (11900, 9900, 10000)})["exit_reason"], "stop")  # 못 가리면 손절
+        self.assertEqual(S.replay([], ses, "09:20", None, 2.0, {}), {"exit_reason": "no_plan"})
+
     def test_no_scan_outside_entry_window_or_weekend(self):
         for t in (datetime(2026, 12, 16, 9, 10), datetime(2026, 12, 16, 14, 55), datetime(2026, 12, 19, 10, 0)):
             self.now = t

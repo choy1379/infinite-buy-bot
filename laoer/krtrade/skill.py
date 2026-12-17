@@ -210,6 +210,16 @@ class KrSkill:
         names = {h["symbol"]: h["name"] for h in doc.get("hits") or [] if h.get("name")}
         return rows, names
 
+    # ------------------------------------------------------------ 건너뛴 후보 '샀다면' (장 마감 뒤, 기록용)
+
+    def whatif(self, symbol: str, date: str, signal_time, stop_label, target_r) -> dict:
+        """그날 1분봉을 받아 replay(). 봉을 못 받거나 모자라면 예외."""
+        from krcommon import bars as kbars, data
+        session = data.session_for(krx.parse_day(date), online=False, path=str(self.trader / "cache" / "calendar.json"))
+        got, _ = kbars.fetch_1m(self._quotes(), symbol, session.open_dt, session.auction_dt,
+                                str(self.trader / "cache" / "toss" / "1m"))
+        return replay(got, session, signal_time, stop_label, target_r, self.config())
+
     # ------------------------------------------------------------ 시세 (GET 전용)
 
     def _quotes(self):
@@ -227,6 +237,59 @@ class KrSkill:
             if q.get("symbol") == symbol and q.get("lastPrice") not in (None, ""):
                 return Decimal(str(q["lastPrice"]))
         return None
+
+
+STOP_RULES = {"시가 범위 중간값": "or_mid", "시가 범위 저가": "or_low"}  # journal stop_rule(스킬 라벨) → 스킬 규칙 이름
+
+
+def _vendor_module(folder: str, name: str):
+    key = f"kr_{name}"
+    if key not in sys.modules:
+        spec = importlib.util.spec_from_file_location(key, VENDOR / folder / f"{name}.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        sys.modules[key] = mod
+    return sys.modules[key]
+
+
+def replay(bars_1m: list[dict], session, signal_time, stop_label, target_r, cfg: dict) -> dict:
+    """신호 봉(signal_time = 5분봉이 끝난 시각) 종가에 샀다면. 진입·손절·목표는 스킬 exit.compute 그대로, 손절·목표가 한 5분봉에
+    같이 닿으면 스킬 타임머신처럼 1분봉으로 가리고 못 가리면 손절, 둘 다 안 닿으면 flat_by 종가. R 은 비용 빼기 전, 가격은 안 돌려준다."""
+    from krcommon import bars as kbars
+    rule = STOP_RULES.get(stop_label)
+    if not (rule and signal_time and target_r):
+        return {"exit_reason": "no_plan"}
+    opened = session.open_t.hour * 60 + session.open_t.minute
+    slot_of = lambda t: (_hm(t)[0] * 60 + _hm(t)[1] - opened) // 5 - 1  # t 에 끝나는 봉  # noqa: E731
+    k, last, n = slot_of(signal_time), slot_of(cfg["flat_by"]), int(cfg.get("or_minutes") or 15) // 5
+    slots = {b["slot"]: b for b in kbars.session_slots(bars_1m, session)}
+    if any(i not in slots for i in [*range(n), k]) or not slots or max(slots) < last:
+        raise SkillError("그날 5분봉이 모자랍니다")
+    ex = _vendor_module("trader-kr-exit", "exit")
+    first_touch = _vendor_module("trader-kr-timemachine", "timemachine").first_touch
+    orb = [slots[i] for i in range(n)]
+    try:
+        plan = ex.compute(slots[k]["c"], rule, None, "r", float(target_r), max(b["h"] for b in orb), min(b["l"] for b in orb))
+    except ex.PlanError:
+        return {"exit_reason": "no_plan"}
+    entry, stop, target = plan["entry"], plan["stop"], plan["target"]
+    lo = hi = entry
+    out, at, px = "flat", last, entry
+    for i in sorted(x for x in slots if k < x <= last):
+        b = slots[i]
+        lo, hi = min(lo, max(b["l"], stop)), max(hi, min(b["h"], target))
+        px = b["c"]
+        hs, ht = b["l"] <= stop, b["h"] >= target
+        if hs and ht:
+            out = first_touch([m for m in bars_1m if b["t"] <= m["t"] < b["t"] + 300], stop, target) or "stop"
+        elif hs or ht:
+            out = "stop" if hs else "target"
+        if hs or ht:
+            at, px = i, stop if out == "stop" else target
+            break
+    r = lambda x: f"{(x - entry) / plan['risk']:.2f}"  # noqa: E731
+    end = opened + 5 * (at + 1)
+    return {"exit_reason": out, "exit_time": f"{end // 60:02d}:{end % 60:02d}", "pnl_r": r(px), "mae_r": r(lo), "mfe_r": r(hi)}
 
 
 def kill_tree(proc) -> None:
