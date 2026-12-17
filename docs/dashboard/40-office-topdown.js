@@ -64,11 +64,11 @@
   // 생활 동작 자리 [열, 행, 방향, 자세, 소품]. 일이 없을 때만 씀 (봇이 안 한 업무로 보이지 않게 모니터는 꺼진 채)
   const OF_SOFA = OF_TD ? TD_SOFA : [[15, 8, 'down'], [16, 8, 'down'], [14, 9, 'right'], [17, 9, 'left'], [14, 10, 'right'], [17, 10, 'left']];
   const OF_LIFE = OF_TD ? {   // 책상 바로 뒤에는 세우지 않음 (반대로 앉은 것처럼 보임)
-    coffee: [[69, 37, 'right', 'stand']], water: [[70, 42, 'right', 'stand']],
+    coffee: [], water: [],   // 커피머신·정수기 앞은 1인 소파와 붙어 있어 세우면 끼어 보임
     sofa: OF_SOFA.map(s => [...s, 'sit']), paper: OF_SOFA.map(s => [...s, 'read']), lunch: OF_SOFA.slice(2).map(s => [...s, 'sit']),
     board: [[71, 9, 'up', 'stand']], shelf: [[67, 32, 'up', 'read']], plant: [[5, 12, 'left', 'stand']],
     pace: [[4, 23, 'up', 'stand'], [4, 34, 'up', 'stand']],
-    floor: [[45, 13, 'down', 'stand'], [45, 26, 'down', 'stand'], [45, 40, 'down', 'stand'], [56, 42, 'down', 'stand']],
+    floor: [[45, 13, 'down', 'stand'], [45, 26, 'down', 'stand'], [45, 40, 'down', 'stand']],
   } : {
     coffee: [[18, 10, 'down', 'stand', 'cup']], water: [[19, 10, 'up', 'stand', 'cup']],
     sofa: OF_SOFA.map(s => [...s, 'sit']), paper: OF_SOFA.map(s => [...s, 'read', 'paper']), lunch: OF_SOFA.slice(2).map(s => [...s, 'sit', 'lunch']),
@@ -309,7 +309,7 @@
       im.onload = () => { [OF_US, OF_KR].forEach(S => { if (S.sky) delete S.sky.dataset.m; }); ['ofc', 'ofk'].forEach(id => { const c = el(id); if (c) delete c.dataset.drawn; }); };
       im.src = `${OF_ART}topdown/v2/skyline-${n}.png`; return im; });
     const h = OF.ny[1] / 60, night = h < 6 || h >= 19, im = TD_SKY[+night];
-    if (!im.naturalWidth) return ofSky(cv);
+    if (!im.naturalWidth) return TD_SKY.some(x => x.naturalWidth) ? undefined : ofSky(cv);   // 한 장이라도 그렸으면 캔버스가 cross-origin 이라 ofSky 금지
     if (cv.dataset.m === String(OF.ny[1])) return;
     cv.dataset.m = OF.ny[1];
     const g = cv.getContext('2d'), W = TD_WIN[2], H = TD_WIN[3], kr = cv.id === 'skyk';
