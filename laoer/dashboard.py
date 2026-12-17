@@ -92,6 +92,20 @@ def live_account_fetcher(toss, password: str):
     return fetch
 
 
+DT_CONFIG: Path | None = None  # 봇이 켤 때 설정 파일 경로를 넣는다
+
+
+def _fresh(dt):
+    """단타 설정을 파일에서 다시 읽는다: 모의↔실거래 전환이 TECL 봇 재시작 없이 화면에 보이게."""
+    if DT_CONFIG is None or dt is None:
+        return dt
+    try:
+        from .config import load_config
+        return load_config(DT_CONFIG).daytrade or dt
+    except Exception:  # noqa: BLE001
+        return dt
+
+
 def live_daytrade_fetcher(state_dir, dt, password: str, kt=None):
     """/api/daytrade 용: 공개 단타 기록(금액 없음) + 보유 상세(현재가·진입·손절·목표)를 대시보드 비밀번호로 암호화한 secret.
     엔진이 watch_sec 마다 적는 현재가를 화면이 짧게 받아 가게 (dashboard.json 은 최대 5분 늦음)."""
@@ -174,6 +188,7 @@ WATCH_NOTES = ("pending", "paused", "max_trades", "no_watchlist", "late")
 
 def daytrade_public(state_dir, dt) -> dict | None:
     """비밀번호 없이 읽는 단타 기록 (복기용). 금액·수량·장부는 빼고 종목·시각(뉴욕)·사유·R 배수·근거(%)만. 저장소가 공개라 누구나 본다."""
+    dt = _fresh(dt)
     v = daytrade_view(state_dir, dt)
     if v is None:
         return None
@@ -383,9 +398,14 @@ def journal_files(state_dir, dt) -> dict[str, bytes]:
 
 def daytrade_view(state_dir, dt) -> dict | None:
     """단타 탭: 장부(daytrade.json)·엔진 상태(daytrade_engine.json)에서 지금 모드(모의/실거래) 것만. 금액이라 secret 쪽."""
+    dt = _fresh(dt)
     if not (dt and dt.enabled):
         return None
     key = "paper" if dt.dry_run else "live"
+    try:
+        livetest = str(json.loads((Path(state_dir) / "daytrade" / "livetest.json").read_text(encoding="utf-8"))["text"])
+    except (OSError, ValueError, KeyError, TypeError):
+        livetest = None
 
     def read(name: str) -> dict:
         try:
@@ -402,6 +422,7 @@ def daytrade_view(state_dir, dt) -> dict | None:
     positions = eng.get("positions") or ([eng["position"]] if eng.get("position") else [])
     return {
         "paper": bool(dt.dry_run),
+        "livetest": livetest,  # 1주 실주문 시험 결과 한 줄 (비공개 쪽에만)
         "status": led.get("mode", "active"),  # active | half | paused
         "pausedUntil": led.get("paused_until"),
         "budget": _s(dt.budget_usd),

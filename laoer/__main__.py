@@ -14,6 +14,7 @@ from pathlib import Path
 
 from .bot import Bot
 from .config import Config, ConfigError, load_config
+from . import dashboard as dashboard_mod
 from .dashboard import Dashboard, GitHubPublisher, live_account_fetcher, live_daytrade_fetcher
 from .live import LiveServer
 from .market import Market
@@ -422,6 +423,8 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         cfg = load_config(args.config, require_toss=args.cmd not in ("notify", "notify-test", "kakao-login", "attrib"))
+        if args.cmd in ("run", "live", "dashboard"):
+            dashboard_mod.DT_CONFIG = Path(args.config)
     except ConfigError as e:
         print(f"설정 오류: {e}", file=sys.stderr)
         return 1 if getattr(args, "enabled_check", False) else 2

@@ -3369,6 +3369,7 @@
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
+        ${v.livetest ? `<p style="margin:0 0 8px;font-size:0.85rem">${esc(v.livetest)}</p>` : ''}
         <dl class="kv">
           <div><dt>장부</dt><dd class="mono">${usd(v.equity)} <small class="${sign(v.realized)}">${ret === null ? '' : pct(ret)}</small></dd></div>
           <div><dt>예산</dt><dd class="mono">${usd(v.budget)}</dd></div>
