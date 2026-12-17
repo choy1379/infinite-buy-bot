@@ -2711,10 +2711,15 @@
   // 국장 탭 전체 (공개 krtradeLog 만: 종목·서울 시각·사유 분류·R·%, 금액·수량 없음). 미장 탭과 같은 카드 순서, 미장 데이터와 섞지 않음
   function krTabHtml(K) {
     if (!K) return '<section class="card"><h2>국장 단타</h2><p class="muted" style="margin:0">국장 기록이 아직 없어요 (국장 봇이 꺼져 있거나 첫 기록 전)</p></section>';
+    // 종목은 '삼성전자(005930)'로: 탭 입구에서 한 번 바꿔 아래 모든 카드(사무실·토론룸·표)가 같이 씀. 이름 모르면 코드만
+    const NM = { ...(K.names || {}) }; (K.positions || []).forEach(p => { if (p.name) NM[p.symbol] = p.name; });
+    const lab = s => NM[s] ? `${NM[s]}(${s})` : s, re = x => ({ ...x, symbol: lab(x.symbol) });
+    K = { ...K, positions: (K.positions || []).map(p => ({ ...re(p), name: null })), closed: (K.closed || []).map(re), skipped: (K.skipped || []).map(re),
+      recaps: (K.recaps || []).map(d => ({ ...d, list: (d.list || []).map(re) })), journal: Array.isArray(K.journal) ? K.journal.map(re) : K.journal };
     const pos = K.positions || [], sk = K.skipped || [], rc = K.recaps || [], J = Array.isArray(K.journal) ? K.journal : null;
     const rr = x => num(x) === null ? '' : `<span class="mono ${sign(x)}">${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}R</span>`;
     const why = r => krWhy(r) ? `${esc(krWhy(r))} <small class="muted">(${esc(r)})</small>` : esc(r || '사유 없음');
-    const nm = s => { const p = pos.find(q => q.symbol === s); return p && p.name ? `${esc(p.name)} <small class="muted mono">${esc(s)}</small>` : esc(s); };
+    const nm = esc;
     const pb = (ev, p) => '근거 ' + [ev && ev.bar ? `서울 ${esc(ev.bar)}에 장 초반 고점을 넘고${num(ev.pctOver) === null ? '' : ` +${num(ev.pctOver).toFixed(2)}%`}` : '',
       p.stop_rule ? `손절 ${esc(p.stop_rule)}` : '', num(p.target_r) === null ? '' : `목표 ${num(p.target_r)}R`, p.flat_by ? `${esc(p.flat_by)} 정리` : '',
       p.odds ? `과거 비슷한 날: ${esc(String(p.odds).split(/[:(]/)[0].trim())}` : ''].filter(Boolean).join(' · ');

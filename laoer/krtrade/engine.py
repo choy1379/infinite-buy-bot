@@ -221,6 +221,9 @@ class KrTrader:
             return
         if doc.get("phase") == "entries" and "scan" not in doc:  # today.py 가 스캔을 못 함 (토스 키·연결)
             self._warn("스캔 실패", "today.py 가 시가 범위 스캔을 못 했습니다: state/krtrade/trader-kr/today/report.md 확인")
+        # 화면에 종목명(코드)로 보이게 이름만 기억 (매매 판단엔 안 씀). today.json 은 스캔마다 덮어써져서 여기 남긴다
+        self.st.setdefault("names", {}).update(
+            {c["symbol"]: c["name"] for c in doc.get("candidates") or [] if c.get("symbol") and isinstance(c.get("name"), str)})
         for c in doc.get("candidates") or []:
             self._watch(self.clock())  # 후보마다 DART·위험 점검이 길 수 있어, 그 사이에도 보유 종목 손절을 본다
             try:

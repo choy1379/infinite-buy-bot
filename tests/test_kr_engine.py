@@ -192,6 +192,7 @@ class KrEngineTest(unittest.TestCase):
             self.assertNotIn(leak, text)
         self.assertEqual({r["kind"] for r in pub["journal"]}, {"candidate"})  # 화면용 공개 journal (위 누출 검사에 같이 걸림)
         self.assertTrue(all("fill_price" not in r for r in pub["journal"]))
+        self.assertEqual(pub["names"], {"005930": "삼성전자", "000660": "삼성전자", "035720": "삼성전자"})  # 화면 '이름(코드)'용
         self.assertIsNone(krtrade_public(Path(self.tmp.name), kt(enabled=False)))
 
     def test_state_survives_restart(self):
