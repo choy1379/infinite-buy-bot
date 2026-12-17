@@ -1042,6 +1042,10 @@ class DayTrader:
                 err = e
                 break
         if not (isinstance(err, TossError) and _definite_reject(err)):
+            pos.oco_id = self.broker.find_oco(pos)
+            if pos.oco_id:
+                self.save()
+                return pos
             oid = self._find_target(pos)
             if oid:
                 pos.target_order_id = oid
@@ -1150,6 +1154,11 @@ class DayTrader:
         if last and now - last < TARGET_LOOKUP_EVERY:
             return
         self._tp_lookup_at[pos.symbol] = now
+        pos.oco_id = self.broker.find_oco(pos)
+        if pos.oco_id:
+            self.save()
+            log.warning("%s 조건주문 %s 를 미체결 목록에서 찾아 다시 연결", pos.symbol, pos.oco_id)
+            return
         oid = self._find_target(pos)
         if oid:
             pos.target_order_id = oid

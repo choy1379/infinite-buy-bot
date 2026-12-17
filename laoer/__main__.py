@@ -194,7 +194,7 @@ def cmd_daytrade(cfg: Config, args) -> int:
         print(eng.status().text())
         for p in problems:
             print(f"[!] {p}")
-        return 3 if eng.busy() else (1 if problems else 0)  # 3: 아직 든 게 있음 — cmd 가 봇을 다시 켜 감시를 잇는다
+        return 3 if eng.busy() else (4 if problems else 0)  # cmd 는 0·4 가 아니면(예외 포함) 봇을 다시 켜 감시를 잇는다
     elif args.once:
         try:
             eng.refuse_if_other_mode()

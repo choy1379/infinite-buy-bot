@@ -398,6 +398,10 @@ class TossClient:
         path = "/api/v1/conditional-orders/" + urllib.parse.quote(conditional_id, safe="")
         return self._call("GET", path, account=True)["result"]
 
+    def open_conditionals(self, symbol: str) -> list[dict]:
+        r = self._call("GET", "/api/v1/conditional-orders", params={"status": "OPEN", "symbol": symbol, "limit": 100}, account=True)
+        return r["result"].get("conditionalOrders") or []
+
     def cancel_conditional(self, conditional_id: str) -> None:
         self._call("DELETE", "/api/v1/conditional-orders/" + urllib.parse.quote(conditional_id, safe=""), account=True)
 

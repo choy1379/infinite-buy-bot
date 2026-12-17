@@ -222,6 +222,14 @@ class OcoTests(unittest.TestCase):
         self.toss.last_price = D("105")
         self.assertEqual(self.b.check(self.p, FLAT_BY)[0], "target")
 
+    def test_find_oco_matches_only_this_positions_bracket(self):
+        row = lambda cid, qty, stop: {"conditionalOrderId": cid, "type": "OCO", "symbol": "NVDA", "quantity": qty,
+                                      "first": {"triggerPrice": "104"}, "second": {"triggerPrice": stop}}
+        self.toss.open_conditionals = lambda sym: [row("mine-app", "10", "95"), row("other-qty", "3", "98")]
+        self.assertIsNone(self.b.find_oco(pos()))
+        self.toss.open_conditionals = lambda sym: [row("mine-app", "10", "95"), row("lost", "10", "98.00")]
+        self.assertEqual(self.b.find_oco(pos()), "lost")
+
     def test_paper_never_touches_toss_orders(self):
         toss = OcoToss()
         b = PaperBroker(toss, self.clock, self.clock.sleep)

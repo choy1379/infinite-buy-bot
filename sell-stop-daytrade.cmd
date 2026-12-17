@@ -9,13 +9,13 @@ if /i not "%ok%"=="y" (echo Cancelled. Nothing was done. & pause & exit /b 1)
 call "%~dp0stop-daytrade.cmd"
 %PY% -m laoer daytrade --sell-all
 set "rc=%errorlevel%"
-if "%rc%"=="3" (
-  echo [!] Some daytrade positions are still open. Starting the daytrade bot again so they stay watched.
-  call "%~dp0start-daytrade.cmd"
-) else if "%rc%"=="0" (
+if "%rc%"=="0" (
   echo Done. Daytrade is stopped. start-daytrade.cmd or a bot restart/deploy turns it on again.
+) else if "%rc%"=="4" (
+  echo [!] No watched position is left, but check the messages above. Daytrade is stopped.
 ) else (
-  echo [!] Check the messages above. Daytrade is stopped.
+  echo [!] Selling did not finish. Starting the daytrade bot again so open positions stay watched.
+  call "%~dp0start-daytrade.cmd"
 )
 pause
 exit /b %rc%

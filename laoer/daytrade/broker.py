@@ -224,6 +224,22 @@ class DtBroker(_Base):
                                     price=pos.target, client_order_id=client_id(_date(pos), pos.symbol, pos.n, "tp"))
         return replace(pos, target_order_id=oid)
 
+    def find_oco(self, pos: Position) -> str | None:
+        """등록 응답을 못 받은 조건주문 찾기 (응답에 clientOrderId 가 없다). 목록엔 앱에서 건 것도 오므로
+        종목·수량·두 감시가가 모두 같은 OCO 만 이 포지션 것으로 본다."""
+        if not hasattr(self.toss, "open_conditionals"):
+            return None
+        want = (Decimal(pos.qty - pos.exit_qty), _tick_down(pos.target), _tick_down(pos.stop))
+        try:
+            for d in self.toss.open_conditionals(pos.symbol):
+                got = (_d(d.get("quantity")), _d((d.get("first") or {}).get("triggerPrice")),
+                       _d((d.get("second") or {}).get("triggerPrice")))
+                if d.get("type") == "OCO" and str(d.get("symbol") or "").upper() == pos.symbol.upper() and got == want:
+                    return str(d["conditionalOrderId"])
+        except Exception as err:  # noqa: BLE001
+            log.warning("%s 조건주문 목록 조회 실패: %s", pos.symbol, err)
+        return None
+
     def check(self, pos: Position, flat_by: datetime) -> tuple[str, Decimal] | None:
         """한 번 조회. 청산했으면 (사유, 전체 수량 평균 청산가). 조회 실패는 None (stale 플래그 갱신)."""
         if self.clock() >= flat_by:
