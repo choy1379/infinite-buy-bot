@@ -427,6 +427,33 @@ class Skill:
         return {"exit_reason": out or "flat", "exit_time": f"{end // 60:02d}:{end % 60:02d}",
                 "pnl_r": r2(px), "mae_r": r2(lo), "mfe_r": r2(hi)}
 
+    def stop_context(self, row: dict) -> dict:
+        """손절 거래(journal 줄)의 청산 정황: QQQ 변화 %, 직전 봉 거래량 배수, 그날 야후 뉴스 유무. 장 마감 뒤 기록용, 못 구한 값은 없음."""
+        from .journal import bar_ctx
+        sym, date = row["symbol"], row["date"]
+        tm = _timemachine()
+
+        def bars(s: str) -> dict:
+            off = self.offline.get("timemachine")
+            chart = tm.read_offline(off, s) if off else tm.fetch_chart(s)
+            return tm.split_sessions(tm.parse_bars(tm.chart_result(chart, s), _utc_naive(self._now()))[1]).get(date) or {}
+
+        def get(fn):
+            try:
+                return fn()
+            except Exception:  # noqa: BLE001 — 하나가 실패해도 나머지는 남긴다
+                return None
+
+        def news():
+            if to_ny(self._now()).date().isoformat() != date:  # 24시간 조회라 지난 날은 알 수 없음
+                return None
+            times = [_dt.datetime.fromisoformat(str(i["time"]).replace("Z", "+00:00")) for i in self.news(sym) if i.get("time")]
+            return "있음" if any(to_ny(t).date().isoformat() == date for t in times) else "없음"
+
+        hm = (row.get("entry_time"), row.get("exit_time"), OPEN.hour * 60 + OPEN.minute)
+        return {"ctx_index": "QQQ", "ctx_index_pct": get(lambda: bar_ctx(bars("QQQ"), *hm)[0]),
+                "ctx_exit_vol_x": get(lambda: bar_ctx(bars(sym), *hm)[1]), "ctx_news": get(news)}
+
     # -------------------------------------------------- time machine
 
     def _tm(self, symbol: str, date: str, entry, stop, target, entry_time: str, stop_rule: str,

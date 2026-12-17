@@ -521,6 +521,10 @@ class DayTrader:
             self._whatif(date)
         except Exception as e:  # noqa: BLE001 — 복기용 기록이 마감 처리(reviewed 저장)를 막지 않게
             log.warning("샀다면 기록 실패: %s", e)
+        try:  # 손절 복기용 정황 (기록만). 다 판 뒤라 청산을 늦추지 않는다
+            J.add_context(self.journal_path, date, self.skill.stop_context)
+        except Exception as e:  # noqa: BLE001
+            log.warning("손절 정황 기록 실패: %s", e)
         day["reviewed"] = True
         self.save()
         self._send(M.day_msg(date, trades, self.ledger.equity(), review, self.ai.cost_usd_today,

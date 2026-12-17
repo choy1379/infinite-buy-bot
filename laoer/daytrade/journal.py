@@ -19,6 +19,8 @@ FIELDS = ("kind", "paper", "date", "symbol", "setup", "entry_time", "entry_evide
           "target_r", "approved", "fill_price", "slippage", "exit_time", "exit_reason", "pnl_r", "mae_r", "mfe_r",
           "rule_violation", "reject_reason")
 PRIVATE = ("fill_price",)
+# 손절 거래의 청산 정황 (장 마감 뒤 kind=context 줄로 덧붙고, 공개본·CSV 에서 그 거래 줄 뒤쪽 칸으로 합쳐진다). %·배수·있음/없음만
+CTX = ("ctx_index", "ctx_index_pct", "ctx_exit_vol_x", "ctx_news")
 EVIDENCE = ("bar", "pctOver", "tossPctOver", "volX", "minVolX")
 STOP_SLIP_R = Decimal("-1.25")   # 손절인데 이보다 나쁘면 미끄러짐 위반
 FLAT_GRACE_SEC = 120
@@ -216,12 +218,56 @@ def read(path: Path) -> list[dict]:
     return out
 
 
-def public(rows: list[dict]) -> list[dict]:
+def _ctx_key(r: dict) -> tuple:
+    return r.get("date"), r.get("symbol"), r.get("entry_time")
+
+
+def bar_ctx(bars: dict, entry_hm, exit_hm, open_min: int) -> tuple[str | None, str | None]:
+    """(진입~청산 변화 %, 청산 직전 봉 거래량 배수). bars = {5분 슬롯: {"c", "v"}}. 직전 봉 = 그 시각에 이미 끝난 마지막 5분봉,
+    배수 = 두 스킬의 진입 volume_x 와 같은 식 (그 봉 ÷ 처음 15분 봉 평균)."""
+    def slot(hm):
+        h, m = (int(x) for x in str(hm).split(":"))
+        return (h * 60 + m - open_min) // 5 - 1
+    a, b = slot(entry_hm), slot(exit_hm)
+    pct = vol = None
+    if a < b and a in bars and b in bars and bars[a]["c"]:  # 같은 봉 안에 끝난 거래는 변화를 모름
+        pct = f"{(bars[b]['c'] / bars[a]['c'] - 1) * 100:.2f}"
+    avg = sum(bars[i].get("v") or 0 for i in range(3)) / 3 if all(i in bars for i in range(3)) else 0
+    if avg and b in bars:
+        vol = f"{(bars[b].get('v') or 0) / avg:.2f}"
+    return pct, vol
+
+
+def add_context(path: Path, date: str, fetch, between=lambda: None) -> list[dict]:
+    """그날 손절 거래마다 fetch(거래 줄) -> CTX 값 을 한 줄씩 덧붙인다 (한 번만). 못 구하면 빈 값."""
+    rows = [r for r in read(path) if r.get("date") == date]
+    seen = {_ctx_key(r) for r in rows if r.get("kind") == "context"}
     out = []
     for r in rows:
-        if str(r.get("reject_reason") or "").startswith(HELD):
+        if r.get("kind") != "trade" or r.get("exit_reason") != "stop" or _ctx_key(r) in seen:
+            continue
+        between()
+        try:
+            got = fetch(r)
+        except Exception:  # noqa: BLE001 — 기록용
+            got = {}
+        row = {"kind": "context", "paper": r.get("paper"), "date": date, "symbol": r.get("symbol"),
+               "entry_time": r.get("entry_time"), **{k: got.get(k) for k in CTX}}
+        append(path, row, fields=None)
+        seen.add(_ctx_key(r))
+        out.append(row)
+    return out
+
+
+def public(rows: list[dict]) -> list[dict]:
+    out = []
+    ctx = {_ctx_key(r): r for r in rows if r.get("kind") == "context"}
+    for r in rows:
+        if str(r.get("reject_reason") or "").startswith(HELD) or r.get("kind") == "context":
             continue
         p = {k: (public_text(v) if k in ("reject_reason", "timemachine_odds") else v) for k, v in r.items() if k not in PRIVATE}
+        if r.get("kind") == "trade" and r.get("exit_reason") == "stop" and (c := ctx.get(_ctx_key(r))):
+            p.update({k: c.get(k) for k in CTX})
         why = risk_why(r.get("reject_reason"))
         if why:
             p["risk_why"] = why  # 화면이 '위험 점검에서 걸린 이유'를 쉬운 말로 보여 줌
@@ -230,7 +276,7 @@ def public(rows: list[dict]) -> list[dict]:
 
 
 def to_csv(rows: list[dict]) -> str:
-    cols = [k for k in FIELDS if k not in PRIVATE]
+    cols = [k for k in FIELDS if k not in PRIVATE] + list(CTX)
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(cols)

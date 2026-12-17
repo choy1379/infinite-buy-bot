@@ -220,6 +220,45 @@ class KrSkill:
                                 str(self.trader / "cache" / "toss" / "1m"))
         return replay(got, session, signal_time, stop_label, target_r, self.config())
 
+    def stop_context(self, row: dict) -> dict:
+        """손절 거래(journal 줄)의 청산 정황: 그 종목 시장 지수(KOSPI/KOSDAQ, 야후 5분봉) 변화 %, 직전 봉 거래량 배수(토스 1분봉),
+        그날 DART 공시 유무. 장 마감 뒤 기록용, 못 구한 값은 없음."""
+        from krcommon import bars as kbars, data
+        from ..daytrade.journal import bar_ctx
+        from ..market import Market
+        sym, date = row["symbol"], row["date"]
+
+        def get(fn):
+            try:
+                return fn()
+            except Exception:  # noqa: BLE001 — 하나가 실패해도 나머지는 남긴다
+                return None
+
+        def session():
+            return data.session_for(krx.parse_day(date), online=False, path=str(self.trader / "cache" / "calendar.json"))
+
+        def hm(s):
+            return row.get("entry_time"), row.get("exit_time"), s.open_t.hour * 60 + s.open_t.minute
+
+        def index_pct(code):
+            s = session()
+            res = Market()._get(f"https://query1.finance.yahoo.com/v8/finance/chart/%5E{code}?range=5d&interval=5m")["chart"]["result"][0]
+            t0 = krx.ts_of(s.open_dt)
+            bars = {(t - t0) // 300: {"c": c} for t, c in zip(res["timestamp"], res["indicators"]["quote"][0]["close"])
+                    if c and t >= t0 and (t - t0) % 300 == 0}
+            return bar_ctx(bars, *hm(s))[0]
+
+        def vol_x():
+            s = session()
+            got, _ = kbars.fetch_1m(self._quotes(), sym, s.open_dt, s.auction_dt, str(self.trader / "cache" / "toss" / "1m"))
+            return bar_ctx({b["slot"]: b for b in kbars.session_slots(got, s)}, *hm(s))[1]
+
+        market = get(lambda: self._quotes().stocks([sym])[0]["market"])
+        code = {"KOSPI": "KS11", "KOSDAQ": "KQ11"}.get(market)
+        return {"ctx_index": market if code else None, "ctx_index_pct": get(lambda: index_pct(code)) if code else None,
+                "ctx_exit_vol_x": get(vol_x),
+                "ctx_news": get(lambda: "있음" if any(i.get("date") == date for i in self.news(sym)) else "없음")}
+
     # ------------------------------------------------------------ 시세 (GET 전용)
 
     def _quotes(self):

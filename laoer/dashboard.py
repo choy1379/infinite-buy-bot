@@ -337,7 +337,8 @@ def krtrade_public(state_dir, kt) -> dict | None:
         "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
         "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "tm", "evidence")}
                       for p in eng.get("positions") or []],
-        "closed": [{"symbol": c.get("symbol"), "reason": c.get("reason"), "r": c.get("pnl_r")} for c in eng.get("closed") or []],
+        "closed": [{"symbol": c.get("symbol"), "reason": c.get("reason"), "r": c.get("pnl_r"),
+                    **{k: c[k] for k in dt_journal.CTX if c.get(k) is not None}} for c in eng.get("closed") or []],
         "skipped": [{"symbol": r.get("symbol"), "time": r.get("entry_time"), "reason": r.get("reject_reason"),
                      **({"risk": r["risk_why"]} if r.get("risk_why") else {})}
                     for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
@@ -391,7 +392,7 @@ def journal_files(state_dir, dt) -> dict[str, bytes]:
     if not (dt and dt.enabled):
         return {}
     rows = dt_journal.public(dt_journal.read(Path(state_dir) / "daytrade" / "journal.jsonl"))
-    doc = {"version": 1, "paper": bool(dt.dry_run), "fields": [f for f in dt_journal.FIELDS if f not in dt_journal.PRIVATE],
+    doc = {"version": 1, "paper": bool(dt.dry_run), "fields": [f for f in dt_journal.FIELDS if f not in dt_journal.PRIVATE] + list(dt_journal.CTX),
            "rows": rows}
     return {JOURNAL_JSON: json.dumps(doc, ensure_ascii=False).encode("utf-8"),
             JOURNAL_CSV: ("\ufeff" + dt_journal.to_csv(rows)).encode("utf-8")}  # BOM: 엑셀에서 한글이 안 깨지게

@@ -144,3 +144,42 @@ class JournalTest(unittest.TestCase):
         text = json.dumps(out, ensure_ascii=False)
         for secret in ("181.2", "63.2", "12 shares", "LIVE"):
             self.assertNotIn(secret, text)
+
+
+class StopContextTest(unittest.TestCase):
+    def test_bar_ctx(self):
+        bars = {i: {"c": 100.0, "v": 10} for i in range(12)}
+        bars[8] = {"c": 98.5, "v": 25}
+        self.assertEqual(J.bar_ctx(bars, "09:50", "10:15", 570), ("-1.50", "2.50"))
+        self.assertEqual(J.bar_ctx(bars, "10:11", "10:14", 570)[0], None)
+        self.assertEqual(J.bar_ctx({}, "09:50", "10:15", 570), (None, None))
+
+    def test_add_context_merges_into_stop_row_and_csv(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "j.jsonl"
+            base = {"kind": "trade", "date": "2026-12-17", "entry_time": "09:50", "exit_time": "10:15"}
+            J.append(p, {**base, "symbol": "TJX", "exit_reason": "stop"})
+            J.append(p, {**base, "symbol": "AMD", "exit_reason": "target"})
+            got = {"ctx_index": "QQQ", "ctx_index_pct": "-0.42", "ctx_exit_vol_x": "2.10", "ctx_news": "없음"}
+            self.assertEqual(len(J.add_context(p, "2026-12-17", lambda r: got)), 1)
+            self.assertEqual(J.add_context(p, "2026-12-17", lambda r: got), [])
+            pub = J.public(J.read(p))
+            self.assertEqual([r["symbol"] for r in pub], ["TJX", "AMD"])
+            self.assertEqual({k: pub[0][k] for k in J.CTX}, got)
+            self.assertNotIn("ctx_news", pub[1])
+            lines = J.to_csv(pub).splitlines()
+            self.assertTrue(lines[0].endswith("reject_reason,ctx_index,ctx_index_pct,ctx_exit_vol_x,ctx_news"))
+            self.assertTrue(lines[1].endswith(",QQQ,-0.42,2.10,없음"))
+
+    def test_fetch_failure_leaves_blanks(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "j.jsonl"
+            J.append(p, {"kind": "trade", "date": "d", "symbol": "X", "exit_reason": "stop"})
+            def boom(r):
+                raise OSError("down")
+            row, = J.add_context(p, "d", boom)
+            self.assertEqual([row[k] for k in J.CTX], [None] * 4)

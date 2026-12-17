@@ -433,6 +433,14 @@ class KrTrader:
             self._whatif(today)
         except Exception:  # noqa: BLE001 — 기록용이라 실패해도 봇은 계속
             log.exception("샀다면 기록 실패")
+        try:  # 손절 복기용 정황 (기록만). 장 마감 뒤라 청산을 늦추지 않는다
+            rows = journal.add_context(self.journal_path, today, self.skill.stop_context, lambda: self._watch(self.clock()))
+            for row in rows:
+                for x in self.st["closed"]:
+                    if x["date"] == today and x["symbol"] == row["symbol"] and x["reason"] == "stop":
+                        x.update({f: row[f] for f in journal.CTX})
+        except Exception:  # noqa: BLE001
+            log.exception("손절 정황 기록 실패")
 
     def _whatif(self, date: str) -> None:
         """그날 건너뛴 후보(종목·신호 시각마다 한 번)를 샀다면 journal 에 한 줄. 기록·표시 전용, 판단·주문에 안 씀."""
