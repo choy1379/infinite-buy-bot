@@ -2113,13 +2113,13 @@
     coffee: [[69, 37, 'right', 'stand']], water: [[70, 42, 'right', 'stand']],
     sofa: OF_SOFA.map(s => [...s, 'sit']), paper: OF_SOFA.map(s => [...s, 'read']), lunch: OF_SOFA.slice(2).map(s => [...s, 'sit']),
     board: [[71, 9, 'up', 'stand']], shelf: [[67, 32, 'up', 'read']], plant: [[5, 12, 'left', 'stand']],
-    pace: [[4, 23, 'up', 'stand'], [4, 34, 'up', 'stand']], review: OF_MEET.map(([c, r, f]) => [c, r, f, 'sit']),
+    pace: [[4, 23, 'up', 'stand'], [4, 34, 'up', 'stand']],
     floor: [[45, 13, 'down', 'stand'], [45, 26, 'down', 'stand'], [45, 40, 'down', 'stand'], [56, 42, 'down', 'stand']],
   } : {
     coffee: [[18, 10, 'down', 'stand', 'cup']], water: [[19, 10, 'up', 'stand', 'cup']],
     sofa: OF_SOFA.map(s => [...s, 'sit']), paper: OF_SOFA.map(s => [...s, 'read', 'paper']), lunch: OF_SOFA.slice(2).map(s => [...s, 'sit', 'lunch']),
     board: [[13, 2, 'right', 'stand']], shelf: [[10, 2, 'up', 'read']], plant: [[10, 3, 'right', 'stand', 'can']],
-    pace: [[2, 11, 'up', 'stand'], [4, 11, 'up', 'stand']], review: OF_MEET.map(([c, r, f]) => [c, r, f, 'sit']),
+    pace: [[2, 11, 'up', 'stand'], [4, 11, 'up', 'stand']],
     floor: [[16, 11, 'up', 'stand'], [13, 10, 'down', 'stand'], [13, 8, 'down', 'stand'], [6, 11, 'up', 'stand']],
   };
   const OF_IDLE = [['coffee', 'sofa'], ['water', 'sofa'], ['sofa', 'coffee'], ['shelf', 'sofa'], ['calc', 'water'], ['board', 'sofa'], ['sofa', 'water'], ['paper', 'sofa'], ['quiet']];   // 담당별 (DESKS 순서)
@@ -2596,7 +2596,7 @@
   }
   // 일이 없을 때 시간대별 생활 동작 (k = 몇 번째로 쉬는 사람). null 이면 역할별 기본 동작
   const ofRest = (k, ph, today) => ph === 'off' ? (k ? { at: 'life', list: ['sofa'], dur: Infinity, word: '쉬는 날' } : { at: 'life', list: ['plant', 'sofa'], word: '식물 물주기' })
-    : ph === 'post' && today ? { at: 'life', list: ['review'], dur: Infinity, word: '오늘 판단 복기' }
+    : ph === 'post' && today ? { at: 'life', list: ['sofa', 'coffee', 'water', 'shelf'], dur: Infinity, word: '오늘 판단 복기' }   // 회의 테이블은 실제 회의(meet)만
     : ph === 'pre' ? { at: 'life', list: ['bag', 'coffee'], word: '출근 · 커피 준비' }
     : ph === 'lunch' && k % 2 === 0 ? { at: 'life', list: ['lunch'], dur: Infinity, word: '점심' } : null;
   // 국장 팀 (서울 방): 공개 krtradeLog(금액·수량·가격 없음)만 보고 움직임. 같은 사무실 그림을 서울 시각으로 하나 더 그림. TECL 자리 빼고 8명 (trader-kr-* 같은 역할)
