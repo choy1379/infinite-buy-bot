@@ -65,6 +65,36 @@ VOLX_TIMEOUT = 8           # journal 용 거래량 배수 (판단에는 안 씀)
 NEWS_TIMEOUT = 8           # 진입 직전 뉴스 확인 (후보 하나). 넘으면 SkillError → 그 종목은 건너뜀
 
 
+# 진입 조건 미달 사유 (기록 전용). 공개본(journal.public_text)은 첫 ':'·'(' 앞 분류만 나가니, 가격·시각·스킬 원문은 ':' 뒤에만.
+SKIP_HEAD = "스킬 진입 조건 미달"
+EXIT_WHY = (("is at or above the entry", "손절이 진입가 이상"), ("too tight", "손절 폭 너무 좁음"),
+            ("is at or below the entry", "목표가 진입가 이하"), ("at or after your flat-by", "정리 시각 이후"),
+            ("an atr stop needs", "ATR 봉 부족"), ("Yahoo", "야후 데이터 문제"))
+
+
+ENTRY_WHY = (("under your", "거래량 기준 미달"), ("no entries before", "진입 시작 시각 전"), ("last close", "고점 위 종가 없음"),
+             ("range bars closed", "범위 형성 중"), ("opens at 9:30", "장 시작 전"), ("no close above", "마감까지 돌파 없음"),
+             ("Yahoo sent no bars", "야후 봉 없음"), ("NYSE is closed", "휴장"))
+
+
+def _entry_why(doc: dict, trig: dict, bar: int) -> str:
+    status, detail = doc.get("status"), str(doc.get("reason") or "")
+    if status == "triggered":
+        k = trig.get("bar_index")
+        label = "첫 돌파 봉 아님" if isinstance(k, int) and k < bar else "돌파 봉 다름"
+        detail = "trigger bar_index %s, 이 봉 %s, 시작 %s" % (k, bar, trig.get("bar_start"))
+    else:
+        label = "진입 미발동 · %s" % status
+        label += next((" · " + ko for en, ko in ENTRY_WHY if en in detail), "")
+    return "%s · %s: %s" % (SKIP_HEAD, label, detail[:150])
+
+
+def _exit_why(stderr: str) -> str:
+    detail = " ".join(stderr.strip().removeprefix("exit.py:").split())
+    label = next((ko for en, ko in EXIT_WHY if en in detail), "기타")
+    return "%s · 계획 거부 · %s: %s" % (SKIP_HEAD, label, detail[:150])
+
+
 class SkillError(Exception):
     """A vendor script failed (non-zero exit without its normal JSON answer)."""
 
@@ -295,12 +325,13 @@ class Skill:
         """entry = 실제 진입가(지정가). 없으면 돌파 봉 종가."""
         end = to_ny(hit.bar_end).replace(tzinfo=None)
         bar = int((end - _dt.datetime.combine(end.date(), OPEN)).total_seconds() // 300) - 1
-        self.rejected_volume_x = None
+        self.rejected_volume_x = self.rejected_reason = None
         if min_volume_x:
             doc = self._answer("entry", ["check", hit.symbol, "--min-volume-x", str(min_volume_x), "--json",
                                          *self._now_args(), *self._offline_args("entry")])
             trig = doc.get("trigger") or {}
             if doc.get("status") != "triggered" or trig.get("bar_index") != bar:
+                self.rejected_reason = _entry_why(doc, trig, bar)
                 # journal·'샀다면' 비교용: 거래량에 걸린 거면 그 배수를 남긴다. 한 봉에 VOLX_REJECT_MAX 번까지만 더 불러
                 # 같은 봉 뒤 후보가 늦음(CANDIDATE_LATE)으로 빠지지 않게.
                 # shortcut: 넘친 후보는 배수 없이 기록됨, 표본이 모자라면 첫 check 응답에서 배수를 받는 쪽으로
@@ -321,6 +352,7 @@ class Skill:
         doc = self._json(cp) if cp.returncode == 0 else None
         if doc is None:
             if cp.returncode == 1 and (cp.stderr or "").lstrip().startswith("exit.py:"):
+                self.rejected_reason = _exit_why(cp.stderr)
                 return None  # the skill refused the plan (stop above entry, too tight, after flat-by ...)
             raise self._fail("exit", cp)
         return ExitPlan(doc["symbol"], _dec(doc["entry"]), _dec(doc["stop"]), _dec(doc["target"]),

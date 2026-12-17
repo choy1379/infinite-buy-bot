@@ -2934,7 +2934,8 @@
     [/^토스 거절/, '토스가 주문을 거절했어요'], [/^토스/, '토스 가격을 확인하지 못했어요'],
     [/^주문 상태 모름/, '주문이 됐는지 확인이 안 됐어요'], [/^미체결 취소/, '주문이 체결되지 않아 취소했어요'], [/^주문 직전 재확인/, '주문 직전 다시 확인에서 걸렸어요'],
     [/^뉴스 확인 실패/, '뉴스를 확인하지 못했어요'], [/^뉴스 실적/, '뉴스에 실적 발표 소식이 있었어요'], [/^뉴스 거래정지/, '뉴스에 거래정지 소식이 있었어요'],
-    [/^AI/, 'AI 확인에서 빠졌어요'], [/^exit 실패/, '손절·목표 가격을 정하지 못했어요'], [/^스킬 진입 조건 미달/, '사는 조건이 맞지 않았어요'],
+    [/^AI/, 'AI 확인에서 빠졌어요'], [/^스킬 진입 조건 미달 · 계획 거부/, '손절·목표 계획을 스킬이 거절했어요'],
+    [/^스킬 진입 조건 미달 · (진입 미발동|첫 돌파 봉 아님|돌파 봉 다름)/, '진입 신호가 나오지 않았어요'], [/^exit 실패/, '손절·목표 가격을 정하지 못했어요'], [/^스킬 진입 조건 미달/, '사는 조건이 맞지 않았어요'],
     [/^거래량 미달/, '거래량이 기준보다 적었어요'], [/^timemachine/, '과거 비슷한 날을 다시 돌려 보지 못했어요'],
     [/^size 실패/, '살 수량을 계산하지 못했어요'], [/^수량 0/, '살 수 있는 수량이 0주였어요']];
   const dbWhy = r => { const s = sizeWhy(r); if (s) return s; const m = DB_WHY.find(([re]) => re.test(r || '')); return m ? m[1] : null; };
@@ -2946,6 +2947,17 @@
     duplicate: '같은 종목을 이미 주문했어요', cash: '남는 현금이 부족해요', position: '한 종목에 너무 많이 담게 돼요',
     size: '주문 크기가 허용 범위를 벗어나요', price: '수량을 잴 가격 정보가 없어요', blocked: '사지 않기로 정해 둔 종목이에요',
     window: '지금은 새로 살 수 없는 시간이에요', asset: '거래할 수 없는 종목이에요', short: '공매도는 하지 않아요', format: '주문 형식이 맞지 않아요' };
+  // '스킬 진입 조건 미달 · <분류> · …' (laoer/daytrade/skill.py 가 나눈 분류)와 거래량 배수 → 국장 건너뛴 후보처럼 세부 줄
+  const DB_SKILL = { 'waiting': '스킬 상태: 아직 기다리는 중', 'expired': '스킬 상태: 오늘 진입 시간이 끝남', 'no-data': '스킬 상태: 가격 데이터 없음',
+    '고점 위 종가 없음': '5분봉 종가가 초반 고점 위로 올라오지 않았어요', '거래량 기준 미달': '고점은 넘었지만 거래량이 기준보다 적었어요',
+    '진입 시작 시각 전': '새로 살 수 있는 시각 전이었어요', '범위 형성 중': '초반 15분 범위를 만드는 중이었어요', '장 시작 전': '장이 열리기 전이었어요',
+    '마감까지 돌파 없음': '진입 마감 시각까지 초반 고점을 못 넘었어요', '야후 봉 없음': '야후에서 5분봉을 받지 못했어요', '휴장': '장이 쉬는 날이에요',
+    '첫 돌파 봉 아님': '더 앞의 봉에서 이미 돌파해서, 이 봉은 첫 돌파가 아니에요', '돌파 봉 다름': '스킬이 본 돌파 봉이 이 봉과 달라요',
+    '손절이 진입가 이상': '손절 가격이 사는 가격보다 낮지 않아요', '손절 폭 너무 좁음': '손절 가격이 사는 가격과 너무 가까워요',
+    '목표가 진입가 이하': '목표 가격이 사는 가격보다 높지 않아요', '정리 시각 이후': '당일 정리 시각이 지나 들고 있을 시간이 없어요',
+    'ATR 봉 부족': '손절 폭(ATR)을 잴 5분봉이 모자라요', '야후 데이터 문제': '야후 가격 데이터를 쓸 수 없었어요', '기타': '그 밖의 이유로 거절했어요' };
+  const dbSkipLines = k => [...(/^스킬 진입 조건 미달 · /.test(k.reason || '') ? k.reason.split(' · ').slice(1).map(p => DB_SKILL[p]).filter(Boolean) : []),
+    ...(k.vol ? [`돌파 봉 거래량 ${k.vol.replace(' < ', ' (기준 ')})`] : []), ...dbRiskWhy(k.risk)];
   const dbRiskWhy = ks => [...new Set((Array.isArray(ks) ? ks : []).map(k => DB_RISK[k] || '다른 위험 규칙에 걸렸어요'))];
   // R(처음 정한 손절까지의 손실 = 1R) 결과를 쉬운 말로
   const dbSize = x => { const r = num(x); return r === null ? '결과를 모르는 채로' : r >= 1 ? '큰 이익으로' : r > 0 ? '작은 이익으로' : r === 0 ? '본전으로'
@@ -3279,8 +3291,9 @@
       b.tossPctOver ? `토스 +${esc(b.tossPctOver)}%` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
-    const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${L.skipped.length}건</small></h2>${L.skipped.length
-      ? `<div class="table-wrap"><table><tbody>${L.skipped.map(k => `<tr><td class="mono">${esc(kt(L.date, k.at))}</td><td>${esc(k.symbol || '')}</td><td class="muted" style="font-size:0.85rem">${esc(dbWhyTxt(k.reason))}${k.risk && k.risk.length ? ` · ${esc(dbRiskWhy(k.risk).join(' · '))}` : ''}</td></tr>`).join('')}</tbody></table></div>`
+    const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${L.skipped.length}건</small></h2>
+        <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 미장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${L.skipped.length
+      ? `<div class="table-wrap"><table><tbody>${L.skipped.map(k => { const li = dbSkipLines(k); return `<tr><td class="mono">${esc(kt(L.date, k.at))}</td><td>${esc(k.symbol || '')}</td><td style="font-size:0.85rem">${esc(dbWhyTxt(k.reason))}${li.length ? `<ul style="margin:2px 0;padding-left:16px">${li.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
     // 감시 현황 (봇이 5분 봉마다 남김, % 와 배수만): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
     // 보유 중에도 스캔·진입 (daytrader 스킬엔 동시 보유 제한이 없음). 진입 주문 결과를 확인하는 동안만 건너뜀

@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 
+from laoer.daytrade.journal import public_text
 from laoer.daytrade.skill import ExitPlan, Hit, Limits, Skill, SkillError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -75,6 +76,28 @@ class TestAdapterWithFakeRunner(Base):
         hit = Hit("TSLA", datetime(2026, 10, 19, 10, 15, tzinfo=ET4), Decimal("364.18"), Decimal("362.18"),
                   Decimal("354.47"))
         self.assertIsNone(Skill(self.wd, runner=run).exit_plan(hit, "or-mid", "2R", 0))
+
+    def test_exit_plan_none_reasons(self):
+        hit = Hit("TSLA", datetime(2026, 10, 19, 10, 15, tzinfo=ET4), Decimal("364.18"), Decimal("362.18"),
+                  Decimal("354.47"))
+        cases = [  # (runner 출력, min_volume_x, 공개되는 분류)
+            (("", 1, "exit.py: the stop $365.00 (your price) is at or above the entry $364.18"), 0, "계획 거부 · 손절이 진입가 이상"),
+            (("", 1, "exit.py: the stop is $0.10 under the entry, less than 0.05% of the price: too tight to survive"), 0, "계획 거부 · 손절 폭 너무 좁음"),
+            (("", 1, "exit.py: the entry at 3:56 PM is at or after your flat-by 15:55"), 0, "계획 거부 · 정리 시각 이후"),
+            (("", 1, "exit.py: something new $12.34"), 0, "계획 거부 · 기타"),
+            (('{"status": "waiting", "reason": "last close $364.18 (10:10 bar), $1.00 under the range high"}', 1, ""), 1, "진입 미발동 · waiting · 고점 위 종가 없음"),
+            (('{"status": "expired", "reason": "no close above the range high $365.00 by 15:30"}', 1, ""), 1, "진입 미발동 · expired · 마감까지 돌파 없음"),
+            (('{"status": "triggered", "trigger": {"bar_index": 3, "bar_start": "09:45"}}', 0, ""), 1, "첫 돌파 봉 아님"),
+            (('{"status": "triggered", "trigger": {"bar_index": 20, "bar_start": "11:10"}}', 0, ""), 1, "돌파 봉 다름"),
+        ]
+        for out, mvx, want in cases:
+            sk = Skill(self.wd, runner=FakeRunner(*out))
+            sk._bar_volume_x = lambda *a: None
+            self.assertIsNone(sk.exit_plan(hit, "or-mid", "2R", mvx))
+            pub = public_text(sk.rejected_reason)
+            self.assertEqual(pub, "스킬 진입 조건 미달 · " + want)
+            self.assertLessEqual(len(pub), 60)
+            self.assertNotIn("$", pub)
 
     def test_risk_check_block_reasons(self):
         out = {"results": [{"index": 1, "symbol": "TSLA", "verdict": "BLOCK", "reasons": [

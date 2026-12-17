@@ -748,7 +748,7 @@ class DayTrader:
             if vx is not None:  # 거래량에 걸린 후보도 배수를 남겨 '샀다면'으로 0·1.5·2 를 같은 기준으로 비교
                 self._skip(sym, f"거래량 미달: {vx:.2f}배 < {float(p['min_volume_x']):g}배", vol_x=vx)
             else:
-                self._skip(sym, "스킬 진입 조건 미달 (거래량 배수 또는 계획 거부)")
+                self._skip(sym, getattr(self.skill, "rejected_reason", None) or "스킬 진입 조건 미달")
             return "next"
         try:  # 스킬 순서(exit→timemachine→budget)의 한 단계: 확인 못 한 채 사지 않는다 (뉴스 실패와 같은 규칙)
             verdict = self._guarded(self.skill.timemachine, plan)

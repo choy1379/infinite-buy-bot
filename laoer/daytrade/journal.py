@@ -50,6 +50,12 @@ def public_text(text) -> str | None:
     return re.split(r"[:(]", t, maxsplit=1)[0].strip()[:60]
 
 
+def vol_why(text) -> str | None:
+    """'거래량 미달: 0.60배 < 1.5배' → '0.60배 < 1.5배' (대시보드 세부 줄용, 배수만). 다른 사유는 None."""
+    m = re.fullmatch(r"거래량 미달: ([\d.]+배 < [\d.e+-]+배)", str(text or ""))
+    return m[1] if m else None
+
+
 # trader-risk BLOCK 사유의 분류 단어 (check.py 'stop: ...', 'loss: ...'). 이 목록 밖 글은 공개하지 않는다
 RISK_KEYS = ("stop", "loss", "target", "reward", "daily loss", "trades", "daily limit", "pdt", "duplicate", "cash",
              "position", "size", "price", "blocked", "window", "asset", "short", "format")

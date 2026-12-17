@@ -1445,6 +1445,24 @@ class FinalFixTest(unittest.TestCase):
         self.assertTrue(c[0]["reject_reason"].startswith("거래량 미달: 0.80배"))
         self.assertEqual(c[0]["entry_evidence"]["volX"], "0.8")
         self.assertEqual(J.public_text(c[0]["reject_reason"]), "거래량 미달")
+        self.assertEqual(J.vol_why(c[0]["reject_reason"]), "0.80배 < %g배" % float(self.eng.params()["min_volume_x"]))
+        self.assertIsNone(J.vol_why("거래량 미달: $364.18"))
+
+    def test_plan_none_reason_goes_to_journal_and_skipped(self):
+        self.make()
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        why = "스킬 진입 조건 미달 · 첫 돌파 봉 아님: trigger bar_index 3, 이 봉 5, 시작 09:45"
+        def reject(h, stop, target, mvx, entry=None):
+            self.skill.rejected_reason = why
+            return None
+        self.skill.exit_plan = reject
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        c = [r for r in J.read(self.eng.journal_path) if r.get("kind") == "candidate" and r["symbol"] == "NVDA"]
+        self.assertEqual(c[0]["reject_reason"], why)
+        self.assertEqual(self.eng.state["day"]["skipped"][0]["reason"], why)
+        self.assertEqual(J.public_text(why), "스킬 진입 조건 미달 · 첫 돌파 봉 아님")
 
     def test_holding_still_scans_and_enters_another_symbol(self):
         """daytrader 스킬엔 동시 보유 제한이 없다: 보유 중에도 다음 봉 스캔, 다른 종목이면 스킬 size·risk 를 거쳐 진입."""
