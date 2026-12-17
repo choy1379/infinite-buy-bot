@@ -58,7 +58,6 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && password) pollAccount(); });
 
   // ---- 시장 탭: 선물 시세(봇 PC의 /api/market) + TradingView 미국 주식 히트맵
-  const TAB_KEY = 'tecl-dashboard-tab';
   const TABS = ['daytrade', 'bot', 'market'];
   const MKT_MS = 10000;
   let mktTimer = null, heatLoaded = false;
@@ -70,8 +69,7 @@
     }
     document.querySelector('main').classList.toggle('wide', name === 'market');
     if (save) {
-      try { localStorage.setItem(TAB_KEY, name); } catch (e) {}
-      history.replaceState(null, '', name === 'bot' ? location.pathname + location.search : `#${name}`);
+      history.replaceState(null, '', `#${name}`);
     }
     if (name === 'market') loadHeat();
     pollMarket();

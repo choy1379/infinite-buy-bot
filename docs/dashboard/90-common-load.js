@@ -40,8 +40,7 @@
 
   load();
   setInterval(load, 60000);
-  let startTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bot';
-  try { const t = localStorage.getItem(TAB_KEY); if (!location.hash && TABS.includes(t)) startTab = t; } catch (e) {}
+  let startTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'daytrade';
   showTab(startTab, false);
   pollPerp();
 })();
