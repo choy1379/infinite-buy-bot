@@ -296,7 +296,7 @@ class KrTrader:
             if h.get("rule"):
                 out["hist"] = {k: int(h[k]) for k in ("sessions", "triggered", "target", "stop", "close")}
             return out
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
             return None
 
     def _candidate(self, c: dict, now: datetime) -> None:
