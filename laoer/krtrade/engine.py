@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from .. import aigate
 from ..daytrade import journal
 from ..notify import Message
 from . import skill as sk
@@ -72,6 +73,7 @@ class KrTrader:
         self.today_started: datetime | None = None
         self.today_t0 = 0.0         # 감시 현황: 이번 스캔이 본 캐시 파일을 가려내는 벽시계
         self.lab_proc = None
+        self.gate: aigate.Gate | None = None  # 사기 직전 AI 토론 (__main__ 이 붙인다. 국장은 모의 체결뿐)
         self._warned: dict[str, float] = {}
         self.st = self._load()
 
@@ -168,6 +170,12 @@ class KrTrader:
                 self._exit(pos, "target", int(pos["target"]), now)  # 목표가 지정가 매도로 본다
             elif flat:
                 self._exit(pos, "flat", sk.sell_fill(price), now)
+
+    def _watch_every(self, sec: float) -> None:
+        t = time.monotonic()
+        if t - getattr(self, "_watched_mono", 0.0) >= sec:
+            self._watched_mono = t
+            self._watch(self.clock())
 
     def _exit(self, pos: dict, reason: str, fill: int, now: datetime) -> None:
         cfg = self.skill.config()
@@ -341,6 +349,18 @@ class KrTrader:
         if hot:
             self._reject(c, f"DART 주요 공시: {hot[0].get('report')} ({hot[0].get('rcept_no')})")
             return
+        if self.gate is not None:
+            plan = c.get("plan") or {}
+            facts = {"name": c.get("name"), "signal_time_seoul": c.get("signal_time"),
+                     "pct_over_opening_high": (self._evidence(c) or {}).get("pctOver"),
+                     "stop_rule": plan.get("stop_label"), "target_r": plan.get("target_r"),
+                     "timemachine": sim.get("verdict"), "timemachine_stats": self._tm_stats(c),
+                     "disclosures": [str(i.get("report") or "")[:200] for i in items[:8]]}
+            # 답을 기다리는 동안에도 든 종목의 손절을 본다. 위험 점검·시간·현재가는 이 뒤에 다시 본다
+            why = self.gate.review(self.st["day"], sym, facts, wait=lambda: self._watch_every(self.kt.watch_sec))
+            if why:
+                self._reject(c, why)
+                return
         self._write_inputs(now)
         ok, reasons, warnings = self.skill.risk_again(c["dir"])
         if not ok:

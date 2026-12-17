@@ -100,6 +100,16 @@ class KrEngineTest(unittest.TestCase):
         self.eng.tick()      # 스캔 시작
         return self.eng.tick()  # 결과 처리
 
+    def test_ai_veto_skips_with_whatif_able_row(self):
+        from laoer import aigate
+        ans = {"bull": "a", "bear": "b", "risk": "c", "conclusion": "약함", "decision": "skip"}
+        self.eng.gate = aigate.Gate("kr", Path(self.tmp.name) / "krtrade", self.notes, ask=lambda *a: ans)
+        self.skill.prices["005930"] = D("72310")
+        self.run_scan(cand())
+        self.assertEqual(self.eng.st["positions"], [])
+        [r] = [r for r in self.rows() if r["kind"] == "candidate"]
+        self.assertEqual((r["reject_reason"], r["entry_time"], r["stop_rule"], r["target_r"]), ("AI 보류: 약함", "10:15", "범위 중간", 2.0))
+
     def test_pass_enters_paper_then_stop_exit_counts_costs(self):
         self.skill.prices["005930"] = D("72310")   # 호가 사이 → 위 호가 72,400 으로 체결
         self.run_scan(cand())

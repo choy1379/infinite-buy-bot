@@ -2663,7 +2663,7 @@
   const krRiskWhy = ks => [...new Set((Array.isArray(ks) ? ks : []).map(k => KR_RISK[k] || '다른 위험 규칙에 걸렸어요'))];
   const KR_EXIT = { target: '목표가', stop: '손절', flat: '15:15 정리' };
   // 국장 토론룸: 엔진(laoer/krtrade/engine.py _candidate) 판단 순서. 건너뛴 사유 분류 → 몇 번째 단계에서 멈췄나
-  const KR_STAGE = [[/^(BLOCK|신호 아님|계획 없음|계획만|주문 없음|판정 없음)/, 0], [/^오늘 이미 거래/, 1], [/^늦은 신호/, 2], [/^타임머신/, 3],
+  const KR_STAGE = [[/^AI 보류/, 4.5], [/^(BLOCK|신호 아님|계획 없음|계획만|주문 없음|판정 없음)/, 0], [/^오늘 이미 거래/, 1], [/^늦은 신호/, 2], [/^타임머신/, 3],
     [/^DART/, 4], [/^위험 점검 다시/, 5], [/^진입 시간 밖/, 6], [/^(현재가|가격이 올라|모의 현금)/, 7]];
   const KR_STAGE_KO = ['사는 조건·계획·수량·위험 점검', '같은 종목 거래 확인', '신호 시각 확인', '과거 비슷한 날 다시 돌려 보기', '공시 확인', '주문 직전 위험 점검', '진입 시간 확인', '주문'];
   // 국장 판단 목록: 공개 krtradeLog.journal(거래·건너뛴 후보) + 아직 journal 에 없는 보유. journal 이 없던 예전 공개본이면 오늘 건너뛴 후보만
@@ -2716,7 +2716,7 @@
       if (num(d.targetR) !== null) say('exit', 'pro', `맞으면 감수한 손실의 ${num(d.targetR)}배를 노려요 (+${num(d.targetR)}R).`, 'R = 손절까지 잃는 금액 단위');
       if (d.stopRule) say('exit', 'con', '틀리면 정해 둔 손절 가격에서 팔아 감수한 만큼 잃어요 (-1R).', `손절 규칙 ${d.stopRule}`);
     }
-    say('entry', 'neutral', enter ? '결론은 사는 거예요 (모의투자). 규칙 점검을 모두 통과했어요.' : `결론은 보류예요. ${st >= 0 ? `${KR_STAGE_KO[st]}에서 멈췄어요.` : `${why}.`}`, enter ? '' : raw);
+    say('entry', 'neutral', enter ? '결론은 사는 거예요 (모의투자). 규칙 점검을 모두 통과했어요.' : `결론은 보류예요. ${st >= 0 ? `${KR_STAGE_KO[st] || 'AI 토론'}에서 멈췄어요.` : `${why}.`}`, enter ? '' : raw);
     if (d.kind === 'trade') {
       say('entry', 'neutral', `복기: ${dbSize(d.pnlR)} 끝났어요 (${dbR(d.pnlR)}). 갖고 있는 동안 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)}.`,
         `${d.exitTime ? `서울 ${d.exitTime} ` : ''}${KR_EXIT[d.exitReason] || d.exitReason || '청산'} · 최대 불리/유리`);
@@ -2726,6 +2726,15 @@
       : `복기: 샀다면 ${dbSize(d.wi.pnl_r)} 끝났을 거예요 (${dbR(d.wi.pnl_r)}). 가장 나빴을 때 ${dbR(d.wi.mae_r)}, 가장 좋았을 때 ${dbR(d.wi.mfe_r)}. 그날 가격으로 다시 계산한 것이고 실제 거래는 아니에요.`,
       num(d.wi.pnl_r) === null ? '' : `${d.wi.exit_time ? `서울 ${d.wi.exit_time} ` : ''}${KR_EXIT[d.wi.exit_reason] || d.wi.exit_reason} · 그날 봉 재현, 수수료·세금 전`);
     return out;
+  }
+  // 사기 직전 AI 토론 (laoer/aigate.py)을 토론룸 대사에 끼운다: 결론 앞에, 찬성/반대 개수에는 안 셈
+  function dbAi(lines, d, ai) {
+    const a = (ai || []).find(x => x.date === d.date && x.symbol === d.symbol);
+    if (!a || (d.kind === 'skip' && !/^AI/.test(d.reason || ''))) return lines;
+    const say = (role, who, text) => ({ role, stance: 'neutral', text: `${who}: ${text}`, tech: 'AI 토론 · Claude' });
+    const add = [say('scan', 'AI 강세', a.bull), say('tm', 'AI 약세', a.bear), say('risk', 'AI 리스크', a.risk), say('entry', `AI 결론 (${a.go ? '진입' : '보류'})`, a.conclusion)];
+    const i = lines.findIndex(x => /^(결론|봇은 이 종목)/.test(x.text));
+    return i < 0 ? [...lines, ...add] : [...lines.slice(0, i), ...add, ...lines.slice(i)];
   }
   const KR_NONE = t => `<p class="muted" style="margin:0">국장은 아직 이 기록이 없어요${t ? ` (${t})` : ''}</p>`;
   // 타점(개장 15분 고가)까지 진행 막대: 3% 아래 = 빈 막대, 타점 이상 = 가득
@@ -3065,7 +3074,7 @@
     const all = kr ? krDecisions(K) : dbDecisions(L, v);
     if (!all.length) return `<section class="card db" id="dt-debate"><h2>토론룸</h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
     const days = [...new Set(all.map(x => x.date))].slice(0, DB_DAYS), day = days.includes(dbDay) ? dbDay : days[0];
-    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = kr ? krDbLines(d) : dbLines(d), enter = d.kind !== 'skip';
+    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = dbAi(kr ? krDbLines(d) : dbLines(d), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
     const dayStat = dt => { const xs = all.filter(x => x.date === dt), tr = xs.filter(x => x.kind === 'trade'), op = xs.filter(x => x.kind === 'open').length;
       const R = tr.reduce((a, x) => a + (num(x.pnlR) || 0), 0), w = tr.filter(x => num(x.pnlR) > 0).length;
       const ws = [...new Set(xs.map(x => x.wi).filter(Boolean))].map(w => num(w.pnl_r)).filter(x => x !== null), wR = ws.reduce((a, b) => a + b, 0);
@@ -3105,7 +3114,7 @@
       <div class="ctl"><label for="dbDay">날짜</label><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></div>
       <div class="ctl"><label for="dbPick">판단 <small class="muted">(${zone} 시각)</small></label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
-      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>
+      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · 'AI'라고 적힌 말만 Claude가 한 토론</small></div>
       ${scene}
       <div><div class="db-gl"><span style="color:#3d7bd9">찬성</span><span class="muted" style="font-weight:400">찬성·반대 근거</span><span style="color:#d8443a">반대</span></div>
         <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};width:${w}%"></i>`).join('')}</div></div>

@@ -237,6 +237,8 @@ def cmd_krtrade(cfg: Config, args) -> int:
         return 1
     skill = KrSkill(cfg.run.state_dir / "krtrade", kt, cfg.toss.client_id, cfg.toss.client_secret)
     eng = KrTrader(kt, skill, build_notifier(cfg), cfg.run.state_dir)
+    from .aigate import Gate
+    eng.gate = Gate("kr", cfg.run.state_dir / "krtrade", eng.notifier)
     if args.status:
         print(eng.status().text())
     elif args.once:
