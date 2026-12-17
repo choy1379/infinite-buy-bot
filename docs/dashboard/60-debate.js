@@ -220,18 +220,20 @@
     let p = 0, c = 0;
     const g = lines.map(l => { p += l.stance === 'pro'; c += l.stance === 'con'; return p + c ? Math.round(p / (p + c) * 100) : 50; });
     const tag = l => l.role === 'entry' && l.stance === 'neutral' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
-    // 자리: 진입 타이머(사회)는 앞 벤치 가운데, 나머지는 이 안건에서 한 말의 찬반이 많은 쪽 (같으면 가운데 벤치)
+    // 자리: 진입 타이머(사회)는 앞 벤치 가운데 (스스로 찬반을 말한 안건이면 그쪽 자리), 나머지는 이 안건에서 한 말의 찬반이 많은 쪽 (같으면 가운데 벤치)
     const roles = [...new Set(lines.map(l => l.role))].filter(r => r !== 'entry'), free = { pro: [...DB_SEATS.pro], con: [...DB_SEATS.con], mid: [...DB_SEATS.mid] };
-    const people = [{ role: 'entry', side: 'mod', seat: [61, 19, 'up'] }, ...roles.map(r => { const ls = lines.filter(l => l.role === r), n = s => ls.filter(l => l.stance === s).length;
-      const want = n('pro') > n('con') ? 'pro' : n('con') > n('pro') ? 'con' : 'mid', from = [want, 'mid', 'pro', 'con'].find(k => free[k].length);
+    const lean = r => { const n = s => lines.filter(l => l.role === r && l.stance === s).length; return n('pro') > n('con') ? 'pro' : n('con') > n('pro') ? 'con' : 'mid'; };
+    const el0 = lean('entry');
+    const people = [{ role: 'entry', side: 'mod', seat: el0 === 'mid' ? [61, 19, 'up'] : free[el0].shift() }, ...roles.map(r => {
+      const want = lean(r), from = [want, 'mid', 'pro', 'con'].find(k => free[k].length);
       return { role: r, side: from === 'mid' ? 'mod' : from, seat: free[from].shift() }; })];
     const who = r => people.find(x => x.role === r);
     dbS = { people: people.map(x => [DB_ROLES[x.role], ...x.seat]), spk: lines.map(l => people.indexOf(who(l.role))) };
     const av = r => `<i class="db-av" style="background-image:url(${OF_ART}topdown/v2/${TD_CAST[DB_ROLES[r]]}.png)" aria-hidden="true"></i>`;
-    const talk = lines.map((l, i) => { const [cls, word] = tag(l), side = who(l.role).side;
+    const talk = lines.map((l, i) => { const [cls, word] = tag(l), side = l.stance === 'neutral' ? who(l.role).side : l.stance;
       const say = `<div class="db-say"><div class="db-who"><b>${OF_TAG[DB_ROLES[l.role]]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}${l.tech ? ` <small class="db-tech">(${esc(l.tech)})</small>` : ''}</p></div>`;
       return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + av(l.role) : av(l.role) + say}</div>`; }).join('');
-    const names = s => people.filter(x => x.side === s).map(x => OF_TAG[DB_ROLES[x.role]]).join('·') || '없음';
+    const names = s => people.filter(x => (x.role === 'entry' && el0 !== 'mid' ? el0 : x.side) === s).map(x => OF_TAG[DB_ROLES[x.role]]).join('·') || '없음';
     const scene = `<div class="of-scene db-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="dbc" width="${DB_W * OF_X}" height="${DB_H * OF_X}" role="img" aria-label="토론룸 회의 테이블: 찬성 쪽 ${names('pro')}, 반대 쪽 ${names('con')}, 가운데 ${names('mod')} (진입 타이머가 사회)"></canvas>
       <div class="db-sign pro" aria-hidden="true">찬성</div><div class="db-sign con" aria-hidden="true">반대</div>
       <div class="of-tags" style="--m:${kr ? '#e8546a' : '#3d7bd9'}" aria-hidden="true">${people.map(x => { const i = DB_ROLES[x.role], m = x.role === 'entry' ? '·사회' : ''; return `<span style="--c:${DESKS[i][2]}" data-s="${OF_TAG_S[i]}${m}"><b>${OF_TAG[i]}${m}</b></span>`; }).join('')}</div></div>`;
@@ -253,7 +255,7 @@
       <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · 'AI'라고 적힌 말만 Claude가 한 토론</small></div>
       ${scene}
       <div><div class="db-gl"><span style="color:var(--sell)">찬성</span><span style="font-weight:600">찬성·반대 근거</span><span style="color:var(--buy)">반대</span></div>
-        <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};width:${w}%"></i>`).join('')}</div></div>
+        <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};--w:${w}%"></i>`).join('')}</div></div>
       <div class="db-talk">${talk}</div>
       <div class="db-verdict" style="--i:${lines.length}"><b class="db-stamp ${enter ? 'go' : ''}">${enter ? '매수' : d.reason === '주문 상태 모름' ? '모름' : '보류'}</b>
         <div><b>결론 · 찬성 근거 ${p}개 : 반대 근거 ${c}개</b><small>봇이 실제로 한 것: ${esc(did)}</small>${result ? `<small>${result}</small>` : ''}</div></div>
