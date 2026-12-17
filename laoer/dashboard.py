@@ -336,10 +336,15 @@ def krtrade_view(state_dir, kt) -> dict | None:
     """국장 단타(모의) 금액: 장부·보유 현재가·손절·목표·최근 거래. 금액이라 secret 쪽에만 넣는다."""
     if kt is None or not kt.enabled:
         return None
-    try:
-        eng = json.loads((Path(state_dir) / "krtrade" / "engine.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    try:  # 상태 파일이 깨져도 TECL 봇의 대시보드 발행은 계속
+        return _krtrade_view(state_dir, kt)
+    except Exception as e:  # noqa: BLE001
+        log.warning("국장 금액 표시 실패: %s", e)
         return None
+
+
+def _krtrade_view(state_dir, kt) -> dict:
+    eng = json.loads((Path(state_dir) / "krtrade" / "engine.json").read_text(encoding="utf-8"))
     day, names = eng.get("day"), eng.get("names") or {}
     pos = [p for p in eng.get("positions") or [] if isinstance(p, dict)]
     trades = (eng.get("trades") or [])[::-1]
