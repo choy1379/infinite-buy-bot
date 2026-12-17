@@ -302,6 +302,14 @@ def krtrade_public(state_dir, kt) -> dict | None:
     watch = _krtrade_watch(eng.get("watch"), day)
     shown = {r.get("symbol") for r in rows[-200:]} | {p.get("symbol") for p in eng.get("positions") or []} \
         | {i["symbol"] for i in (watch or {}).get("items", [])}
+    names = {s: n for s, n in (eng.get("names") or {}).items() if s in shown and isinstance(n, str)}
+    for s in (x for x in shown - names.keys() if isinstance(x, str) and x.isalnum()):  #엔진이 이름을 기억하기 전 기록: 오늘 스캔 폴더의 종목 상태(스킬 status.json)에서
+        try:
+            n = json.loads((d / "trader-kr" / "today" / s / "status.json").read_text(encoding="utf-8"))[s]["stock"]["name"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if isinstance(n, str) and n:
+            names[s] = n
     return {
         "market": "KR", "paper": True, "tz": "Asia/Seoul", "date": day,
         "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
@@ -318,7 +326,7 @@ def krtrade_public(state_dir, kt) -> dict | None:
         "lastScan": eng.get("last_scan"),  # 마지막 후보 훑기(today.py) 시작 시각, 서울
         "watch": watch,  # 감시 현황 (% 와 배수만)
         # 종목코드 → 종목명 (화면에 '삼성전자(005930)'로). 공개 기록에 나오는 종목만
-        "names": {s: n for s, n in (eng.get("names") or {}).items() if s in shown and isinstance(n, str)},
+        "names": names,
     }
 
 

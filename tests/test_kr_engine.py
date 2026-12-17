@@ -193,6 +193,13 @@ class KrEngineTest(unittest.TestCase):
         self.assertEqual({r["kind"] for r in pub["journal"]}, {"candidate"})  # 화면용 공개 journal (위 누출 검사에 같이 걸림)
         self.assertTrue(all("fill_price" not in r for r in pub["journal"]))
         self.assertEqual(pub["names"], {"005930": "삼성전자", "000660": "SK하이닉스", "035720": "카카오"})  # 화면 '이름(코드)'용
+        # 엔진이 이름을 기억하기 전 기록은 오늘 스캔 폴더의 status.json 에서
+        self.eng.st["names"] = {}
+        self.eng.save()
+        sd = Path(self.tmp.name) / "krtrade" / "trader-kr" / "today" / "035720"
+        sd.mkdir(parents=True)
+        (sd / "status.json").write_text(json.dumps({"035720": {"stock": {"name": "카카오"}}}), encoding="utf-8")
+        self.assertEqual(krtrade_public(Path(self.tmp.name), kt())["names"], {"035720": "카카오"})
         self.assertIsNone(krtrade_public(Path(self.tmp.name), kt(enabled=False)))
 
     def test_state_survives_restart(self):
