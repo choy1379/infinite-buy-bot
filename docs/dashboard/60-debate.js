@@ -247,8 +247,8 @@
     const sig = [d.key, dbRun, all.map(x => x.key).join(','), lines.map(l => l.text).join('/'), did].join('#');
     return `<section class="card" id="dt-debate" data-key="${esc(d.key)}" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록"><details id="dbFold"${dbOpen() ? ' open' : ''}>
       <summary class="db-sum"><h2 style="margin:0;display:inline">토론룸 · 안건 ${esc(d.symbol)}</h2> <small class="muted">${esc(dayStat(day))} · 눌러서 접기/펼치기</small></summary><div class="db${done ? ' db-done' : ''}">
-      <div class="ctl"><label for="dbDay">날짜</label><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></div>
-      <div class="ctl"><label for="dbPick">판단 <small class="muted">(${zone} 시각)</small></label><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select>
+      <div class="ctl"><label for="dbDay">날짜</label><span class="db-sel"><span aria-hidden="true">${esc(dayLabel(day))}</span><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></span></div>
+      <div class="ctl"><label for="dbPick">판단 <small>(${zone} 시각)</small></label><span class="db-sel"><span aria-hidden="true">${esc(label(d))}</span><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select></span>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
       <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · 'AI'라고 적힌 말만 Claude가 한 토론</small></div>
       ${scene}

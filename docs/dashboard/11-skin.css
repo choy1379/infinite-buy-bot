@@ -6,7 +6,6 @@
     --ok: #1e7a34; --ok-bg: #d7f2dd; --low: #8a5300; --low-bg: #fff0d0; --bad: #b8302a; --bad-bg: #ffe3e0;
     --buy: #c8352b; --sell: #2b5fae;
     --room: #e8edf3; --sky: #9fdcef; --bld: #7cc3db; --bld2: #6fb8d1;
-    --muted2: color-mix(in srgb, var(--ink) 60%, var(--muted));
     --font-body: Galmuri11, "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
   }
   @media (prefers-color-scheme: dark) {
@@ -25,7 +24,8 @@
   }
   *, *::before, *::after { border-radius: 0 !important; }
   /* 보조 글씨: 13px 이상, 한 단계 진하게 (인라인 font-size 를 이기려고 !important) */
-  h1 small, p.muted, .src, footer, footer summary, .perp small, .acct .stamp, .acct .stamp .muted, #dt-pulse .muted { color: var(--muted2); }
+  h1 small, p.muted, .src, footer, footer summary, .perp small, .acct .stamp, .acct .stamp .muted, #dt-pulse .muted, h2 small.muted, .db-sum small.muted { color: var(--ink); }
+  h2 small.muted, .db-sum small.muted { font-size: max(14px, 0.88rem); }
   p.muted, .src, footer, .perp small, .acct .stamp, #dt-pulse, footer summary { font-size: max(13.5px, 0.86rem) !important; }
   th small.muted { color: var(--ink); font-size: 1em; }
   .den { color: var(--ink); font-weight: 600; font-size: 0.88em; }

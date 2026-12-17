@@ -4,7 +4,14 @@
   .db-sum small { display: block; margin-top: 2px; }   /* 긴 선택지가 휴대폰 폭을 밀지 않게 */
   .db .ctl { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 0.9rem; }
   .db .ctl label { flex-basis: 100%; font-weight: 600; }   /* 라벨 한 줄, 선택 상자는 아랫줄 전체 폭 */
-  .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; font-size: 1rem; padding: 9px 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
+  .db .ctl label small { font-size: 1em; }
+  /* 닫힌 select 는 줄바꿈이 안 돼서: 고른 문장을 span 으로 그리고 투명한 select 를 위에 덮음 */
+  .db-sel { position: relative; flex: 1 1 200px; min-width: 0; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 2px var(--frame); }
+  .db-sel:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .db-sel > span { display: block; padding: 9px 28px 9px 8px; font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; word-break: keep-all; }
+  .db-sel::after { content: "▾"; position: absolute; right: 9px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+  .db select { position: absolute; inset: 0; width: 100%; min-width: 0; opacity: 0; font-size: 1rem; background: var(--surface); color: var(--ink); cursor: pointer; }
+  .db-scene .of-tags span { font-size: 13px; padding: 2px 4px; }
   .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
   .db-strip small { color: #f2b533; }
   .db-scene { margin: 4px; max-width: 640px; justify-self: center; width: calc(100% - 8px); }   /* 회의실 그림·이름표는 픽셀 오피스(.of-scene, .of-tags) 그대로 */
