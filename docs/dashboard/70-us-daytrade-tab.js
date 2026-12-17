@@ -145,7 +145,9 @@
       if (o._src === n._src) return;
       const os = n.matches('.office') && o.querySelector('.of-scene'), ns = os && n.querySelector('.of-scene');
       if (ns && ns.className === os.className && ns.firstElementChild.id === os.firstElementChild.id) {   // 글만 바뀐 사무실: 그리던 캔버스·이름표는 옮겨 심음
-        os.firstElementChild.setAttribute('aria-label', ns.firstElementChild.getAttribute('aria-label')); ns.replaceWith(os);
+        os.firstElementChild.setAttribute('aria-label', ns.firstElementChild.getAttribute('aria-label')); os.hidden = ns.hidden;
+        const led = ns.querySelector('.of-led'); if (led) os.querySelector('.of-led')?.replaceWith(led);   // 전광판 글자는 새 것
+        ns.replaceWith(os);
       }
       o.replaceWith(n); });
   }
