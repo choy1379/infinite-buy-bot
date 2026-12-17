@@ -6,6 +6,7 @@
     --ok: #1e7a34; --ok-bg: #d7f2dd; --low: #8a5300; --low-bg: #fff0d0; --bad: #b8302a; --bad-bg: #ffe3e0;
     --buy: #c8352b; --sell: #2b5fae;
     --room: #e8edf3; --sky: #9fdcef; --bld: #7cc3db; --bld2: #6fb8d1;
+    --muted2: color-mix(in srgb, var(--ink) 60%, var(--muted));
     --font-body: Galmuri11, "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
   }
   @media (prefers-color-scheme: dark) {
@@ -23,6 +24,13 @@
     --room: #2b2f4a; --sky: #24345e; --bld: #16213f; --bld2: #1c2a4f;
   }
   *, *::before, *::after { border-radius: 0 !important; }
+  /* 보조 글씨: 13px 이상, 한 단계 진하게 (인라인 font-size 를 이기려고 !important) */
+  h1 small, p.muted, .src, footer, footer summary, .perp small, .acct .stamp, .acct .stamp .muted, #dt-pulse .muted { color: var(--muted2); }
+  p.muted, .src, footer, .perp small, .acct .stamp, #dt-pulse, footer summary { font-size: max(13.5px, 0.86rem) !important; }
+  th small.muted { color: var(--ink); font-size: 1em; }
+  .den { color: var(--ink); font-weight: 600; font-size: 0.88em; }
+  .pill.ck { font-size: 0.8rem; padding: 1px 6px; font-weight: 800; }
+  .pill.ck.ok { color: color-mix(in srgb, var(--ok), var(--ink) 35%); } .pill.ck.bad { color: color-mix(in srgb, var(--bad), var(--ink) 30%); }
   body { background: repeating-linear-gradient(90deg, var(--bg) 0 46px, var(--wall2) 46px 48px); letter-spacing: 0; }
   h1, h2, .mono, .stat .value { letter-spacing: 0; }
   .src, footer, .ticker { color: var(--ink); }

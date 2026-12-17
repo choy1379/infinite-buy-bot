@@ -252,7 +252,7 @@
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
       <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · 'AI'라고 적힌 말만 Claude가 한 토론</small></div>
       ${scene}
-      <div><div class="db-gl"><span style="color:#3d7bd9">찬성</span><span class="muted" style="font-weight:400">찬성·반대 근거</span><span style="color:#d8443a">반대</span></div>
+      <div><div class="db-gl"><span style="color:var(--sell)">찬성</span><span style="font-weight:600">찬성·반대 근거</span><span style="color:var(--buy)">반대</span></div>
         <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};width:${w}%"></i>`).join('')}</div></div>
       <div class="db-talk">${talk}</div>
       <div class="db-verdict" style="--i:${lines.length}"><b class="db-stamp ${enter ? 'go' : ''}">${enter ? '매수' : d.reason === '주문 상태 모름' ? '모름' : '보류'}</b>

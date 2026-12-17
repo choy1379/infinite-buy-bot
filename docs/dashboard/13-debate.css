@@ -2,16 +2,17 @@
   .db { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
   .db-sum { cursor: pointer; list-style-position: inside; }
   .db-sum small { display: block; margin-top: 2px; }   /* 긴 선택지가 휴대폰 폭을 밀지 않게 */
-  .db .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.8rem; }
-  .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; padding: 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
+  .db .ctl { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 0.9rem; }
+  .db .ctl label { flex-basis: 100%; font-weight: 600; }   /* 라벨 한 줄, 선택 상자는 아랫줄 전체 폭 */
+  .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; font-size: 1rem; padding: 9px 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
   .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
   .db-strip small { color: #f2b533; }
   .db-scene { margin: 4px; max-width: 640px; justify-self: center; width: calc(100% - 8px); }   /* 회의실 그림·이름표는 픽셀 오피스(.of-scene, .of-tags) 그대로 */
   .db-scene canvas { image-rendering: auto; }
-  .db-sign { position: absolute; top: 5.5%; width: 15%; padding: 2px 0; text-align: center; color: #fff8e7; font-weight: 700; font-size: clamp(10px, 2.4vw, 0.85rem);
+  .db-sign { position: absolute; top: 5.5%; width: 15%; padding: 2px 0; text-align: center; color: #fff8e7; font-weight: 800; font-size: clamp(12px, 2.8vw, 1rem);
     text-shadow: 1px 1px 0 #141a2e; box-shadow: 0 0 0 2px #141a2e, inset 0 -3px 0 rgb(0 0 0 / .25); pointer-events: none; }
   .db-sign.pro { left: 1.8%; background: #3d7bd9; } .db-sign.con { right: 1.8%; background: #d8443a; }
-  .db-gl { display: flex; justify-content: space-between; font-weight: 700; font-size: 0.8rem; margin-bottom: 4px; }
+  .db-gl { display: flex; justify-content: space-between; font-weight: 800; font-size: 0.92rem; margin-bottom: 4px; }
   .db-g { position: relative; height: 18px; background: repeating-linear-gradient(90deg, #d8443a 0 10px, #b8302a 10px 12px); box-shadow: 0 0 0 3px #141a2e, inset 0 -4px 0 rgb(0 0 0 / .2); margin: 0 3px; }
   .db-g i { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #3d7bd9 0 10px, #2b5fae 10px 12px); }
   .db-g::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: #fff8e7; }
@@ -22,7 +23,7 @@
   .db-av { flex: 0 0 auto; width: 32px; height: 52px; background: no-repeat -512px -518px / 576px 576px; }   /* 탑다운 v2 시트의 정면 서기 칸 (5,5) 을 반 크기로 */
   .db-say { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .db-who { display: flex; gap: 6px; align-items: center; font-size: 0.8rem; }
-  .db-tag { color: #fff8e7; font-size: 0.68rem; padding: 0 4px; font-weight: 700; background: #5b6f8f; }
+  .db-tag { color: #fff8e7; font-size: 0.82rem; padding: 1px 6px; font-weight: 800; background: #5b6f8f; }
   .db-tag.pro { background: #3d7bd9; } .db-tag.con { background: #d8443a; } .db-tag.mod { background: #2b3a6b; }
   .db-b { margin: 2px; padding: 4px 8px; line-height: 1.4; font-size: 0.82rem; color: #1f2a44; background: #eef1f6; box-shadow: 0 0 0 2px #5b6f8f; overflow-wrap: anywhere; }
   .db-b.pro { background: #e3eefc; box-shadow: 0 0 0 2px #3d7bd9; } .db-b.con { background: #fdebe9; box-shadow: 0 0 0 2px #d8443a; }

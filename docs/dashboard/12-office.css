@@ -24,8 +24,8 @@
   .narrow .cut-zone .z0 { left: 13.7%; top: 1.5%; } .narrow .cut-zone .z1 { left: 13.7%; top: 51.5%; } .narrow .cut-zone .z2 { left: 18%; top: 76.5%; }
   .of-tags b { font-weight: inherit; }
   @media (max-width: 560px) { .of-scene.cut .of-tags b, .of-scene.td .of-tags b, .db-scene .of-tags b { display: none; } .of-scene.cut .of-tags span::after, .of-scene.td .of-tags span::after, .db-scene .of-tags span::after { content: attr(data-s); } }
-  .cut-zone span { position: absolute; font: 700 10px/1 ui-monospace, monospace; color: #c9cde6; background: rgb(11 15 30 / .7); padding: 2px 4px; pointer-events: none; }
-  .cut-key { margin: 0 4px; font-size: 0.75rem; }
+  .cut-zone span { position: absolute; z-index: 0; font: 700 clamp(12px, 1.5vw, 15px)/1 ui-monospace, monospace; color: #1f2a44; background: #fff8e7; border: 2px solid #2b3a6b; padding: 2px 5px; pointer-events: none; }   /* 이름표(z 1) 아래 */
+  .cut-key { margin: 0 4px; font-size: 0.875rem; font-weight: 600; color: var(--ink); }
   .of-scene.td { max-width: 1280px; }   /* 탑다운 (?topdown=1): 데스크톱은 넓게 */
   .td .cut-zone .z0 { left: 1.2%; top: 31%; } .td .cut-zone .z1 { left: 63%; top: 2%; } .td .cut-zone .z2 { left: 63%; top: 49.4%; }   /* 화분을 피한 자리: 화분 아래 바닥, 벽 위쪽 */
   .of-scene.td canvas { image-rendering: auto; }   /* 줄여서 보여 주는 화면이 대부분 */
@@ -37,7 +37,7 @@
   .of-sky { display: block; margin: 0 4px -14px; max-width: 896px; width: calc(100% - 8px); height: auto; image-rendering: pixelated; background: #0b1030;
     box-shadow: 0 -4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
   .of-sky[hidden] { display: none; }   /* 사무실 위 통창 (pixtuoid 느낌). .office 의 gap 만큼 붙여 그림과 이어지게 */
-  .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 896px; font: 0.78rem ui-monospace, monospace; color: #c9cde6; background: #0b0f1e; font-variant-numeric: tabular-nums; }
+  .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 896px; font: 0.84rem ui-monospace, monospace; color: #e4e7f5; background: #0b0f1e; font-variant-numeric: tabular-nums; }
   .of-clock::before { content: '● '; color: #8ff0a4; }
   .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
   .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); grid-auto-rows: 1fr; gap: 8px; }
@@ -45,7 +45,7 @@
   .of-list i { flex: 0 0 auto; width: 12px; height: 14px; margin-top: 2px; }
   .of-list li > div { min-width: 0; flex: 1; }
   .of-list .of-nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .of-list .of-nm b { font-size: 0.86rem; } .of-list small { font-size: 0.72rem; color: var(--muted); }
+  .of-list .of-nm b { font-size: 0.86rem; } .of-list small { font-size: 0.82rem; color: var(--muted2); }
   .of-list .of-st { display: inline-block; margin: 4px 0; font-size: 0.72rem; font-weight: 600; padding: 1px 6px; white-space: nowrap; color: #fff; }
   .of-list .of-st.ok { background: #15803d; } .of-list .of-st.wait { background: #f5c542; color: #3b2f00; }
   .of-list .of-st.off { background: #667085; } .of-list .of-st.bad { background: #d92d20; }

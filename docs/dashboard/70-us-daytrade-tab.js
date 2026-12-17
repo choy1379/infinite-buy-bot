@@ -180,7 +180,7 @@
     const wconds = it => it.error ? [] : [['돌파', it.breakout || it.spent], ['첫 돌파', !it.spent], ['거래량', it.volumeOk], ['진입 시간', !wout]].concat(it.news ? [['뉴스', false]] : []);
     // 진입 직전 뉴스 확인(야후 24시간 헤드라인)에서 건너뛴 이유
     const wnews = { earnings: '뉴스에 실적 소식이 있어 사지 않았어요', halt: '뉴스에 거래정지 소식이 있어 사지 않았어요', fail: '뉴스를 확인하지 못해 사지 않았어요' };
-    const wchips = it => wconds(it).map(([k, ok]) => `<span class="pill ${ok ? 'ok' : 'bad'}" style="font-size:0.72rem;padding:1px 6px">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
+    const wchips = it => wconds(it).map(([k, ok]) => `<span class="pill ck ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
       it.news ? esc(wnews[it.news] || '') : '',
       wout ? '진입 시간 밖' : '',
@@ -188,7 +188,7 @@
       it.volumeOk ? '' : `거래량 ${esc(it.volX ?? '?')}배 (기준 ${esc(it.needVolX)}배)`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
     // 거래량 배수 막대: 기준 배수에 닿으면 가득
     const wvol = it => { const v = num(it.volX), n = num(it.needVolX); if (!Number.isFinite(v)) return '';
-      return `<span class="mono">${esc(it.volX)}배</span>${Number.isFinite(n) && n > 0 ? ` <small class="muted">/ ${esc(it.needVolX)}배</small>
+      return `<span class="mono">${esc(it.volX)}배</span>${Number.isFinite(n) && n > 0 ? ` <small class="den">/ ${esc(it.needVolX)}배</small>
         <div style="height:6px;min-width:60px;border-radius:3px;background:var(--soft)"><div style="width:${(Math.min(1, v / n) * 100).toFixed(0)}%;height:100%;border-radius:3px;background:${v >= n ? 'var(--ok)' : 'var(--accent)'}"></div></div>` : ' <small class="muted">(기준 없음)</small>'}`; };
     const wlive = ((W && W.items) || []).slice().sort((a, b) => (a.spent - b.spent) || ((num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)));
     const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small></h2>

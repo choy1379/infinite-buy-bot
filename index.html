@@ -420,6 +420,7 @@
     --ok: #1e7a34; --ok-bg: #d7f2dd; --low: #8a5300; --low-bg: #fff0d0; --bad: #b8302a; --bad-bg: #ffe3e0;
     --buy: #c8352b; --sell: #2b5fae;
     --room: #e8edf3; --sky: #9fdcef; --bld: #7cc3db; --bld2: #6fb8d1;
+    --muted2: color-mix(in srgb, var(--ink) 60%, var(--muted));
     --font-body: Galmuri11, "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
   }
   @media (prefers-color-scheme: dark) {
@@ -437,6 +438,13 @@
     --room: #2b2f4a; --sky: #24345e; --bld: #16213f; --bld2: #1c2a4f;
   }
   *, *::before, *::after { border-radius: 0 !important; }
+  /* 보조 글씨: 13px 이상, 한 단계 진하게 (인라인 font-size 를 이기려고 !important) */
+  h1 small, p.muted, .src, footer, footer summary, .perp small, .acct .stamp, .acct .stamp .muted, #dt-pulse .muted { color: var(--muted2); }
+  p.muted, .src, footer, .perp small, .acct .stamp, #dt-pulse, footer summary { font-size: max(13.5px, 0.86rem) !important; }
+  th small.muted { color: var(--ink); font-size: 1em; }
+  .den { color: var(--ink); font-weight: 600; font-size: 0.88em; }
+  .pill.ck { font-size: 0.8rem; padding: 1px 6px; font-weight: 800; }
+  .pill.ck.ok { color: color-mix(in srgb, var(--ok), var(--ink) 35%); } .pill.ck.bad { color: color-mix(in srgb, var(--bad), var(--ink) 30%); }
   body { background: repeating-linear-gradient(90deg, var(--bg) 0 46px, var(--wall2) 46px 48px); letter-spacing: 0; }
   h1, h2, .mono, .stat .value { letter-spacing: 0; }
   .src, footer, .ticker { color: var(--ink); }
@@ -506,8 +514,8 @@
   .narrow .cut-zone .z0 { left: 13.7%; top: 1.5%; } .narrow .cut-zone .z1 { left: 13.7%; top: 51.5%; } .narrow .cut-zone .z2 { left: 18%; top: 76.5%; }
   .of-tags b { font-weight: inherit; }
   @media (max-width: 560px) { .of-scene.cut .of-tags b, .of-scene.td .of-tags b, .db-scene .of-tags b { display: none; } .of-scene.cut .of-tags span::after, .of-scene.td .of-tags span::after, .db-scene .of-tags span::after { content: attr(data-s); } }
-  .cut-zone span { position: absolute; font: 700 10px/1 ui-monospace, monospace; color: #c9cde6; background: rgb(11 15 30 / .7); padding: 2px 4px; pointer-events: none; }
-  .cut-key { margin: 0 4px; font-size: 0.75rem; }
+  .cut-zone span { position: absolute; z-index: 0; font: 700 clamp(12px, 1.5vw, 15px)/1 ui-monospace, monospace; color: #1f2a44; background: #fff8e7; border: 2px solid #2b3a6b; padding: 2px 5px; pointer-events: none; }   /* 이름표(z 1) 아래 */
+  .cut-key { margin: 0 4px; font-size: 0.875rem; font-weight: 600; color: var(--ink); }
   .of-scene.td { max-width: 1280px; }   /* 탑다운 (?topdown=1): 데스크톱은 넓게 */
   .td .cut-zone .z0 { left: 1.2%; top: 31%; } .td .cut-zone .z1 { left: 63%; top: 2%; } .td .cut-zone .z2 { left: 63%; top: 49.4%; }   /* 화분을 피한 자리: 화분 아래 바닥, 벽 위쪽 */
   .of-scene.td canvas { image-rendering: auto; }   /* 줄여서 보여 주는 화면이 대부분 */
@@ -519,7 +527,7 @@
   .of-sky { display: block; margin: 0 4px -14px; max-width: 896px; width: calc(100% - 8px); height: auto; image-rendering: pixelated; background: #0b1030;
     box-shadow: 0 -4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
   .of-sky[hidden] { display: none; }   /* 사무실 위 통창 (pixtuoid 느낌). .office 의 gap 만큼 붙여 그림과 이어지게 */
-  .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 896px; font: 0.78rem ui-monospace, monospace; color: #c9cde6; background: #0b0f1e; font-variant-numeric: tabular-nums; }
+  .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 896px; font: 0.84rem ui-monospace, monospace; color: #e4e7f5; background: #0b0f1e; font-variant-numeric: tabular-nums; }
   .of-clock::before { content: '● '; color: #8ff0a4; }
   .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
   .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 215px), 1fr)); grid-auto-rows: 1fr; gap: 8px; }
@@ -527,7 +535,7 @@
   .of-list i { flex: 0 0 auto; width: 12px; height: 14px; margin-top: 2px; }
   .of-list li > div { min-width: 0; flex: 1; }
   .of-list .of-nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .of-list .of-nm b { font-size: 0.86rem; } .of-list small { font-size: 0.72rem; color: var(--muted); }
+  .of-list .of-nm b { font-size: 0.86rem; } .of-list small { font-size: 0.82rem; color: var(--muted2); }
   .of-list .of-st { display: inline-block; margin: 4px 0; font-size: 0.72rem; font-weight: 600; padding: 1px 6px; white-space: nowrap; color: #fff; }
   .of-list .of-st.ok { background: #15803d; } .of-list .of-st.wait { background: #f5c542; color: #3b2f00; }
   .of-list .of-st.off { background: #667085; } .of-list .of-st.bad { background: #d92d20; }
@@ -543,16 +551,17 @@
   .db { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 12px; }
   .db-sum { cursor: pointer; list-style-position: inside; }
   .db-sum small { display: block; margin-top: 2px; }   /* 긴 선택지가 휴대폰 폭을 밀지 않게 */
-  .db .ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.8rem; }
-  .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; padding: 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
+  .db .ctl { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 0.9rem; }
+  .db .ctl label { flex-basis: 100%; font-weight: 600; }   /* 라벨 한 줄, 선택 상자는 아랫줄 전체 폭 */
+  .db select { max-width: 100%; min-width: 0; flex: 1 1 200px; font: inherit; font-size: 1rem; padding: 9px 6px; background: var(--surface); color: var(--ink); border: 0; box-shadow: 0 0 0 2px var(--frame); }
   .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
   .db-strip small { color: #f2b533; }
   .db-scene { margin: 4px; max-width: 640px; justify-self: center; width: calc(100% - 8px); }   /* 회의실 그림·이름표는 픽셀 오피스(.of-scene, .of-tags) 그대로 */
   .db-scene canvas { image-rendering: auto; }
-  .db-sign { position: absolute; top: 5.5%; width: 15%; padding: 2px 0; text-align: center; color: #fff8e7; font-weight: 700; font-size: clamp(10px, 2.4vw, 0.85rem);
+  .db-sign { position: absolute; top: 5.5%; width: 15%; padding: 2px 0; text-align: center; color: #fff8e7; font-weight: 800; font-size: clamp(12px, 2.8vw, 1rem);
     text-shadow: 1px 1px 0 #141a2e; box-shadow: 0 0 0 2px #141a2e, inset 0 -3px 0 rgb(0 0 0 / .25); pointer-events: none; }
   .db-sign.pro { left: 1.8%; background: #3d7bd9; } .db-sign.con { right: 1.8%; background: #d8443a; }
-  .db-gl { display: flex; justify-content: space-between; font-weight: 700; font-size: 0.8rem; margin-bottom: 4px; }
+  .db-gl { display: flex; justify-content: space-between; font-weight: 800; font-size: 0.92rem; margin-bottom: 4px; }
   .db-g { position: relative; height: 18px; background: repeating-linear-gradient(90deg, #d8443a 0 10px, #b8302a 10px 12px); box-shadow: 0 0 0 3px #141a2e, inset 0 -4px 0 rgb(0 0 0 / .2); margin: 0 3px; }
   .db-g i { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #3d7bd9 0 10px, #2b5fae 10px 12px); }
   .db-g::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: #fff8e7; }
@@ -563,7 +572,7 @@
   .db-av { flex: 0 0 auto; width: 32px; height: 52px; background: no-repeat -512px -518px / 576px 576px; }   /* 탑다운 v2 시트의 정면 서기 칸 (5,5) 을 반 크기로 */
   .db-say { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .db-who { display: flex; gap: 6px; align-items: center; font-size: 0.8rem; }
-  .db-tag { color: #fff8e7; font-size: 0.68rem; padding: 0 4px; font-weight: 700; background: #5b6f8f; }
+  .db-tag { color: #fff8e7; font-size: 0.82rem; padding: 1px 6px; font-weight: 800; background: #5b6f8f; }
   .db-tag.pro { background: #3d7bd9; } .db-tag.con { background: #d8443a; } .db-tag.mod { background: #2b3a6b; }
   .db-b { margin: 2px; padding: 4px 8px; line-height: 1.4; font-size: 0.82rem; color: #1f2a44; background: #eef1f6; box-shadow: 0 0 0 2px #5b6f8f; overflow-wrap: anywhere; }
   .db-b.pro { background: #e3eefc; box-shadow: 0 0 0 2px #3d7bd9; } .db-b.con { background: #fdebe9; box-shadow: 0 0 0 2px #d8443a; }
@@ -2821,7 +2830,7 @@
     if (!W.items.length) return '<p class="muted" style="margin:0">지켜볼 종목 없음</p>';
     const out = !!(W.until && Date.now() > Date.parse(W.until));
     const conds = it => [['돌파', !!it.hitAt]].concat(it.hitAt ? [['신호 15분 안', it.age <= 15]] : [], [['진입 시간', !out]]);
-    const chips = it => conds(it).map(([k, ok]) => `<span class="pill ${ok ? 'ok' : 'bad'}" style="font-size:0.72rem;padding:1px 6px">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
+    const chips = it => conds(it).map(([k, ok]) => `<span class="pill ck ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
     const need = it => [out ? '진입 시간 밖' : '', !it.hitAt ? (num(it.pctOver) > 0 ? '' : wgap(it, true))
       : it.age > 15 ? `${esc(it.hitAt)}에 이미 돌파함 (15분 지나 대상 아님)` : `${esc(it.hitAt)} 돌파 (공시·위험 점검 등 결과는 건너뛴 후보 참고)`].filter(Boolean).join(' · ');
     return `<div class="table-wrap"><table class="wtab">
@@ -3214,7 +3223,7 @@
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
       <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · 'AI'라고 적힌 말만 Claude가 한 토론</small></div>
       ${scene}
-      <div><div class="db-gl"><span style="color:#3d7bd9">찬성</span><span class="muted" style="font-weight:400">찬성·반대 근거</span><span style="color:#d8443a">반대</span></div>
+      <div><div class="db-gl"><span style="color:var(--sell)">찬성</span><span style="font-weight:600">찬성·반대 근거</span><span style="color:var(--buy)">반대</span></div>
         <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};width:${w}%"></i>`).join('')}</div></div>
       <div class="db-talk">${talk}</div>
       <div class="db-verdict" style="--i:${lines.length}"><b class="db-stamp ${enter ? 'go' : ''}">${enter ? '매수' : d.reason === '주문 상태 모름' ? '모름' : '보류'}</b>
@@ -3404,7 +3413,7 @@
     const wconds = it => it.error ? [] : [['돌파', it.breakout || it.spent], ['첫 돌파', !it.spent], ['거래량', it.volumeOk], ['진입 시간', !wout]].concat(it.news ? [['뉴스', false]] : []);
     // 진입 직전 뉴스 확인(야후 24시간 헤드라인)에서 건너뛴 이유
     const wnews = { earnings: '뉴스에 실적 소식이 있어 사지 않았어요', halt: '뉴스에 거래정지 소식이 있어 사지 않았어요', fail: '뉴스를 확인하지 못해 사지 않았어요' };
-    const wchips = it => wconds(it).map(([k, ok]) => `<span class="pill ${ok ? 'ok' : 'bad'}" style="font-size:0.72rem;padding:1px 6px">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
+    const wchips = it => wconds(it).map(([k, ok]) => `<span class="pill ck ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
       it.news ? esc(wnews[it.news] || '') : '',
       wout ? '진입 시간 밖' : '',
@@ -3412,7 +3421,7 @@
       it.volumeOk ? '' : `거래량 ${esc(it.volX ?? '?')}배 (기준 ${esc(it.needVolX)}배)`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
     // 거래량 배수 막대: 기준 배수에 닿으면 가득
     const wvol = it => { const v = num(it.volX), n = num(it.needVolX); if (!Number.isFinite(v)) return '';
-      return `<span class="mono">${esc(it.volX)}배</span>${Number.isFinite(n) && n > 0 ? ` <small class="muted">/ ${esc(it.needVolX)}배</small>
+      return `<span class="mono">${esc(it.volX)}배</span>${Number.isFinite(n) && n > 0 ? ` <small class="den">/ ${esc(it.needVolX)}배</small>
         <div style="height:6px;min-width:60px;border-radius:3px;background:var(--soft)"><div style="width:${(Math.min(1, v / n) * 100).toFixed(0)}%;height:100%;border-radius:3px;background:${v >= n ? 'var(--ok)' : 'var(--accent)'}"></div></div>` : ' <small class="muted">(기준 없음)</small>'}`; };
     const wlive = ((W && W.items) || []).slice().sort((a, b) => (a.spent - b.spent) || ((num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)));
     const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small></h2>
