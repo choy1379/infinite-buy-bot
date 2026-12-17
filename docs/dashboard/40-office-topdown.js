@@ -258,7 +258,7 @@
     ofTags(cv, sp);
   }
   // ---- 탑다운 그리기 (?topdown=1). 캐릭터 시트: 192px 칸 6×6, 발 = (96, 178). 행 0~3 걷기 아래·위·오·왼, 4 타이핑 5프레임, 5 = 앉기 아래·위·오·왼, 소파, 서 있기
-  const TD_CAST = ['analyst', 'trader', 'strategist', 'quant', 'fund', 'risk-rm', 'dealer', 'researcher', 'pm'];   // OF_TAG 순서
+  const TD_CAST = ['analyst', 'trader-owner', 'strategist', 'quant', 'fund', 'risk-rm', 'dealer', 'researcher', 'pm'];   // OF_TAG 순서
   const TD_WIN = [16, 8, 720, 124];   // 창 [x, y, 폭, 높이]
   const TD_WX = ['clear', 'cloud', 'rain', 'snow'], TD_WX_KEY = 'ibb-office-weather';
   let tdWx = (() => { try { const v = localStorage.getItem(TD_WX_KEY); return TD_WX.includes(v) ? v : 'clear'; } catch (e) { return 'clear'; } })();
@@ -323,7 +323,7 @@
   const tdAt = (c, L) => L.some(([a, b]) => c.goal && c.goal[0] === a && c.goal[1] === b);
   const tdPose = c => c.path.length ? 'walk' : c.pose === 'stand' || c.pose === 'hi5' ? 'stand' : tdAt(c, OF_SOFA) ? 'sofa' : tdAt(c, OF_MEET) ? 'meet' : tdAt(c, OF_SEAT) ? 'type' : 'stand';
   // 앉은 그림을 방석에 맞추는 px [x, y]: 소파 / 안락의자 왼·오 (두 안락의자는 같은 그림). 그리기와 이름표가 같이 씀
-  const tdOff = (c, pose) => pose !== 'sofa' ? [0, 0] : c.goal[1] === 38 ? [c.goal[0] < 60 ? 10 : 8, 17] : [0, 14];
+  const tdOff = (c, pose) => pose !== 'sofa' ? [0, 0] : c.goal[1] === 38 ? [c.goal[0] < 60 ? 1 : -1, 25] : [0, 12];
   const TD_ROW = { down: 0, up: 1, right: 2, left: 3 };
   function tdCell(c, pose) {   // [열, 행]
     if (pose === 'walk') return [Math.floor(OF.t / 4) % 6, TD_ROW[c.dir] || 0];

@@ -132,3 +132,22 @@ node tools/office.mjs <pa 폴더> .                                             
 | 4행 타이핑 | `create_image_pro` #1 → `animate_image` (손이 사라진 2·3번 프레임은 0·1번으로 대체) | image `f6c849a6`, `0f41d815` |
 | 5행 앉기 4방향 | `rotate_image` (오른쪽은 왼쪽을 뒤집음) | image `a0ad8cb3` |
 | 5행 정면 앉기·소파 | 회전 정면을 `edit_image_pro_flash`(정면 그림 참조)로 얼굴·옷 맞춤 → 소파는 거기서 의자 지움 | image `a3c49b4b`, `981e8db5` |
+
+### 트레이더 새 캐릭터 · 정면 소파 앉기 · 정면 휴게 가구 (`topdown/v2/`, 기본 화면)
+
+2026-12-17 PixelLab MCP 로 생성, 130 generations (트레이더 52, 소파 앉기 48, 가구 30).
+
+트레이더 `trader-owner.png`: 사용자가 준 사진을 생김새 참고로 PixelLab 에 업로드만 해서 만듦 (사진은 레포에 없음). 미장·국장 사무실과 토론룸이 같은 시트를 씀.
+**이전 트레이더로 돌아가기:** `docs/dashboard/40-office-topdown.js` 의 `TD_CAST` 에서 `'trader-owner'` 를 `'trader'` 로 바꾸고 `py docs/dashboard/build.py` (`trader.png` 는 그대로 두었음. 그 시트의 소파 칸은 옛 그림).
+
+| 부분 | 만든 도구 | PixelLab id |
+|---|---|---|
+| 정면 그림 (후보 #0) | `create_image_pro` (사진 + 기존 트레이더 서 있기 참조) | job `00170b56` |
+| 0~3행 걷기, 서 있기 | `create_character` v3 + `walking-6-frames` (0.882배로 줄여 다른 담당 키에 맞춤) | character `162ea106` |
+| 4행 타이핑 | `create_image_pro` #0 → `animate_image` (프레임 0·1·0·1·2) | job `a11f5dcc`, `ebf91ee0` |
+| 5행 앉기 4방향 | 기존 의자 앉기 칸을 `edit_image_pro_flash`(정면 그림 참조) → `rotate_image` | job `5180c8ad`, `00e56c3e` |
+| 5행 소파 | 위 정면 앉기에서 의자 지움 (`edit_image_pro_flash`) | job `27acc7ac` |
+
+나머지 7명(애널리스트·전략가·퀀트·리스크·딜러·리서처·PM)의 5행 4열(소파): 각자 5행 0열(의자 정면 앉기)에서 `edit_image_pro_flash` seed 11 로 의자를 지움. 펀드매니저는 소파에 앉지 않아 그대로.
+
+`sofa.png`·`armchair.png`·`lowtable.png`: `create_image_pro` 정면 시점 (job `18734d76`, `e4a3b8a0` 후보 #3, `a7ab3d78` 후보 #0), 기존 캔버스 크기에 맞춰 넣음. 앉는 위치는 `tdOff`.
