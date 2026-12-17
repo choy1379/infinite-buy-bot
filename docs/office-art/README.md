@@ -112,7 +112,7 @@ node tools/office.mjs <pa 폴더> .                                             
 
 ### 리스크매니저 새 캐릭터 샘플 (`topdown/v2/risk-rm.png`, `?rmsample=1` 에서만)
 
-2026-12-17 PixelLab MCP 로 생성, 43 generations. 사용자 원본 디자인(글로 된 설명), 기존 `risk.png` 를 화풍·자세 참조로 씀. 기본 화면은 그대로 `risk.png`. 시트 규격은 위 v2 와 같음.
+2026-12-17 PixelLab MCP 로 생성, 55 generations. 사용자 원본 디자인(글로 된 설명), 기존 `risk.png` 를 화풍·자세 참조로 씀. 기본 화면은 그대로 `risk.png`. 시트 규격은 위 v2 와 같음.
 
 | 부분 | 만든 도구 | PixelLab id |
 |---|---|---|
@@ -120,4 +120,4 @@ node tools/office.mjs <pa 폴더> .                                             
 | 0~3행 걷기, 서 있기 | `create_character` v3 + `walking-6-frames` (0.82배로 줄여 다른 담당 키에 맞춤) | character `96486949` |
 | 4행 타이핑 | `create_image_pro` #1 → `animate_image` (손이 사라진 2·3번 프레임은 0·1번으로 대체) | image `f6c849a6`, `0f41d815` |
 | 5행 앉기 4방향 | `rotate_image` (오른쪽은 왼쪽을 뒤집음) | image `a0ad8cb3` |
-| 5행 소파 | `edit_image_pro_flash` 로 의자 지움 | image `06294c19` |
+| 5행 정면 앉기·소파 | 회전 정면을 `edit_image_pro_flash`(정면 그림 참조)로 얼굴·옷 맞춤 → 소파는 거기서 의자 지움 | image `a3c49b4b`, `981e8db5` |
