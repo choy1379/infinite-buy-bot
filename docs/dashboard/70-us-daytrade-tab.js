@@ -168,7 +168,7 @@
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
       it.news ? esc(wnews[it.news] || '') : '',
       wout ? '진입 시간 밖' : '',
-      it.spent ? '이미 돌파함 (처음 돌파한 봉에만 진입)' : it.breakout ? '' : `사는 가격까지 ${esc(num(it.pctOver).toFixed(2))}%`,
+      it.spent ? '이미 돌파함 (처음 돌파한 봉에만 진입)' : it.breakout ? '' : wgap(it),
       it.volumeOk ? '' : `거래량 ${esc(it.volX ?? '?')}배 (기준 ${esc(it.needVolX)}배)`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
     // 거래량 배수 막대: 기준 배수에 닿으면 가득
     const wvol = it => { const v = num(it.volX), n = num(it.needVolX); if (!Number.isFinite(v)) return '';

@@ -2741,11 +2741,15 @@
   }
   const KR_NONE = t => `<p class="muted" style="margin:0">국장은 아직 이 기록이 없어요${t ? ` (${t})` : ''}</p>`;
   // 타점(개장 15분 고가)까지 진행 막대: 3% 아래 = 빈 막대, 타점 이상 = 가득
-  const wbar = it => { const p = num(it.pctOver); if (!Number.isFinite(p)) return '';
+  // 돌파가(orHigh)는 데이터에 있을 때만 붙임 (지어내지 않음)
+  const wgap = (it, kr) => { const p = num(it.pctOver), h = num(it.orHigh); if (!Number.isFinite(p)) return '';
+    if (p > 0) return `돌파가 위 +${p.toFixed(2)}%`;
+    return `${h > 0 ? `돌파가 ${kr ? `${Math.round(h).toLocaleString('ko-KR')}원` : `$${h.toFixed(2)}`}까지 ` : ''}${(-p).toFixed(2)}% 남음`; };
+  const wbar = (it, kr) => { const p = num(it.pctOver); if (!Number.isFinite(p)) return '';
     const f = Math.max(0, Math.min(1, 1 + p / 3)) * 100, hit = p > 0;
     return `<div title="초반 고점(사는 가격) 대비 ${p > 0 ? '+' : ''}${p.toFixed(2)}%" style="position:relative;height:8px;min-width:90px;border-radius:4px;background:var(--soft)">
       <div style="width:${f.toFixed(0)}%;height:100%;border-radius:4px;background:${hit ? 'var(--ok)' : 'var(--accent)'}"></div></div>
-      <div class="mono" style="font-size:0.78rem">${p > 0 ? '+' : ''}${p.toFixed(2)}%</div>`; };
+      <div class="mono" style="font-size:0.78rem">${wgap(it, kr)}</div>`; };
   // 최근 5분봉 종가 (레인지 고가 대비 %) 작은 그래프, 점선 = 타점
   const wspark = it => { const b = (it.bars || []).map(num).filter(Number.isFinite); if (b.length < 2) return '';
     const w = 120, h = 30, lo = Math.min(0, ...b), hi = Math.max(0, ...b), sx = i => i * w / (b.length - 1), sy = v => h - 2 - (v - lo) / ((hi - lo) || 1) * (h - 4);
@@ -2774,11 +2778,11 @@
     const out = !!(W.until && Date.now() > Date.parse(W.until));
     const conds = it => [['돌파', !!it.hitAt]].concat(it.hitAt ? [['신호 15분 안', it.age <= 15]] : [], [['진입 시간', !out]]);
     const chips = it => conds(it).map(([k, ok]) => `<span class="pill ${ok ? 'ok' : 'bad'}" style="font-size:0.72rem;padding:1px 6px">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
-    const need = it => [out ? '진입 시간 밖' : '', !it.hitAt ? (num(it.pctOver) > 0 ? '' : `사는 가격까지 ${(-num(it.pctOver)).toFixed(2)}%`)
+    const need = it => [out ? '진입 시간 밖' : '', !it.hitAt ? (num(it.pctOver) > 0 ? '' : wgap(it, true))
       : it.age > 15 ? `${esc(it.hitAt)}에 이미 돌파함 (15분 지나 대상 아님)` : `${esc(it.hitAt)} 돌파 (공시·위험 점검 등 결과는 건너뛴 후보 참고)`].filter(Boolean).join(' · ');
     return `<div class="table-wrap"><table class="wtab">
       <thead><tr><th>종목</th><th>사는 가격까지 <small class="muted">(타점)</small></th><th>최근 흐름 <small class="muted">(5분봉) 점선 = 사는 가격</small></th><th>거래량</th><th>왜 아직 진입 안 했나</th></tr></thead><tbody>
-      ${W.items.map(it => `<tr${it.hitAt && it.age > 15 ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${wbar(it)}</td><td>${wspark(it)}</td>
+      ${W.items.map(it => `<tr${it.hitAt && it.age > 15 ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${wbar(it, true)}</td><td>${wspark(it)}</td>
         <td>${Number.isFinite(num(it.volX)) ? `<span class="mono">${esc(it.volX)}배</span> <small class="muted">(참고)</small>` : ''}</td><td class="why" style="font-size:0.85rem"><div>${need(it)}</div><div style="margin-top:3px">${chips(it)}</div></td></tr>`).join('')}
       </tbody></table></div>
       <p class="muted" style="margin:6px 0 0;font-size:0.78rem">사는 가격 = 장 시작 뒤 첫 15분 동안의 고점. 거래량 배수는 마지막 5분봉 ÷ 첫 15분의 5분 평균이고, 국장 규칙의 진입 조건은 아니에요. 실제로 살지는 타임머신·DART 공시·위험 점검까지 거쳐 정해요.</p>`;
@@ -3331,7 +3335,7 @@
     const wneed = it => it.error ? '<span class="muted">시세 못 받음</span>' : [
       it.news ? esc(wnews[it.news] || '') : '',
       wout ? '진입 시간 밖' : '',
-      it.spent ? '이미 돌파함 (처음 돌파한 봉에만 진입)' : it.breakout ? '' : `사는 가격까지 ${esc(num(it.pctOver).toFixed(2))}%`,
+      it.spent ? '이미 돌파함 (처음 돌파한 봉에만 진입)' : it.breakout ? '' : wgap(it),
       it.volumeOk ? '' : `거래량 ${esc(it.volX ?? '?')}배 (기준 ${esc(it.needVolX)}배)`].filter(Boolean).join(' · ') || '<span class="up">조건 충족 (진입 안 했으면 건너뛴 후보 참고)</span>';
     // 거래량 배수 막대: 기준 배수에 닿으면 가득
     const wvol = it => { const v = num(it.volX), n = num(it.needVolX); if (!Number.isFinite(v)) return '';
