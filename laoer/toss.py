@@ -142,7 +142,8 @@ class TossClient:
             d = json.loads(self.token_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return None
-        if d.get("client_id") != self.client_id or d.get("expires_at", 0) - 300 < time.time():
+        # client_id 가 없는 파일 = 국장 스킬(vendor krcommon.toss)이 같은 키로 받아 둔 토큰: 같이 써야 서로 밀어내지 않는다
+        if d.get("client_id", self.client_id) != self.client_id or d.get("expires_at", 0) - 300 < time.time():
             return None
         return d.get("access_token")
 

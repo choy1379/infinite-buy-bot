@@ -73,12 +73,21 @@ def build_notifier(cfg: Config, *, username: str | None = None, avatar_url: str 
     return Notifier(channels)
 
 
+def toss_token_path(cfg: Config) -> Path:
+    """토스 토큰은 키당 하나만 유효 (새로 받으면 앞 토큰이 무효). 국장 스킬과 키가 같으면 스킬 파일(~/.tossinvest/token.json,
+    HOME=state/krtrade/home)을 TECL·미장도 같이 써서 서로 밀어내지 않게 한다. 스킬 원본은 고치지 않으니 이쪽이 맞춘다."""
+    kt = getattr(cfg, "krtrade", None)
+    if kt is not None and kt.enabled and (kt.toss_client_id or cfg.toss.client_id) == cfg.toss.client_id:
+        return cfg.run.state_dir / "krtrade" / "home" / ".tossinvest" / "token.json"
+    return cfg.run.state_dir / "toss_token.json"
+
+
 def build_bot(cfg: Config) -> Bot:
     toss = TossClient(
         cfg.toss.client_id,
         cfg.toss.client_secret,
         base_url=cfg.toss.base_url,
-        token_path=cfg.run.state_dir / "toss_token.json",
+        token_path=toss_token_path(cfg),
         account_seq=cfg.toss.account_seq,
     )
     bot = Bot(cfg, toss, build_notifier(cfg), State(cfg.run.state_dir / "state.json"))
@@ -172,7 +181,7 @@ def cmd_daytrade(cfg: Config, args) -> int:
         cfg.toss.client_id,
         cfg.toss.client_secret,
         base_url=cfg.toss.base_url,
-        token_path=cfg.run.state_dir / "toss_token.json",
+        token_path=toss_token_path(cfg),
         account_seq=cfg.toss.account_seq,
     )
     eng = DayTrader.create(cfg, toss, build_notifier(cfg))

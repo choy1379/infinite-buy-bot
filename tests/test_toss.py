@@ -3,6 +3,7 @@
 import json
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 import urllib.request
@@ -180,6 +181,15 @@ class TossClientTest(unittest.TestCase):
         self.client().price("TECL")
         self.assertEqual(self.fake.tokens_issued, 1)
 
+    def test_uses_token_written_by_kr_skill(self):
+        # 국장 스킬(vendor)은 client_id 없이 저장한다: 같은 파일이면 새로 받지 않고 그걸 쓴다 (서로 밀어내지 않게)
+        c = self.client()
+        c.price("TECL")
+        self.fake.valid_token = "from-kr-skill"
+        (Path(self.tmp.name) / "tok.json").write_text(json.dumps({"access_token": "from-kr-skill", "expires_at": time.time() + 3600}))
+        self.assertEqual(c.price("TECL"), D("101.25"))  # 401 → 파일의 최신 토큰으로 재시도
+        self.assertEqual(self.fake.tokens_issued, 1)
+
     def test_reissues_token_on_401(self):
         c = self.client()
         c.price("TECL")
@@ -293,6 +303,18 @@ class TossClientTest(unittest.TestCase):
         with self.assertRaises(TossError) as cm:
             self.client(secret="wrong").price("TECL")
         self.assertEqual(cm.exception.code, "invalid_client")
+
+
+class TokenPathTest(unittest.TestCase):
+    def test_shared_with_kr_skill_only_when_same_key(self):
+        from types import SimpleNamespace as NS
+        from laoer.__main__ import toss_token_path
+        cfg = NS(run=NS(state_dir=Path("st")), toss=NS(client_id="c"), krtrade=NS(enabled=True, toss_client_id=""))
+        self.assertEqual(toss_token_path(cfg), Path("st/krtrade/home/.tossinvest/token.json"))
+        cfg.krtrade.toss_client_id = "other"
+        self.assertEqual(toss_token_path(cfg), Path("st/toss_token.json"))
+        cfg.krtrade = None
+        self.assertEqual(toss_token_path(cfg), Path("st/toss_token.json"))
 
 
 if __name__ == "__main__":
