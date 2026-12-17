@@ -2857,6 +2857,17 @@
       <span class="muted">· 공개본 (최대 약 10분 늦음)</span>`;
   }
   setInterval(() => { const b = document.getElementById('kr-pulse'); if (b && !document.hidden) b.innerHTML = krPulseHtml(); }, 1000);
+  // 감시 현황 표 (미장·국장 공용): 오늘 안 살 종목(off)은 아래 접힌 줄로. 펼침은 폴링 재렌더에도 유지
+  const wOpen = {};
+  document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.wfold; if (k) wOpen[k] = e.target.open; }, true);
+  function wTable(k, items, off, row) {
+    const t = L => `<div class="table-wrap"><table class="wtab">
+      <thead><tr><th>종목</th><th>사는 가격까지 <small class="muted">(타점)</small></th><th>최근 흐름 <small class="muted">(5분봉) 점선 = 사는 가격</small></th><th>거래량</th><th>왜 아직 진입 안 했나</th></tr></thead><tbody>
+      ${L.map(row).join('')}</tbody></table></div>`;
+    const on = items.filter(it => !off(it)), no = items.filter(off);
+    return (on.length ? t(on) : '<p class="muted" style="margin:0">지금 살 수 있는 종목 없음</p>') +
+      (no.length ? `<details class="fold" data-wfold="${k}"${wOpen[k] ? ' open' : ''} style="margin-top:8px"><summary>오늘 진입 안 함 ${no.length}개</summary>${t(no)}</details>` : '');
+  }
   // 국장 종목별 표. 국장 스킬 조건 그대로: 첫 15분 고가 위 5분봉 마감 + 신호 15분 안 + 진입 시간. 거래량은 조건이 아니라 참고
   function krWatchHtml(W) {
     if (!W) return '<p class="muted" style="margin:0">아직 종목별 확인 전이에요 (09:15~14:50 사이 5분마다)</p>';
@@ -2866,11 +2877,8 @@
     const chips = it => conds(it).map(([k, ok]) => `<span class="pill ck ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
     const need = it => [out ? '진입 시간 밖' : '', !it.hitAt ? (num(it.pctOver) > 0 ? '' : wgap(it, true))
       : it.age > 15 ? `${esc(it.hitAt)}에 이미 돌파함 (15분 지나 대상 아님)` : `${esc(it.hitAt)} 돌파 (공시·위험 점검 등 결과는 건너뛴 후보 참고)`].filter(Boolean).join(' · ');
-    return `<div class="table-wrap"><table class="wtab">
-      <thead><tr><th>종목</th><th>사는 가격까지 <small class="muted">(타점)</small></th><th>최근 흐름 <small class="muted">(5분봉) 점선 = 사는 가격</small></th><th>거래량</th><th>왜 아직 진입 안 했나</th></tr></thead><tbody>
-      ${W.items.map(it => `<tr${it.hitAt && it.age > 15 ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${wbar(it, true)}</td><td>${wspark(it)}</td>
-        <td>${Number.isFinite(num(it.volX)) ? `<span class="mono">${esc(it.volX)}배</span> <small class="muted">(참고)</small>` : ''}</td><td class="why" style="font-size:0.85rem"><div>${need(it)}</div><div style="margin-top:3px">${chips(it)}</div></td></tr>`).join('')}
-      </tbody></table></div>
+    return `${wTable('kr', W.items, it => it.hitAt && it.age > 15, it => `<tr${it.hitAt && it.age > 15 ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${wbar(it, true)}</td><td>${wspark(it)}</td>
+        <td>${Number.isFinite(num(it.volX)) ? `<span class="mono">${esc(it.volX)}배</span> <small class="muted">(참고)</small>` : ''}</td><td class="why" style="font-size:0.85rem"><div>${need(it)}</div><div style="margin-top:3px">${chips(it)}</div></td></tr>`)}
       <p class="muted" style="margin:6px 0 0;font-size:0.78rem">사는 가격 = 장 시작 뒤 첫 15분 동안의 고점. 거래량 배수는 마지막 5분봉 ÷ 첫 15분의 5분 평균이고, 국장 규칙의 진입 조건은 아니에요. 실제로 살지는 타임머신·DART 공시·위험 점검까지 거쳐 정해요.</p>`;
   }
   // 국장 탭 전체 (공개 krtradeLog 만: 종목·서울 시각·사유 분류·R·%, 금액·수량 없음). 미장 탭과 같은 카드 순서, 미장 데이터와 섞지 않음
@@ -3462,11 +3470,8 @@
     const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small></h2>
       <div id="dt-pulse" style="margin:0 0 8px;font-size:0.85rem">${dtPulseHtml()}</div>${!W
       ? `<p class="muted" style="margin:0">아직 확인 전이에요 (한국 ${esc(kt(L.date || new Date().toISOString().slice(0, 10), '09:50'))}부터 5분 봉마다)</p>`
-      : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${wlive.length ? `<div class="table-wrap"><table class="wtab">
-          <thead><tr><th>종목</th><th>사는 가격까지 <small class="muted">(타점)</small></th><th>최근 흐름 <small class="muted">(5분봉) 점선 = 사는 가격</small></th><th>거래량</th><th>왜 아직 진입 안 했나</th></tr></thead><tbody>
-          ${wlive.map(it => `<tr${it.spent ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
-            <td>${it.error ? '' : wvol(it)}</td><td class="why" style="font-size:0.85rem"><div>${wneed(it)}</div><div style="margin-top:3px">${wchips(it)}</div></td></tr>`).join('')}
-          </tbody></table></div>` : ''}${W.items.length
+      : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${wlive.length ? `${wTable('us', wlive, it => it.spent || it.error, it => `<tr${it.spent ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
+            <td>${it.error ? '' : wvol(it)}</td><td class="why" style="font-size:0.85rem"><div>${wneed(it)}</div><div style="margin-top:3px">${wchips(it)}</div></td></tr>`)}` : ''}${W.items.length
           ? '<p class="muted" style="margin:6px 0 0;font-size:0.78rem">사는 가격 = 장 시작 뒤 15분 동안의 고점 (타점·레인지 고가). 토스 1분 가격으로 낸 근사치이고, 실제로 살지는 5분마다 종목 찾기·토스 가격 재확인·위험 점검으로 정해요.</p>'
           : (W.note ? '' : '<p class="muted" style="margin:0">지켜볼 종목 없음</p>')}`}</section>`;
     // 날짜별 복기 (봇이 journal 로 규칙 기반 계산, 금액 없음)
