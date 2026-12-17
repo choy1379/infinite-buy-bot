@@ -89,6 +89,25 @@ class GateTest(unittest.TestCase):
     def test_cli_answer_parsed(self):
         self.assertEqual(self.run_cli({"structured_output": answer("go")})["decision"], "go")
 
+    def test_watch_error_does_not_drop_the_veto(self):
+        class Proc:
+            returncode, pid, n = 0, 0, 0
+
+            def poll(self):
+                self.n += 1
+                return None if self.n == 1 else 0
+
+        def popen(cmd, **kw):
+            kw["stdout"].write(json.dumps({"structured_output": answer("skip")}).encode())
+            return Proc()
+
+        def wait():
+            raise OSError("시세 실패")
+
+        with mock.patch.object(aigate, "find_cli", return_value="claude"), \
+                mock.patch.object(aigate.subprocess, "Popen", popen), self.assertLogs("laoer.aigate", "ERROR"):
+            self.assertEqual(aigate.run_cli("kr", "{}", 5, wait)["decision"], "skip")
+
     def test_cli_login_error_raises(self):
         with self.assertRaisesRegex(RuntimeError, "OAuth"):
             self.run_cli({"is_error": True, "result": "Failed to authenticate: OAuth session expired"}, code=1)

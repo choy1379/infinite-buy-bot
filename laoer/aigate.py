@@ -79,7 +79,10 @@ def run_cli(market: str, prompt: str, timeout: float, wait: Callable[[], None]) 
             while proc.poll() is None:
                 if time.monotonic() > end:
                     raise RuntimeError(f"{timeout:.0f}초 안에 답 없음")
-                wait()
+                try:  # 감시 오류가 'AI 답 없음 → 산다' 로 둔갑하지 않게: 남기고 계속 기다린다
+                    wait()
+                except Exception:  # noqa: BLE001
+                    log.exception("AI 를 기다리는 중 감시 오류")
                 time.sleep(0.5)
         finally:
             if proc.poll() is None:
