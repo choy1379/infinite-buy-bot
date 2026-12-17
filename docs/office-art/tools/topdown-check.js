@@ -6,7 +6,7 @@ const code = cut('  const OF_TD =', '  const OF_IDLE') + cut('  function ofPath'
 const location = { search: '?topdown=1' };
 eval(code + `
 const spots = [...OF_SEAT, ...OF_MEET, ...OF_SOFA, ...Object.values(OF_LIFE).flat(), ...OF_CAT], bad = [];
-for (const s of spots) { const p = ofPath(28, 10, s[0], s[1]), last = p[p.length - 1];
+for (const s of spots) { const p = ofPath(45, 30, s[0], s[1]), last = p[p.length - 1];
   if (!'s.'.includes(OF_MAP[s[1]][s[0]])) bad.push('spot on wall/furniture ' + s);
-  if (p.length < Math.abs(s[0] - 28) + Math.abs(s[1] - 10) || p.slice(0, -1).some(([c, r]) => '#xs'.includes(OF_MAP[r][c]))) bad.push('bad path ' + s); }
+  if (p.length < Math.abs(s[0] - 45) + Math.abs(s[1] - 30) || p.slice(0, -1).some(([c, r]) => '#xs'.includes(OF_MAP[r][c]))) bad.push('bad path ' + s); }
 console.log(spots.length, 'spots', bad.length ? bad : 'OK'); if (bad.length) process.exit(1);`);

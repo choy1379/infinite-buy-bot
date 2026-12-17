@@ -87,3 +87,23 @@ node tools/office.mjs <pa 폴더> .                                             
 | `trader.png` 0~3행 (걷기 정면·뒤·오른쪽·왼쪽, 6프레임, 칸 192px) | `create_image_pro` 정면 → `create_character` v3 → `walking-6-frames` | image `9e7a291a-7489-450d-a90f-4c6c3809cf1b`, character `62a61267-a27b-4773-aab9-1583ca9ab876` |
 | `trader.png` 4행 (의자에 앉아 타이핑, 5프레임) | `create_image_pro` → `animate_image` | image `0522d1d2-0c53-4a3d-8fc8-6cd7bccc6317`, `bb5acea8-ae97-442b-8fc9-f923a0688285` |
 | `chair.png` (빈 의자) | `edit_image_pro_flash` + 남은 신발 픽셀 지움 | image `0ce36caa-497c-4044-b3b1-2ad3c03144e2` |
+
+## 탑다운 사무실 v2 (`topdown/v2/`, `?topdown=1` 에서만)
+
+2026-12-17 PixelLab MCP 로 생성 ([PixelLab 이용약관](https://pixellab.ai/termsofservice)). 사용자가 준 샘플 이미지의 일부를 참조 이미지로 넣었다. 위의 블록 슬롯(`topdown-slots.md`)과 `topdown/test/`·`topdown/live/` 는 이 v2 로 대체됐다.
+
+캐릭터 시트 9장: 192px 칸 6×6, 발 위치 (96, 178). 행 0~3 걷기 6프레임(아래·위·오른쪽·왼쪽), 4행 책상 타이핑 5프레임, 5행 = 의자에 앉기 아래·위·오른쪽·왼쪽(`rotate_image`), 소파(`edit_image_pro_flash` 로 의자 지움), 서 있기. 트레이더·리서처의 오른쪽 앉기는 왼쪽을 뒤집은 것.
+
+| 파일 | character (`create_character` v3 + `walking-6-frames`) | 타이핑 `animate_image` | 회전 `rotate_image` | 소파 `edit_image_pro_flash` |
+|---|---|---|---|---|
+| `analyst.png` | `da2fe42e` | `887f36c2` | `28919000` | `414e09e6` |
+| `trader.png` | `62a61267` | `d45ae6a6` | `d393a4b4` | `26698b45` |
+| `strategist.png` | `d6b3da88` | `5497879b` | `25908a0c` | `0184370a` |
+| `fund.png` | `3ccb9757` | `3bec023a` | `dfa9bae7` | `9a065af8` |
+| `risk.png` | `9c6fc946` | `61174b5f` | `a88518eb` | `929f3f6d` |
+| `dealer.png` | `a2e829e9` | `7becf3a5` | `76ba182d` | `89bae62f` |
+| `researcher.png` | `a2e51ad4` | `b0e56a2a` | `91fc08b6` | `e608d67e` |
+| `pm.png` | `38af63f2` | `ee8d2ca4` | `babc9796` | `a315aefb` |
+| `quant.png` | `0ea1f6ed` | `ece7661c` | `cfb68635` | `cceab80c` |
+
+가구 (`create_image_pro`, 투명 여백 자름): `table` `a7fd2f98`, `sofa` `4287eefe`, `lowtable` `3c3e74a7`, `armchair` `00176d31` #0, `chart` `ae515827`, `board` `2a31a717` #1, `shelf` `7ce33f78`, `counter` `60bcc1d5`, `cooler` `291c8c95`, `plant` `ad636f80` #2, `desk` `0a10257e`. 빈 의자 `chair` `c3e0d2d5`, `chair-s/e/w` 는 그 회전 `922558fd`. 바닥·벽·러그·창틀·날씨는 `index.html` 코드로 그린다.
