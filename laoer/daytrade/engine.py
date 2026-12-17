@@ -356,7 +356,7 @@ class DayTrader:
         equity = max(ZERO, self.ledger.equity() - self._invested())
         if self.paper:
             return available_cash(equity, ZERO, ZERO, ZERO, True)
-        left, open_buy = self._tecl_reserve()
+        left, open_buy = self._tecl_reserve() if self.dt.reserve_tecl else (ZERO, ZERO)
         return available_cash(equity, self.toss.buying_power("USD"), left, open_buy, False)
 
     def blocked(self) -> set[str]:

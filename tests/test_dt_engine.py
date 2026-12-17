@@ -339,12 +339,12 @@ class EngineTest(unittest.TestCase):
         self.cap = Capture()
         self.awake: list[bool] = []
 
-    def make(self, *, dry_run=True, broker=None):
+    def make(self, *, dry_run=True, broker=None, extra=""):
         p = self.dir / "config.toml"
         p.write_text(
             '[toss]\nclient_id="a"\nclient_secret="b"\n[strategy]\nsymbol="TECL"\ncapital_usd=1000\n'
             f'[run]\nstate_dir="{(self.dir / "state").as_posix()}"\n'
-            f'[daytrade]\nenabled=true\ndry_run={"true" if dry_run else "false"}\n[daytrade.ai]\nenabled=true\n',
+            f'[daytrade]\nenabled=true\ndry_run={"true" if dry_run else "false"}\n{extra}[daytrade.ai]\nenabled=true\n',
             encoding="utf-8")
         cfg = load_config(p)
         self.cfg = cfg
@@ -1006,6 +1006,14 @@ class EngineTest(unittest.TestCase):
         self.at(et(9, 30))  # 12/14 (calendar prev) 포함 5 거래일 쉼 → 재개
         self.assertEqual(eng.ledger.mode, "half")
         self.assertTrue(any("재개" in t for t in self.cap.titles()))
+
+    def test_reserve_tecl_off_uses_full_buying_power(self):
+        st = self.dir / "state"
+        st.mkdir(parents=True)
+        (st / "state.json").write_text(json.dumps({"cycle": {"id": 1, "seed": "1000", "unit": "50"}}), encoding="utf-8")
+        self.toss.bp = D("3000")
+        self.assertEqual(self.make(dry_run=False).cash(), D("2000"))
+        self.assertEqual(self.make(dry_run=False, extra="reserve_tecl=false\n").cash(), D("3000"))
 
     def test_tecl_skip_if_open_orders_unaffected(self):
         st = self.dir / "state"

@@ -99,6 +99,7 @@ class DaytradeConfig:
     stop_equity_pct: int
     pause_days: int
     ai: AIConfig
+    reserve_tecl: bool = True  # 실거래 현금에서 TECL 사이클 잔여 예산을 뺄지
     entry_slip_pct: Decimal = Decimal("0.2")
     entry_timeout_sec: int = 120
     watch_sec: int = 5
@@ -209,6 +210,7 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         min_volume_x=mv,
         stop_equity_pct=_int(dt.get("stop_equity_pct", 80), "stop_equity_pct"),
         pause_days=_int(dt.get("pause_days", 5), "pause_days"),
+        reserve_tecl=bool(dt.get("reserve_tecl", True)),
         ai=AIConfig(
             enabled=bool(ai.get("enabled", True)),
             model=str(ai.get("model") or "claude-opus-5-5"),
