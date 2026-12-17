@@ -74,6 +74,10 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(J.risk_why("BLOCK: cash: needs $900"), ["other"])
         self.assertEqual(J.risk_why("risk BLOCK: 손실: 1"), ["other"])
         self.assertEqual(J.risk_why("주문 없음: 수량이 0입니다"), [])
+        self.assertEqual(J.public_text("주문 없음: 비용 뺀 손익비 0.26 (목표 7,470, 진입 7,330, 손절 6,870) 가 최소 1 보다 낮아 trader-kr-risk 가 막습니다. 주문 없음."), "주문 없음 · 손익비 부족 0.26 < 1")
+        self.assertEqual(J.public_text("수량 0: reward:risk 0.80 (target $10, entry $9, stop $8) is under your minimum 1.5, so trader-risk"), "수량 0 · 손익비 부족 0.80 < 1.5")
+        self.assertEqual(J.public_text("주문 없음: 005930 1주가 5,000,000원 로 주문 한도를 넘습니다."), "주문 없음 · 1주 가격이 한도 초과")
+        self.assertEqual(J.public_text("주문 없음: 알 수 없는 오류 12,345원"), "주문 없음")
         blob = json.dumps(pub, ensure_ascii=False)
         for leak in ("100.2", "12-share", "12주", "4,440"):
             self.assertNotIn(leak, blob)

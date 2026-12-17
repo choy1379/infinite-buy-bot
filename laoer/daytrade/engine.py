@@ -754,7 +754,8 @@ class DayTrader:
             self._skip(sym, f"size 실패: {e}")
             return "next"
         if qty <= 0:
-            self._skip(sym, "수량 0")
+            why = getattr(self.skill, "refusal", None)
+            self._skip(sym, f"수량 0: {why}"[:300] if why else "수량 0")
             return "next"
         entries = self.state["day"]["entries"]
         why, _ = self._risk(sym, plan, qty, cash, limits)

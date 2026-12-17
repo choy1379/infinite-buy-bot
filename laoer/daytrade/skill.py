@@ -482,6 +482,7 @@ class Skill:
         pf = self._write("size-portfolio.json", {"cash": _num(cash)})  # 다른 파일: check.py 용 portfolio.json 은 그대로
         doc = self._answer("size", ["--plan", "trader/plan.json", "--config", "trader/config.json",
                                     "--budget", str(budget), "--portfolio", str(pf), "--json", *self._now_args()])
+        self.refusal = (doc.get("sizing") or {}).get("refusal")  # 수량 0 일 때 기록에 남길 이유
         if not doc.get("orders"):
             return 0
         return int(doc["sizing"]["qty"])

@@ -28,6 +28,14 @@ Q = Decimal("0.01")
 # 탈락 사유는 ':' 앞 분류만 공개 (뒤에는 가격·수량·금액이 섞일 수 있음)
 
 
+# 수량 단계(trader-budget·trader-kr-budget size.py) 거절 문구 → 공개해도 되는 분류. 가격·금액은 빼고 손익비 두 숫자만 나간다
+SIZE_WHY = ((r"(?:손익비|reward:risk) (-?\d+\.\d+) .*?(?:최소|minimum) (\d+(?:\.\d+)?)", "손익비 부족 {} < {}"),
+            (r"거래당 최대 손실|max loss per trade", "1주 손실이 한도 초과"),
+            (r"1주가 .*한도를 넘|one share of .* costs", "1주 가격이 한도 초과"),
+            (r"손절 때 비용", "수수료·세금이 너무 큼"),
+            (r"최소 주문|minimum order", "최소 주문 금액 미달"))
+
+
 def public_text(text) -> str | None:
     """공개해도 되는 글만. 탈락 사유는 분류만, timemachine 판정 첫 줄(영문, % 와 R 만)은 그대로."""
     t = str(text or "").strip()
@@ -35,6 +43,10 @@ def public_text(text) -> str | None:
         return None
     if t.startswith(("Close to", "Leans toward", "Strongly toward", "No replay")):  # timemachine 판정 첫 줄: % 와 R 만
         return t.splitlines()[0][:200]
+    if t.startswith(("주문 없음:", "수량 0:")):
+        for pat, label in SIZE_WHY:
+            if m := re.search(pat, t):
+                return f"{t.split(':', 1)[0]} · {label.format(*m.groups())}"
     return re.split(r"[:(]", t, maxsplit=1)[0].strip()[:60]
 
 
