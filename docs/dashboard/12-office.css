@@ -4,7 +4,8 @@
     box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
   .office .hud { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 4px; font-size: 0.8rem; }
   .office .hp { flex: 1 1 150px; position: relative; height: 22px; background: #141a2e; box-shadow: 0 0 0 3px #141a2e; }
-  .office .hp > span { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #e04a3a 0 10px, #b8302a 10px 12px); }
+  .office .hp > span { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #2f9e44 0 10px, #237a34 10px 12px); }
+  .office .hp.low > span { background: repeating-linear-gradient(90deg, #e04a3a 0 10px, #b8302a 10px 12px); }
   .office .hp > b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff8e7; text-shadow: 2px 2px 0 #141a2e; }
   .office .coins { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
   .office .coins i { width: 14px; height: 14px; background: #3d4470; box-shadow: 0 0 0 2px #141a2e; }
@@ -54,6 +55,6 @@
   @keyframes px-spin { to { transform: rotate(360deg); } }
   @keyframes px-led { from { transform: translateX(0); } to { transform: translateX(-50%); } }
   @media (prefers-reduced-motion: reduce) {
-    .a, .room .sec, .room .led span, .of-led span { animation: none !important; }
+    .a, .room .sec, .room .led > span, .of-led span { animation: none !important; }
   }
 

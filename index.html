@@ -481,7 +481,7 @@
   .room .books { display: flex; gap: 4px; align-items: end; padding: 0 4px; height: 20px; }
   .room .books i { width: 9px; }
   .room .led { position: absolute; left: 0; right: 0; bottom: 16px; height: 28px; background: #0f1a33; overflow: hidden; display: flex; align-items: center; }
-  .room .led span { white-space: nowrap; display: inline-block; color: #c3cde3; font-weight: 500; font-size: 14px; line-height: 28px; animation: px-led var(--dur, 30s) linear infinite; }
+  .room .led > span { white-space: nowrap; display: inline-block; color: #c3cde3; font-weight: 500; font-size: 14px; line-height: 28px; animation: px-led var(--dur, 30s) linear infinite; }
   .room .led .li::after { content: "│"; margin: 0 16px; color: #4a5a80; }
   .room .led i { font-style: normal; font-weight: 700; color: #fff; }
   .room .led b { font-weight: 500; }
@@ -494,7 +494,8 @@
     box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
   .office .hud { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 4px; font-size: 0.8rem; }
   .office .hp { flex: 1 1 150px; position: relative; height: 22px; background: #141a2e; box-shadow: 0 0 0 3px #141a2e; }
-  .office .hp > span { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #e04a3a 0 10px, #b8302a 10px 12px); }
+  .office .hp > span { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #2f9e44 0 10px, #237a34 10px 12px); }
+  .office .hp.low > span { background: repeating-linear-gradient(90deg, #e04a3a 0 10px, #b8302a 10px 12px); }
   .office .hp > b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff8e7; text-shadow: 2px 2px 0 #141a2e; }
   .office .coins { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
   .office .coins i { width: 14px; height: 14px; background: #3d4470; box-shadow: 0 0 0 2px #141a2e; }
@@ -544,7 +545,7 @@
   @keyframes px-spin { to { transform: rotate(360deg); } }
   @keyframes px-led { from { transform: translateX(0); } to { transform: translateX(-50%); } }
   @media (prefers-reduced-motion: reduce) {
-    .a, .room .sec, .room .led span, .of-led span { animation: none !important; }
+    .a, .room .sec, .room .led > span, .of-led span { animation: none !important; }
   }
 
   /* 토론룸 (7안): 봇의 규칙 판단 기록을 캐릭터 대사로. 말풍선이 차례로 뜨고 찬반 게이지가 움직이다 결론 도장 */
@@ -709,7 +710,7 @@
 
   <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
     <div id="dt" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"></div>
-    <p class="src">미장 단타 봇 장부 · 장부·보유·감시 현황이 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침 · 시각은 한국</p>
+    <p class="src">단타 봇 장부 · 장부·보유·감시 현황이 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침 · 시각은 한국</p>
   </div>
 </main>
 
@@ -2967,7 +2968,7 @@
     const mt = M && M.d, meetLine = mt ? `<p class="of-meet"><b>회의 중</b> ${esc(mt.symbol)} ${mt.kind === 'skip' ? '건너뛰기' : '매수'} 판단 · 한국 ${esc(kt(mt.date, mt.time))} <button type="button" class="ghost" id="ofMeet" data-day="${esc(mt.date)}" data-key="${esc(mt.key)}">토론룸에서 보기</button></p>` : '';
     return `<section class="office" aria-label="트레이딩룸 상태">
       <h2 class="sign">미장 트레이딩룸 · 뉴욕 · ${n - m}명 근무 중${m ? ` · ${m}명 회의 중` : ''}</h2>
-      <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
+      <div class="hud">${hp === null ? '' : `<span>남은 손실 한도</span><div class="hp${hp <= 0.3 ? ' low' : ''}" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
       ${OF_CUT || OF_TD ? '' : `<canvas class="of-sky" id="skyc" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF.fail ? ' hidden' : ''}></canvas>`}<div class="of-scene${OF_CUT ? ' cut' : OF_TD ? ' td' : ''}"${OF.fail ? ' hidden' : ''}><canvas id="ofc" ${ofWH()} role="img" aria-label="픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-led${led.length ? '' : ' off'}" aria-hidden="true">${led.length ? `<span style="--dur:${Math.max(12, led.length * 4)}s">${esc(led.join(' · '))} · ${esc(led.join(' · '))} · </span>` : ''}</div><div class="of-tags" style="--m:#3d7bd9" aria-hidden="true">${DESKS.map((k, i) => ofTagHtml(i, k[2])).join('')}</div>${cutHtml()}</div><p class="of-clock"${OF.fail ? ' hidden' : ''}>${ofClock()}</p>${cutKey()}${meetLine}
       <ul class="of-list">${DESKS.map((_, i) => ofCard(i, want[i], work, want[i].alert ? '확인 필요' : want[i].word, lines[i][0])).join('')}</ul></section>`;
