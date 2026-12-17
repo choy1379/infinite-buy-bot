@@ -45,7 +45,6 @@ from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import Skill, SkillError, to_ny
 from . import journal as J
-from .. import debate
 from .tuning import propose_week, record_change
 
 log = logging.getLogger(__name__)
@@ -519,7 +518,6 @@ class DayTrader:
             log.warning("샀다면 기록 실패: %s", e)
         day["reviewed"] = True
         self.save()
-        debate.start("us", date, self.journal_path, self.paper)  # 참고용 복기 토론 (키 없으면 건너뜀)
         self._send(M.day_msg(date, trades, self.ledger.equity(), review, self.ai.cost_usd_today,
                              ai_on=self.ai.available, mode=self.ledger.mode, paper=self.paper))
 

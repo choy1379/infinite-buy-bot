@@ -100,9 +100,6 @@ entry_timeout_sec = 120      # 이 시간 안에 안 채워지면 취소
 watch_sec = 5                # 손절 감시 간격(초)
 paper_fee_pct = 0.1          # 모의 수수료 (한쪽 %, 매수·매도 각각). 실거래는 토스 체결 수수료+세금을 씀
 
-[debate]
-api_key = ""                 # 장 마감 뒤 AI 복기 토론(참고용, 미장·국장)용 Claude API 키. 비우면 토론만 건너뜀. 월 한도 $90 (laoer/debate.py)
-
 [daytrade.ai]
 enabled = true
 model = "claude-opus-5-5"

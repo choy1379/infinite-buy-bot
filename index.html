@@ -691,12 +691,6 @@
 
   let data = null, secret = null, password = null;
   const el = id => document.getElementById(id);
-  // AI 복기 토론 (laoer/debate.py, 미장·국장 공용). 참고용이라 매매에는 안 쓰인다
-  const debateCard = L => !L || !(L.debates || []).length ? '' : `<section class="card"><h2>AI 복기 토론 <small class="muted">참고용 · 매매에 반영 안 함</small></h2>${L.debates.map(d => `
-    <div style="padding:8px 0;border-top:1px solid var(--line);font-size:0.85rem"><strong>${esc(d.date)}</strong>${d.status === 'done'
-      ? `<div style="white-space:pre-wrap;margin-top:4px">${esc(d.conclusion)}</div>
-      <details style="margin-top:4px"><summary class="muted">강세 · 약세 · 리스크 발언</summary>${[['bull', '강세'], ['bear', '약세'], ['risk', '리스크']].map(([k, n]) => `<p style="margin:6px 0 0"><b>${n}</b> <span style="white-space:pre-wrap">${esc((d.roles || {})[k])}</span></p>`).join('')}</details>`
-      : ` <span class="muted">${d.status === 'skipped' ? '건너뜀' : '실패'}: ${esc(d.reason)}</span>`}</div>`).join('')}</section>`;
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = v => (v === null || v === undefined || v === '') ? null : Number(v);
   const usd = v => num(v) === null ? '–' : (num(v) < 0 ? '-$' : '$') + Math.abs(num(v)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -2841,7 +2835,7 @@
           ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${rr(t.r)}`).join(' · ')}</div>` : ''}
           ${(d.notes || []).length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
           <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${(d.topReasons || []).length ? ' · ' + d.topReasons.map(k => `${esc(krWhy(k.reason) || k.reason)} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
-        : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>${debateCard(K)}
+        : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>
       <section class="card"><h2>거래량 기준</h2>${KR_NONE('거래량 배수 구간별 성과 표는 미장만 있어요')}</section>
       <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${sk.length}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length
@@ -3306,7 +3300,7 @@
         ${d.list.length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(kt(d.date, t.entry) || '?')} ${esc(t.exit || '')} ${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}`).join(' · ')}</div>` : ''}
         ${d.notes.length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n.replace(/\b\d\d:\d\d\b/g, x => kt(d.date, x)))}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
         <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${d.topReasons.length ? ' · ' + d.topReasons.map(k => `${esc(dbWhyTxt(k.reason))} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
-      : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>${debateCard(L)}`;
+      : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>`;
     // 거래량 기준 (봇이 journal+샀다면으로 계산, R 만): 자동으로 바뀌지 않고 config 에서 사용자가 바꾼다
     const VT = L && L.volume, rr = x => `${x >= 0 ? '+' : ''}${Number(x).toFixed(2)}R`;
     const vrow = (k, b, extra) => `<tr><td>${k}</td><td class="num mono">${b.n}</td><td class="num mono">${b.n ? (b.win * 100).toFixed(0) + '%' : '–'}</td>
