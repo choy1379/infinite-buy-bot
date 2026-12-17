@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import __version__
 from .attrib import load as attrib_load
+from . import debate
 from .daytrade import journal as dt_journal
 from .daytrade.journal import public_text, risk_why
 from .daytrade.tuning import volume_table
@@ -252,6 +253,7 @@ def daytrade_public(state_dir, dt) -> dict | None:
         "watch": watch(day.get("watch")),
         # 날짜별 복기 (journal 로 규칙 기반 계산, 금액·수량 없음): journal 이 덧붙기만 하니 날마다 쌓인다
         "recaps": dt_journal.recaps(rows, paper=bool(dt.dry_run)),
+        "debates": debate.public(Path(state_dir) / "daytrade", bool(dt.dry_run)),  # AI 복기 토론 (공개 기록만 보고 쓴 글)
         # 거래량 기준(min_volume_x)과 배수 구간별 성과 (R 만, 금액·수량 없음). 판단 표시만, 바꾸는 건 사용자가 config 에서
         "volume": volume_table([r for r in rows if r.get("paper", bool(dt.dry_run)) == bool(dt.dry_run)], dt.min_volume_x),
     }
@@ -322,6 +324,7 @@ def krtrade_public(state_dir, kt) -> dict | None:
                      **({"risk": r["risk_why"]} if r.get("risk_why") else {})}
                     for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
         "recaps": dt_journal.recaps(rows, paper=True, limit=10),
+        "debates": debate.public(d, True),
         # 화면 토론룸·거래 분석용 공개 journal 줄 (미장 daytrade-journal.json 과 같은 공개본: fill_price 빼고 사유는 분류만)
         # shortcut: 최근 200줄만 (dashboard.json 크기), 더 길게 보려면 미장처럼 따로 파일로
         "journal": rows[-200:],

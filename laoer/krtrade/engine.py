@@ -22,6 +22,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from .. import debate
 from ..daytrade import journal
 from ..notify import Message
 from . import skill as sk
@@ -416,6 +417,7 @@ class KrTrader:
             self._whatif(today)
         except Exception:  # noqa: BLE001 — 기록용이라 실패해도 봇은 계속
             log.exception("샀다면 기록 실패")
+        debate.start("kr", today, self.journal_path, True)  # 참고용 복기 토론 (키 없으면 건너뜀)
 
     def _whatif(self, date: str) -> None:
         """그날 건너뛴 후보(종목·신호 시각마다 한 번)를 샀다면 journal 에 한 줄. 기록·표시 전용, 판단·주문에 안 씀."""
