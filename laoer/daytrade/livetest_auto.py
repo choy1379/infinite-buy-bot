@@ -104,21 +104,29 @@ def trade(toss, clock, sleep, symbol: str, budget: Decimal) -> None:
         problems.append(f"{type(err).__name__}: {err}")
 
     if pos is None:  # 매수 응답을 잃었을 수 있다: 시작 전 보유 0 을 확인했으므로 있으면 이 시험이 산 것
-        try:
-            h = toss.holding(symbol)
-            for o in toss.open_orders(symbol):
-                if str(o.get("side") or "").upper() == "BUY":
-                    b._cancel_and_settle(str(o["orderId"]))
-                    h = toss.holding(symbol)
+        for attempt in range(8):
+            try:
+                for o in toss.open_orders(symbol):
+                    if str(o.get("side") or "").upper() == "BUY":
+                        b._cancel_and_settle(str(o["orderId"]))
+                h = toss.holding(symbol)
+            except Exception as err:
+                log.warning("매수 뒤 계좌 확인 %s번째 실패: %s", attempt + 1, err)
+                sleep(15)
+                continue
             if h and int(h.qty) == 1:
                 pos = Position(symbol, 1, Decimal(0), Decimal(0), Decimal(0), None, clock().isoformat(), None, n, date=b_date)
-        except Exception as err:
-            problems.append(f"매수 뒤 계좌 확인 실패: {err}")
+            break
+        else:
+            problems.append(f"매수 뒤 계좌를 확인하지 못함 — 토스 앱에서 {symbol} 1주가 있으면 파세요")
 
     if pos is not None:
         sell_err = None
         for attempt in range(4):  # 조건주문 취소 직후엔 매도가능 수량이 늦게 풀릴 수 있다
             try:
+                if not pos.oco_id:  # 응답을 잃은 조건주문: 시작 전 0건을 확인했으므로 이 종목 것은 이 시험 것
+                    for d in toss.open_conditionals(symbol):
+                        toss.cancel_conditional(str(d["conditionalOrderId"]))
                 out = b.flatten(pos, "test")
                 log.info("3) 조건주문 취소 + 시장가 매도 체결 $%s (수수료 $%s)", out, pos.fees)
                 sell_err = None

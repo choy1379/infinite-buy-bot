@@ -128,6 +128,39 @@ class AutoTest(unittest.TestCase):
         self.assertEqual(self.toss.held, 0)
         self.assertTrue(self.dry_run())
 
+    def test_buy_lost_and_account_check_flaky_is_still_sold(self):
+        real, hold, fails = self.toss.place_order, self.toss.holding, []
+
+        def lost(**kw):
+            oid = real(**kw)
+            if kw["side"] == "BUY":
+                fails.extend([1, 1])
+                raise TossError(0, "network-error", "")
+            return oid
+
+        def flaky(s):
+            if fails:
+                fails.pop()
+                raise TossError(0, "network-error", "")
+            return hold(s)
+
+        self.toss.place_order, self.toss.holding = lost, flaky
+        self.assertFalse(self.run_auto())
+        self.assertEqual(self.toss.held, 0)
+
+    def test_oco_accepted_but_response_lost_and_not_matched_is_cancelled(self):
+        real = self.toss.place_oco
+
+        def lost(**kw):
+            real(**kw)
+            raise TossError(502, "bad-gateway", "")
+
+        self.toss.place_oco = lost
+        self.assertFalse(self.run_auto())
+        self.assertEqual((self.toss.held, self.toss.oco), (0, None))
+        self.assertIn(("OCO-CANCEL", "c1"), self.toss.calls)
+        self.assertTrue(self.dry_run())
+
     def test_live_start_not_seen_rolls_back(self):
         self.starts = False
         self.assertFalse(self.run_auto())
