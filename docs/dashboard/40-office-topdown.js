@@ -69,7 +69,7 @@
     sofa: OF_SOFA.map(s => [...s, 'sit']), paper: OF_SOFA.map(s => [...s, 'read']), lunch: OF_SOFA.slice(2).map(s => [...s, 'sit']),
     board: [[71, 9, 'up', 'stand']], shelf: [[67, 32, 'up', 'read']], plant: [[5, 12, 'left', 'stand']],
     pace: [[4, 23, 'up', 'stand'], [4, 34, 'up', 'stand']],
-    rest: [[19, 10, 'up', 'stand'], [32, 10, 'up', 'stand'], [55, 9, 'up', 'stand'], [63, 9, 'up', 'stand'], [6, 42, 'left', 'stand']],   // 창가 2 · 차트 앞 2 · 왼쪽 아래 화분
+    rest: [[19, 10, 'up', 'stand'], [32, 10, 'up', 'stand'], [6, 42, 'left', 'stand']],   // 창가 2 · 왼쪽 아래 화분 (차트 앞은 의자·테이블에 겹침)
     floor: [[45, 13, 'down', 'stand'], [45, 26, 'down', 'stand'], [45, 40, 'down', 'stand']],   // 통로: 다른 자리가 다 찼을 때만
   } : {
     coffee: [[18, 10, 'down', 'stand', 'cup']], water: [[19, 10, 'up', 'stand', 'cup']],
