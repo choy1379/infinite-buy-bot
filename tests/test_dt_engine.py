@@ -1402,6 +1402,25 @@ class FinalFixTest(unittest.TestCase):
         self.at(et(10, 10, 5))
         self.assertEqual(self.eng.state["day"]["watch"]["items"], [])
 
+    def test_watch_status_covers_whole_watchlist_within_budget(self):
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from laoer.daytrade import engine as E
+        eng = self.make()
+        self.at(et(9, 30))
+        syms = [f"S{i}" for i in range(25)]
+        due = []
+        eng._watch_due = lambda: due.append(1)
+        item = lambda sym, *a: {"symbol": sym}
+        far = self.clock() + timedelta(seconds=60)
+        with mock.patch.object(E, "watch_item", item):
+            eng._watch_status(SimpleNamespace(open=et(9, 30)), et(9, 50), syms, deadline=far)
+            self.assertEqual([i["symbol"] for i in eng.state["day"]["watch"]["items"]], syms)
+            self.assertEqual(len(due), 25)  # 종목마다 손절 감시 끼워넣기
+            eng._watch_status(SimpleNamespace(open=et(9, 30)), et(9, 50), syms, deadline=self.clock() - timedelta(seconds=1))
+            self.assertEqual(eng.state["day"]["watch"]["items"], [])  # 예산이 지나면 멈춤
+
     def test_watch_item_spent_after_earlier_breakout(self):
         from laoer.daytrade.engine import watch_item
         from laoer.daytrade.schedule import Window

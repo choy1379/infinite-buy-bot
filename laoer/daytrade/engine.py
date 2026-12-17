@@ -66,7 +66,7 @@ TARGET_LOOKUP_EVERY = timedelta(minutes=1)  # 목표 주문 ID 가 없을 때 �
 WATCHLIST_RETRY = 300.0                # 장 전 감시 목록 만들기가 실패하면 이 초 뒤 다시
 MAX_WAIT = 1800.0
 WATCHLIST_MAX = 60                     # 봉마다 스캔할 감시 목록 (거래대금 상위). 364종목은 스캔이 60초를 넘겨 매 봉을 버렸다
-WATCH_MAX = 8                          # 감시 현황 카드 종목 수 (종목마다 토스 1분봉 1회, 진입 판단 뒤에만)
+WATCH_MAX = WATCHLIST_MAX              # 감시 현황 카드 종목 수 = 감시 목록 전체 (종목마다 토스 1분봉 1회, 진입 판단 뒤에만, WATCH_BUDGET 안에서)
 WATCH_BARS = 24                        # 감시 현황 작은 그래프: 최근 5분봉 2시간치 (레인지 고가 대비 %)
 WATCH_BUDGET = timedelta(seconds=60)   # 봉 종료 뒤 이 시간이 지나면 감시 현황 계산을 멈춘다 (다음 봉 스캔 보호)
 TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
