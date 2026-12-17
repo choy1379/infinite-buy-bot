@@ -75,7 +75,7 @@
   .room .sec { transform-box: view-box; transform-origin: 5.5px 5.5px; animation: px-spin 8s steps(8) infinite; }
 
 
-  /* ===== ?bg=office 샘플: 페이지를 탑다운 v2 사무실과 한 공간으로 (머리말 = 벽, 아래 = 나무 바닥). 색은 tdBg() 값 ===== */
+  /* ===== 기본 배경 (옛 줄무늬는 ?bg=0): 페이지를 탑다운 v2 사무실과 한 공간으로 (머리말 = 벽, 아래 = 나무 바닥). 색은 tdBg() 값 ===== */
   :root[data-bg="office"] { --planks: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='192' height='60' shape-rendering='crispEdges'><path fill='%238f5327' d='M0 0h192v13H0z'/><path fill='%239a5c2b' d='M10 0h96v13H10z'/><path fill='%236e3d1c' d='M10 0h2v13h-2zM106 0h2v13h-2zM0 13h192v2H0z'/><path fill='%239a5c2b' d='M0 15h192v13H0z'/><path fill='%23a2632f' d='M61 15h96v13H61z'/><path fill='%236e3d1c' d='M61 15h2v13h-2zM157 15h2v13h-2zM0 28h192v2H0z'/><path fill='%23a2632f' d='M0 30h192v13H0z'/><path fill='%238f5327' d='M34 30h96v13H34z'/><path fill='%236e3d1c' d='M34 30h2v13h-2zM130 30h2v13h-2zM0 43h192v2H0z'/><path fill='%23a2632f' d='M0 45h192v13H0z'/><path fill='%239a5c2b' d='M82 45h96v13H82z'/><path fill='%236e3d1c' d='M82 45h2v13h-2zM178 45h2v13h-2zM0 58h192v2H0z'/></svg>"); --night: transparent; --wall: #e6d5b0; --base: #6e4527; --base-hi: #8a5a34; --cap: #3b2a22; --plate: #f3e8cd; }
   @media (prefers-color-scheme: dark) {
     :root[data-bg="office"]:not([data-theme="light"]) { --night: rgb(20 12 30 / .55); --wall: #4d4047; --base: #362029; --base-hi: #432a2d; --cap: #1e1420; --plate: #3b3038; }
