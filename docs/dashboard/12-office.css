@@ -1,0 +1,55 @@
+  /* 스킬마다 책상 하나: 캐릭터가 모니터 앞에서 일함, 아래 줄은 봇 데이터 */
+  .office { display: grid; gap: 14px; }
+  .office .sign { display: inline-block; justify-self: start; background: #2b3a6b; color: #fff8e7; padding: 2px 10px; margin: 4px 0 0 4px; font-size: 0.95rem;
+    box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
+  .office .hud { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 4px; font-size: 0.8rem; }
+  .office .hp { flex: 1 1 150px; position: relative; height: 22px; background: #141a2e; box-shadow: 0 0 0 3px #141a2e; }
+  .office .hp > span { position: absolute; left: 0; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #e04a3a 0 10px, #b8302a 10px 12px); }
+  .office .hp > b { position: absolute; inset: 0; display: grid; place-items: center; color: #fff8e7; text-shadow: 2px 2px 0 #141a2e; }
+  .office .coins { display: flex; gap: 8px; align-items: center; white-space: nowrap; }
+  .office .coins i { width: 14px; height: 14px; background: #3d4470; box-shadow: 0 0 0 2px #141a2e; }
+  .office .coins i.on { background: #f2b533; }
+  .of-scene { margin: 0 4px; max-width: 896px; box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
+  .of-scene { position: relative; overflow: hidden; }
+  .of-tags span { position: absolute; left: 0; top: 0; font: 10px/1.1 ui-monospace, monospace; padding: 1px 3px; color: #fff8e7; background: rgb(11 15 30 / .9);
+    border: 1px solid var(--c); border-bottom: 2px solid var(--m); white-space: nowrap; z-index: 1; pointer-events: none; will-change: transform; }
+  .of-tags span.alert { background: #d8443a; } .of-tags span.say { background: #f2b533; color: #1f2a44; }
+  .of-led { position: absolute; left: 10.1%; top: 3.6%; width: 21.4%; height: 6.3%; display: flex; align-items: center; overflow: hidden; background: #0f1a33; box-shadow: 0 0 0 2px #3a3f55; pointer-events: none; }
+  .of-led.off { background: #161a28; }   /* 장중(봇이 지켜볼 때)만 켜짐 */
+  .of-led span { flex: none; white-space: nowrap; color: #8ff0a4; font: 700 clamp(8px, 1.5vw, 13px)/1 ui-monospace, monospace; animation: px-led var(--dur, 30s) linear infinite; }
+  @media (max-width: 560px) { .of-tags span { font-size: 11px; padding: 1px 2px; } .of-list .of-st { font-size: 0.72rem; } .of-list p { font-size: 0.78rem; } }
+  .of-scene.cut .of-led { left: 21.36%; top: 53.46%; width: 15.45%; height: 3.08%; box-shadow: none; }   /* 단면: 회의 공간 전광판 그림(CUT_F.led) 화면 칸 (94,139 68×8) */
+  .of-scene.cut.narrow .of-led { left: 39.17%; top: 51.73%; width: 28.33%; height: 1.54%; }   /* 좁은 화면: 4줄로 접은 장면 (cutDraw) */
+  .cut-zone .z0 { left: 7.5%; top: 3%; } .cut-zone .z1 { left: 7.5%; top: 53%; } .cut-zone .z2 { left: 58%; top: 53%; }
+  .narrow .cut-zone .z0 { left: 13.7%; top: 1.5%; } .narrow .cut-zone .z1 { left: 13.7%; top: 51.5%; } .narrow .cut-zone .z2 { left: 18%; top: 76.5%; }
+  .of-tags b { font-weight: inherit; }
+  @media (max-width: 560px) { .of-scene.cut .of-tags b, .of-scene.td .of-tags b, .db-scene .of-tags b { display: none; } .of-scene.cut .of-tags span::after, .of-scene.td .of-tags span::after, .db-scene .of-tags span::after { content: attr(data-s); } }
+  .cut-zone span { position: absolute; font: 700 10px/1 ui-monospace, monospace; color: #c9cde6; background: rgb(11 15 30 / .7); padding: 2px 4px; pointer-events: none; }
+  .cut-key { margin: 0 4px; font-size: 0.75rem; }
+  .of-scene.td { max-width: 1280px; }   /* 탑다운 (?topdown=1): 데스크톱은 넓게 */
+  .td .cut-zone .z0 { left: 1.2%; top: 31%; } .td .cut-zone .z1 { left: 63%; top: 2%; } .td .cut-zone .z2 { left: 63%; top: 49.4%; }   /* 화분을 피한 자리: 화분 아래 바닥, 벽 위쪽 */
+  .of-scene.td canvas { image-rendering: auto; }   /* 줄여서 보여 주는 화면이 대부분 */
+  .of-scene.td .of-led { left: 70.9%; top: 13.4%; width: 12.6%; height: 2.6%; box-shadow: none; }   /* 회의실 차트 화면 (TD_ITEMS chart 860,4) */
+  .td-wx { margin: 0 4px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .td-wx button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .cut-key i { display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 8px; vertical-align: -1px; background: var(--k); box-shadow: 0 0 0 1px #14182a; }
+  .of-scene canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; background: #1e2235; }
+  .of-sky { display: block; margin: 0 4px -14px; max-width: 896px; width: calc(100% - 8px); height: auto; image-rendering: pixelated; background: #0b1030;
+    box-shadow: 0 -4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); }
+  .of-sky[hidden] { display: none; }   /* 사무실 위 통창 (pixtuoid 느낌). .office 의 gap 만큼 붙여 그림과 이어지게 */
+  .of-clock { margin: -10px 4px 0; padding: 4px 8px; max-width: 896px; font: 0.78rem ui-monospace, monospace; color: #c9cde6; background: #0b0f1e; font-variant-numeric: tabular-nums; }
+  .of-clock::before { content: '● '; color: #8ff0a4; }
+  .of-meet { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 4px; font-size: 0.8rem; }
+  .of-list { list-style: none; margin: 0; padding: 0 4px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 8px; }
+  .of-list li { display: flex; gap: 6px; align-items: flex-start; background: var(--surface); padding: 6px; line-height: 1.3; min-width: 0; box-shadow: 0 0 0 2px var(--frame); }
+  .of-list li.rest { opacity: .78; }
+  .of-list i { flex: 0 0 auto; width: 12px; height: 14px; margin-top: 2px; }
+  .of-list b { font-size: 0.8rem; } .of-list small { font-size: 0.68rem; color: var(--muted); }
+  .of-list .of-st { font-size: 0.68rem; padding: 0 4px; background: var(--soft); white-space: nowrap; }
+  .of-list p { margin: 2px 0 0; font-size: 0.72rem; overflow-wrap: anywhere; }
+  @keyframes px-spin { to { transform: rotate(360deg); } }
+  @keyframes px-led { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) {
+    .a, .room .sec, .room .led span, .of-led span { animation: none !important; }
+  }
+

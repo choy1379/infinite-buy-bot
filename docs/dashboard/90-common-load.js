@@ -1,0 +1,50 @@
+  async function load() {
+    if (DEMO) {
+      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); morning = demoMorning(); }
+      render();
+      el('lock').hidden = true;
+      el('notice').innerHTML = '<div class="notice warn">데모 데이터 (모의 매매) · 실제 화면은 주소에서 <span class="mono">?demo=1</span> 삭제</div>';
+      return;
+    }
+    try {
+      const res = await fetch(`${source()}${source().includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = await res.json();
+      if (krLive && data.krtradeLog && Date.now() - dtLiveAt < 60000) data.krtradeLog = krLive;
+      if (dtLive && data.daytradeLog && Date.now() - dtLiveAt < 60000) data.daytradeLog = dtLive;   // 방금 받은 실시간 단타 기록이 올려둔 것보다 새것
+      if (data.daytrade) try {   // 공개 단타 journal: 없어도 나머지 화면은 그대로
+        const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        if (jr.ok) dtJournal = await jr.json();
+      } catch (e) {}
+      try {   // 아침 요약: 없어도 나머지 화면은 그대로 (카드에 '아직 없음')
+        const mr = await fetch(`${source('morning-data', 'morning.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        if (mr.ok) morning = await mr.json();
+      } catch (e) {}
+      try {   // 비교 종가는 없어도 나머지 화면은 그대로
+        const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        if (ar.ok) { alt = await ar.json(); pollPerp(); }
+      } catch (e) {}
+      if (password && data.secret) await unlock(password, true);
+      else if (!password) {
+        let saved = null;
+        try { saved = localStorage.getItem(PW_KEY); } catch (e) {}
+        if (saved && data.secret) await unlock(saved, true);
+      }
+      render();
+      if (!dtTimer) pollDaytrade();
+    } catch (e) {
+      el('status').innerHTML = '<span class="pill bad">불러오기 실패</span>';
+      el('notice').innerHTML = `<div class="notice bad">데이터를 아직 못 불러왔어요 (${esc(e.message)}). 봇에서 <span class="mono">python -m laoer dashboard</span> 를 한 번 실행해 보세요.</div>`;
+    }
+  }
+
+  load();
+  setInterval(load, 60000);
+  let startTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'bot';
+  try { const t = localStorage.getItem(TAB_KEY); if (!location.hash && TABS.includes(t)) startTab = t; } catch (e) {}
+  showTab(startTab, false);
+  pollPerp();
+})();
+</script>
+</body>
+</html>

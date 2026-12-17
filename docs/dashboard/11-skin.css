@@ -1,0 +1,64 @@
+  /* ===== 5안 픽셀 오피스: 겉모습만 덮어씀 (위 규칙·기능 그대로). 갈무리 픽셀 폰트, 각진 픽셀 테두리, 트레이딩룸 벽 ===== */
+  :root {
+    --bg: #b7c2d4; --surface: #ffffff; --ink: #1f2a44; --muted: #4b5876; --line: #c3cfdc;
+    --accent: #2b5fae; --on-accent: #ffffff; --soft: #dfe6ee; --track: var(--soft);
+    --tab-off: #c9cde6; --tab-bg: #1f2a44; --tab-on: #f2b533; --frame: #1f2a44; --wall2: #a9b5c9;
+    --ok: #1e7a34; --ok-bg: #d7f2dd; --low: #8a5300; --low-bg: #fff0d0; --bad: #b8302a; --bad-bg: #ffe3e0;
+    --buy: #c8352b; --sell: #2b5fae;
+    --room: #e8edf3; --sky: #9fdcef; --bld: #7cc3db; --bld2: #6fb8d1;
+    --font-body: Galmuri11, "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1b2036; --surface: #2b2f4a; --ink: #fff8e7; --muted: #c9cde6; --line: #3d4470; --soft: #3d4470; --track: #141a2e;
+      --accent: #7db8ff; --on-accent: #0f1a33; --frame: #0b0f1e; --wall2: #20263f; --tab-bg: #0b0f1e; --tab-on: #f2b533;
+      --ok: #8ff0a4; --ok-bg: #1d3a2a; --low: #f2b533; --low-bg: #3a2f12; --bad: #ff8a8e; --bad-bg: #3b1c24; --buy: #ff8a8e; --sell: #7db8ff;
+      --room: #2b2f4a; --sky: #24345e; --bld: #16213f; --bld2: #1c2a4f;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #1b2036; --surface: #2b2f4a; --ink: #fff8e7; --muted: #c9cde6; --line: #3d4470; --soft: #3d4470; --track: #141a2e;
+    --accent: #7db8ff; --on-accent: #0f1a33; --frame: #0b0f1e; --wall2: #20263f; --tab-bg: #0b0f1e; --tab-on: #f2b533;
+    --ok: #8ff0a4; --ok-bg: #1d3a2a; --low: #f2b533; --low-bg: #3a2f12; --bad: #ff8a8e; --bad-bg: #3b1c24; --buy: #ff8a8e; --sell: #7db8ff;
+    --room: #2b2f4a; --sky: #24345e; --bld: #16213f; --bld2: #1c2a4f;
+  }
+  *, *::before, *::after { border-radius: 0 !important; }
+  body { background: repeating-linear-gradient(90deg, var(--bg) 0 46px, var(--wall2) 46px 48px); letter-spacing: 0; }
+  h1, h2, .mono, .stat .value { letter-spacing: 0; }
+  .src, footer, .ticker { color: var(--ink); }
+  .card, .stat, .day, .empty, .heat, .desk, .room, #stk {
+    box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame);
+  }
+  main { gap: 20px; }
+  button { box-shadow: inset -3px -3px 0 rgb(0 0 0 / .28); }
+  button.ghost, button.theme { box-shadow: 0 0 0 2px var(--frame), inset -2px -2px 0 rgb(0 0 0 / .15); }
+  .tabs { background: var(--tab-bg); padding: 4px; box-shadow: none; }
+  .tabs button { box-shadow: none; color: var(--tab-off); }
+  .tabs button[aria-selected="true"] { background: var(--tab-on); color: #1f2a44; box-shadow: inset -3px -3px 0 #c98d1c; }
+  .pill { font-weight: 700; }
+  .bar, .gauge { height: 12px; background: var(--frame); padding: 2px; }
+  .bar > span { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, color-mix(in srgb, var(--accent), #000 25%) 6px 8px); }
+  .bar.half > span { background: repeating-linear-gradient(90deg, #f2b533 0 6px, #c98d1c 6px 8px); }
+  .stat.hero .bar > span { background: repeating-linear-gradient(90deg, #8fd18f 0 6px, #2f9e44 6px 8px); }
+  .gauge { margin: 0 0 6px; } .gauge span { display: block; height: 100%; background: repeating-linear-gradient(90deg, #f2b533 0 6px, #c98d1c 6px 8px); }
+  .gap .rk .pair { grid-template-columns: 3.4em minmax(0, 1fr) 3.4em; } .gap .rk .k { white-space: nowrap; }   /* 갈무리는 글자가 넓음 */
+  .gauge + .gl { display: flex; justify-content: space-between; font-size: 0.72rem; margin: -4px 0 8px; }
+
+  /* 창밖 도시가 보이는 트레이딩룸 (장식, 내용은 아래 화면에 그대로 있음) */
+  .room { position: relative; height: 150px; background: var(--room); overflow: hidden; margin: 4px; }
+  .room::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 8px; background: var(--line); }
+  .room::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 16px; background: repeating-linear-gradient(90deg, var(--line) 0 46px, var(--soft) 46px 48px); }
+  .room .win { position: absolute; left: 5%; top: 30px; width: min(40%, 300px); height: 56px; background: var(--sky); box-shadow: 0 0 0 4px #5b6f8f; overflow: hidden; }
+  .room .win i { position: absolute; bottom: 0; background: var(--bld); }
+  .room .win i:nth-child(even) { background: var(--bld2); }
+  .room .win::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; background: #5b6f8f; }
+  .room .clock { position: absolute; left: calc(5% + min(40%, 300px) + 26px); top: 30px; width: 48px; height: 48px; background: #fff; box-shadow: 0 0 0 4px #2b3a6b; }
+  .room .clock svg { display: block; }
+  .room .shelf { position: absolute; right: 4%; top: 32px; width: 96px; display: grid; gap: 4px; }
+  .room .shelf > div:first-child, .room .shelf > div:last-child { height: 8px; background: #8a5a3a; }
+  .room .books { display: flex; gap: 4px; align-items: end; padding: 0 4px; height: 20px; }
+  .room .books i { width: 9px; }
+  .room .led { position: absolute; left: 0; right: 0; bottom: 16px; height: 24px; background: #0f1a33; overflow: hidden; display: flex; align-items: center; }
+  .room .led span { white-space: nowrap; display: inline-block; color: #8ff0a4; font-weight: 700; font-size: 12px; animation: px-led var(--dur, 30s) linear infinite; }
+  .room .sec { transform-box: view-box; transform-origin: 5.5px 5.5px; animation: px-spin 8s steps(8) infinite; }
+

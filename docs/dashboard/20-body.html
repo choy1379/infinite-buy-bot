@@ -1,0 +1,101 @@
+</head>
+<body>
+<main>
+  <div class="top">
+    <h1>트레이딩 봇 대시보드<small id="subtitle">TECL 무한매수 · 미장 단타 · 국장 단타 · 토스증권</small></h1>
+    <div class="topr"><div class="status" id="status"><span class="pill idle">불러오는 중</span></div>
+      <button type="button" class="ghost theme" id="theme-btn" aria-label="화면 밝기 바꾸기"></button></div>
+  </div>
+
+  <!-- 트레이딩룸 장식: 창밖 도시, 한국 시각 벽시계, 시세 전광판 (같은 내용은 아래 화면에 있음) -->
+  <div class="room" aria-hidden="true">
+    <div class="win"><i style="left:7%;width:15%;height:60%"></i><i style="left:26%;width:20%;height:40%"></i><i style="left:52%;width:12%;height:80%"></i><i style="left:68%;width:26%;height:50%"></i></div>
+    <div class="clock"><svg width="48" height="48" viewBox="0 0 11 11" shape-rendering="crispEdges"><rect x="5" y="0.5" width="1" height="1" fill="#2b3a6b"/><rect x="9.5" y="5" width="1" height="1" fill="#2b3a6b"/><rect x="5" y="9.5" width="1" height="1" fill="#2b3a6b"/><rect x="0.5" y="5" width="1" height="1" fill="#2b3a6b"/><rect id="clk-h" x="5" y="2.5" width="1" height="3.5" fill="#2b3a6b"/><g class="sec"><rect x="5" y="1.5" width="1" height="4" fill="#d8443a"/></g></svg></div>
+    <div class="shelf"><div></div><div class="books"><i style="height:16px;background:#d8443a"></i><i style="height:20px;background:#3d7bd9"></i><i style="height:13px;background:#f2b533"></i><i style="height:18px;background:#2f9e44"></i><i style="height:15px;background:#b48cd9"></i></div><div></div></div>
+    <div class="led"><span id="led"></span></div>
+  </div>
+
+  <div class="tabrow">
+  <div class="tabs" role="tablist" aria-label="화면" id="tabbar">
+    <button type="button" role="tab" id="tabbtn-bot" aria-controls="tab-bot" aria-selected="true">무한매수</button>
+    <button type="button" role="tab" id="tabbtn-market" aria-controls="tab-market" aria-selected="false">시장</button>
+    <button type="button" role="tab" id="tabbtn-daytrade" aria-controls="tab-daytrade" aria-selected="false" hidden>단타</button>
+  </div>
+  <div class="perp mono" id="perp" aria-live="off" hidden></div>
+  </div>
+
+  <div class="panel" id="tab-bot" role="tabpanel" aria-labelledby="tabbtn-bot">
+  <div class="ticker mono" id="ticker" aria-label="선물·환율 시세" hidden><div class="track" id="track"></div></div>
+  <div id="notice"></div>
+
+  <div class="cols">
+  <div class="col">
+  <section class="stats" id="stats" aria-label="핵심 지표"></section>
+
+
+  <section class="card gap" id="gap" hidden></section>
+  <dialog id="stk" aria-labelledby="stk-t"></dialog>
+
+  <section class="card lock" id="lock">
+    <h2>금액 정보</h2>
+    <form id="unlock">
+      <input type="password" id="pw" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호">
+      <button type="submit">열기</button>
+      <label><input type="checkbox" id="remember"> 이 기기에서 기억</label>
+    </form>
+    <p class="muted" id="lockmsg" style="margin:8px 0 0;font-size:0.85rem">보유 수량·평단·잔고·주문가는 비밀번호로 잠겨 있어요. 비밀번호는 이 브라우저 안에서만 쓰이고 어디로도 전송되지 않습니다.</p>
+  </section>
+  <section class="card" id="secret" hidden></section>
+  <section id="next" hidden></section>
+  <section class="card acct real" id="realized" hidden></section>
+  <section class="card acct real" id="tax" hidden></section>
+  </div>
+
+  <div class="col">
+  <section class="card acct" id="acct" hidden></section>
+
+  <section>
+    <h2>날짜별 주문 <span id="days-sym"></span></h2>
+    <div id="days" style="display:grid;gap:12px"></div>
+  </section>
+
+  <section id="history"></section>
+  </div>
+  </div>
+
+  <footer>
+    <details class="more"><summary>도움말</summary>
+    <p>LOC 체결: 매수는 종가 ≤ 주문가, 매도는 종가 ≥ 주문가 · 목표지정가는 장중 체결</p>
+    <p>실시간 계좌·시세: 봇 PC 켜짐 + 잠금 해제</p>
+    <p>데이터 갱신: 주문·체결 때와 몇 시간마다 · 화면은 1분마다 새로고침</p>
+    </details>
+    <p style="font-size:0.7rem;margin:6px 0 0">픽셀 오피스 그림: <a href="https://github.com/pixel-agents-hq/pixel-agents" target="_blank" rel="noopener">pixel-agents</a> (MIT) · 캐릭터 원본 <a href="https://jik-a-4.itch.io/metrocity-free-topdown-character-pack" target="_blank" rel="noopener">JIK-A-4 Metro City</a> (CC0) · 창밖 야경·이름표·단면 사무실 구성 참고 <a href="https://github.com/pixtuoid/pixtuoid" target="_blank" rel="noopener">pixtuoid</a> (MIT) · <a href="https://github.com/choy1379/infinite-buy-bot/tree/main/docs/office-art" target="_blank" rel="noopener">출처·라이선스</a></p>
+  </footer>
+  </div>
+
+  <div class="panel" id="tab-market" role="tabpanel" aria-labelledby="tabbtn-market" hidden>
+    <section class="card paper" id="paper" aria-label="미국장 아침 요약"><div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약 · 불러오는 중…</small></div></section>
+    <section class="card quotes">
+      <div class="qhead"><h2>선물 시세</h2><span class="muted mono" id="mkt-at" style="font-size:0.82rem"></span></div>
+      <div id="mkt"><div class="err">불러오는 중…</div></div>
+      <p class="src">봇 PC 경유 네이버·야후 시세 · 10초 갱신 · 코스피200은 18~06시 야간선물 · 지연 가능</p>
+    </section>
+    <section>
+      <h2>미국 주식 히트맵</h2>
+      <div class="heat" id="heat"></div>
+      <p class="src">TradingView 제공 · 색은 등락률, 크기는 시가총액. 위쪽 메뉴로 지수(S&amp;P500·나스닥100 등)를 바꿀 수 있어요.</p>
+    </section>
+  </div>
+
+  <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
+    <div id="dt" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"></div>
+    <p class="src">미장 단타 봇 장부 · 장부·보유·감시 현황이 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침 · 시각은 한국</p>
+  </div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  const BRANCH = 'tecl-data', REPO = 'choy1379/infinite-buy-bot';
+  const STALE_MIN = 8 * 60;
+  const PW_KEY = 'tecl-dashboard-pw';

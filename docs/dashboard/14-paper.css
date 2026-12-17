@@ -1,0 +1,20 @@
+  /* 아침 신문: 미국장 아침 요약 (GitHub Actions 가 morning-data 브랜치에 올리는 morning.json) */
+  .paper { background: #f4ecd8; color: #2a241a; }
+  .paper .mast { text-align: center; border-bottom: 4px double #2a241a; padding-bottom: 6px; margin-bottom: 10px; }
+  .paper .mast h2 { margin: 0; font-size: 1.35rem; color: #2a241a; }
+  .paper .mast small { display: block; font-size: 0.72rem; color: #5a4e38; }
+  .paper .cols { display: grid; gap: 12px 18px; grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 760px) { .paper .cols { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .paper h3 { margin: 0 0 4px; font-size: 0.9rem; border-bottom: 2px solid #2a241a; padding-bottom: 2px; }
+  .paper table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  .paper td { padding: 3px 2px; border-bottom: 1px dashed #b9a982; color: #2a241a; }
+  .paper td.n { text-align: right; white-space: nowrap; }
+  .paper .up { color: #b8302a; } .paper .down { color: #1d5fae; }
+  .paper .na { color: #7a6d52; font-size: 0.75rem; }
+  .paper ul { margin: 0; padding-left: 16px; font-size: 0.82rem; line-height: 1.45; }
+  .paper li { margin-bottom: 4px; overflow-wrap: anywhere; }
+  .paper a { color: #2a241a; }
+  .paper .tg { font-size: 0.68rem; background: #2a241a; color: #f4ecd8; padding: 0 4px; margin-left: 4px; }
+  .paper .tonight { background: #b8302a; color: #fff8e7; font-size: 0.68rem; padding: 0 4px; margin-right: 4px; }
+  .paper .src { color: #5a4e38; margin: 8px 0 0; }
+</style>
