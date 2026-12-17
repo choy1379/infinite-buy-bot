@@ -2786,7 +2786,7 @@
       const now = p.last || null, q = (K.positions || []).find(x => x.symbol === lab(p.symbol));
       return `<dl class="kv" style="margin-bottom:6px">
         <div><dt>종목</dt><dd class="mono">${esc(lab(p.symbol))} <strong style="font-size:1.15em;color:var(--accent)">${qty(p.qty)}주</strong></dd></div>
-        <div><dt>진입</dt><dd class="mono">${won(p.entry)} <small class="muted">${esc(p.entry_time || '')}</small></dd></div>
+        <div><dt>진입</dt><dd class="mono">${won(p.entry)} <small class="muted">${p.entry_time ? `${esc(p.entry_time)} 매수` : ''}</small></dd></div>
         <div><dt>현재가</dt><dd class="mono">${now ? `${won(now)} <small class="${sign(rel(now, p.entry))}">진입 대비 ${pct(rel(now, p.entry))}</small> <small class="muted">${esc(String(p.last_at || '').slice(11, 19))}</small>` : '<span class="muted">아직 못 받음</span>'}</dd></div>
         ${now ? `<div><dt>평가금액</dt><dd class="mono"><strong>${won(p.qty * now)}</strong></dd></div>
         <div><dt>평가손익 <small class="muted">수수료·세금 전</small></dt><dd class="mono ${sign(now - p.entry)}">${sgnMoney((now - p.entry) * p.qty, 'KRW')}</dd></div>` : ''}
