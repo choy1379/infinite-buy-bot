@@ -2647,7 +2647,7 @@
     [/^신호 아님/, '사는 신호가 확인되지 않았어요'], [/^계획 없음/, '손절·목표 가격을 정하지 못했어요'], [/^계획만/, '계획만 세우고 주문까지 가지 않았어요'],
     [/^주문 없음/, '살 수량을 정하지 못했어요'], [/^판정 없음/, '점검 결과를 받지 못했어요'], [/^오늘 이미 거래/, '오늘 이 종목은 이미 거래했어요'],
     [/^늦은 신호/, '신호가 난 지 너무 오래돼 놓쳤어요'], [/^타임머신 실패/, '과거 비슷한 날을 다시 돌려 보지 못했어요'],
-    [/^타임머신 손절 쪽/, '과거 비슷한 날을 돌려 보니 손절로 끝난 쪽이 많았어요'], [/^DART 확인 실패/, '공시를 확인하지 못했어요'],
+    [/^타임머신 손절 쪽/, '다시 돌려 보니 목표보다 손절에 먼저 닿는 쪽으로 기울었어요'], [/^DART 확인 실패/, '공시를 확인하지 못했어요'],
     [/^DART 주요 공시/, '최근 중요한 공시가 있었어요'], [/^진입 시간 밖/, '새로 살 수 있는 시간(09:15~14:50)이 아니었어요'],
     [/^현재가 없음/, '지금 가격을 받지 못했어요'], [/^현재가가 손절가 이하/, '지금 가격이 이미 손절 가격 아래였어요'],
     [/^가격이 올라 손실 한도 초과/, '그사이 가격이 올라 한 번에 잃을 수 있는 돈이 한도를 넘었어요'], [/^모의 현금 부족/, '모의 계좌 현금이 부족했어요'],
@@ -2675,16 +2675,25 @@
   function krDecisions(K) {
     const rows = Array.isArray(K.journal) ? K.journal : null, out = [];
     (rows || []).forEach(r => {
-      if (r.kind === 'trade') out.push({ kind: 'trade', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, stopRule: r.stop_rule,
+      if (r.kind === 'trade') out.push({ kind: 'trade', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, tm: r.timemachine_stats, stopRule: r.stop_rule,
         targetR: r.target_r, exitReason: r.exit_reason, exitTime: r.exit_time, pnlR: r.pnl_r, maeR: r.mae_r, mfeR: r.mfe_r, bad: r.rule_violation });
-      else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, reason: r.reject_reason || '사유 없음', riskWhy: r.risk_why });
+      else if (r.kind === 'candidate') out.push({ kind: 'skip', date: r.date, time: r.entry_time, symbol: r.symbol, ev: r.entry_evidence, odds: r.timemachine_odds, tm: r.timemachine_stats, reason: r.reject_reason || '사유 없음', riskWhy: r.risk_why });
     });
     if (!rows) (K.skipped || []).forEach(k => out.push({ kind: 'skip', date: K.date, time: k.time, symbol: k.symbol, ev: null, reason: k.reason || '사유 없음', riskWhy: k.risk }));
     (K.positions || []).forEach(p => {
       if (out.some(d => d.kind === 'trade' && d.date === K.date && d.symbol === p.symbol && d.time === p.entry_time)) return;
-      out.push({ kind: 'open', date: K.date, time: p.entry_time, symbol: p.symbol, ev: p.evidence, odds: p.odds, stopRule: p.stop_rule, targetR: p.target_r });
+      out.push({ kind: 'open', date: K.date, time: p.entry_time, symbol: p.symbol, ev: p.evidence, odds: p.odds, tm: p.tm, stopRule: p.stop_rule, targetR: p.target_r });
     });
     return dbKeyed(out);
+  }
+  // 타임머신 숫자 (timemachine_stats). 판정은 모의 재생으로만 하고(본전 비율 - 5%p 아래면 '손절 쪽'), 과거 재적용 횟수는 참고
+  function krTmTxt(t) {
+    if (!t || !(num(t.replays) > 0)) return '';
+    const n = x => Math.round(x * t.replays).toLocaleString('ko-KR'), touched = t.p_target + t.p_stop, even = 100 / (1 + t.r), h = t.hist;
+    let s = ` 이 종목의 최근 ${t.sessions}거래일 5분봉에서 같은 시각(±10분) 봉을 무작위로 이어 붙여 산 뒤 15:20까지 ${num(t.replays).toLocaleString('ko-KR')}번 돌렸어요: 손절 먼저 ${n(t.p_stop)}번 · 목표 먼저 ${n(t.p_target)}번 · 끝까지 둘 다 안 닿음 ${n(t.p_neither)}번.`;
+    if (touched > 0) s += ` 어느 쪽이든 닿은 것 중 목표는 ${(100 * t.p_target / touched).toFixed(0)}% (목표 ${t.r}R의 본전은 ${even.toFixed(0)}%, ${(even - 5).toFixed(0)}% 아래면 사지 않아요).`;
+    if (h) s += ` 참고(판정엔 안 씀): 같은 규칙을 지난 ${h.sessions}거래일에 그대로 해 보면 신호 ${h.triggered}번 중 손절 ${h.stop}번 · 목표 ${h.target}번 · 둘 다 안 닿음 ${h.close}번.`;
+    return s;
   }
   // 국장 토론 대사: 국장 엔진이 남긴 기록만 (미장 단계·토스·야후 문구 안 씀). 판단·숫자는 봇 기록 그대로
   function krDbLines(d) {
@@ -2698,9 +2707,9 @@
     if (past(0)) say('risk', 'pro', '국장 스킬 점검(사는 조건·손절 목표 계획·살 수량·위험 점검)을 통과했어요.', 'trader-kr check');
     if (st === 1) no('order');
     if (st === 2) no('entry');
-    if (st === 3) no('tm');
-    else if (past(3) && o) say('tm', /목표 쪽/.test(o) ? 'pro' : /손절 쪽/.test(o) ? 'con' : 'neutral', /목표 쪽/.test(o) ? '과거 비슷한 날을 다시 돌려 보니 목표가에 먼저 닿은 경우가 더 많았어요.'
-      : /손절 쪽/.test(o) ? '과거 비슷한 날을 다시 돌려 보니 손절 가격에 먼저 닿은 경우가 더 많았어요.' : '과거 비슷한 날을 다시 돌려 보니 목표와 손절이 비슷했어요.', `trader-kr-timemachine · ${o}`);
+    if (st === 3) say('tm', 'con', `${why} → 사지 않아요.${krTmTxt(d.tm)}`, raw);
+    else if (past(3) && o) say('tm', /목표 쪽/.test(o) ? 'pro' : /손절 쪽/.test(o) ? 'con' : 'neutral', (/목표 쪽/.test(o) ? '다시 돌려 보니 목표 쪽으로 기울었어요.'
+      : /손절 쪽/.test(o) ? '다시 돌려 보니 손절 쪽으로 기울었어요.' : '다시 돌려 보니 본전에 가까웠어요.') + krTmTxt(d.tm), `trader-kr-timemachine · ${o}`);
     if (past(4)) say('news', 'pro', '최근 중요한 공시가 없었어요.', 'DART 공시 확인'); else if (st === 4) no('news');
     if (past(5)) say('risk', 'pro', '주문 직전에 위험 점검을 다시 해도 통과했어요.', 'trader-kr-risk 재확인'); else if (st === 5) say('risk', 'con', `주문 직전에 위험 점검을 다시 해 보니 걸렸어요. ${rwTxt}`, raw);
     if (st === 6) no('entry');

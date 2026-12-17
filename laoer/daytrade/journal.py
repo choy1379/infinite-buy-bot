@@ -15,7 +15,7 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-FIELDS = ("kind", "paper", "date", "symbol", "setup", "entry_time", "entry_evidence", "timemachine_odds", "stop_rule",
+FIELDS = ("kind", "paper", "date", "symbol", "setup", "entry_time", "entry_evidence", "timemachine_odds", "timemachine_stats", "stop_rule",
           "target_r", "approved", "fill_price", "slippage", "exit_time", "exit_reason", "pnl_r", "mae_r", "mfe_r",
           "rule_violation", "reject_reason")
 PRIVATE = ("fill_price",)

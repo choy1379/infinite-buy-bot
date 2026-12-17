@@ -177,7 +177,7 @@ class KrTrader:
             "pnl": pnl, "reason": reason}]
         journal.append(self.journal_path, {
             "kind": "trade", "paper": True, "date": pos["date"], "symbol": pos["symbol"], "setup": "orb",
-            "entry_time": pos["entry_time"], "entry_evidence": pos.get("evidence"), "timemachine_odds": pos.get("odds"),
+            "entry_time": pos["entry_time"], "entry_evidence": pos.get("evidence"), "timemachine_odds": pos.get("odds"), "timemachine_stats": pos.get("tm"),
             "stop_rule": pos.get("stop_rule"), "target_r": pos.get("target_r"), "approved": True,
             "fill_price": str(entry), "slippage": pos.get("slippage"), "exit_time": now.strftime("%H:%M"),
             "exit_reason": reason, "pnl_r": pnl_r, "mae_r": r(pos.get("low", entry)), "mfe_r": r(pos.get("high", entry)),
@@ -269,7 +269,8 @@ class KrTrader:
         journal.append(self.journal_path, {
             "kind": "candidate", "paper": True, "date": self.st["day"], "symbol": c.get("symbol"), "setup": "orb",
             "entry_time": c.get("signal_time"), "entry_evidence": self._evidence(c),
-            "timemachine_odds": (c.get("sim") or {}).get("verdict"), "stop_rule": plan.get("stop_label"),
+            "timemachine_odds": (c.get("sim") or {}).get("verdict"), "timemachine_stats": self._tm_stats(c),
+            "stop_rule": plan.get("stop_label"),
             "target_r": plan.get("target_r"), "approved": False, "reject_reason": reason[:300]})
 
     def _evidence(self, c: dict) -> dict | None:
@@ -280,6 +281,23 @@ class KrTrader:
             return {"bar": e.get("time"), "pctOver": f"{(close / hi - 1) * 100:.2f}"}
         except (OSError, ValueError, KeyError, TypeError, ArithmeticError):
             return {"bar": c.get("signal_time"), "pctOver": None}
+
+    def _tm_stats(self, c: dict) -> dict | None:
+        """타임머신 결과 중 횟수·비율·R 만. 이 dict 는 그대로 공개되므로 가격이 든 키는 넣지 않는다."""
+        if not (c.get("sim") or {}).get("verdict"):
+            return None
+        try:
+            t = json.loads((Path(self.skill.workdir) / c["dir"] / "timemachine.json").read_text(encoding="utf-8"))
+            if (t["plan"]["date"], t["plan"]["entry_time"]) != (self.st["day"], c.get("signal_time")):
+                return None  # 종목 폴더는 스캔마다 다시 쓴다: 앞 신호의 결과
+            m, h = t["mc"], t.get("history") or {}
+            out = {"sessions": int(m["pool_sessions"]), "replays": int(m["replays"]), "r": float(m["r_at_target"]),
+                   **{k: float(m[k]) for k in ("p_target", "p_stop", "p_neither")}}
+            if h.get("rule"):
+                out["hist"] = {k: int(h[k]) for k in ("sessions", "triggered", "target", "stop", "close")}
+            return out
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     def _candidate(self, c: dict, now: datetime) -> None:
         sym, verdict = c.get("symbol"), c.get("verdict")
@@ -351,7 +369,7 @@ class KrTrader:
                "flat_by": plan.get("flat_by") or self.skill.config()["flat_by"],
                "risk_per_share": str(fill - stop), "max_loss": max_loss,
                "stop_rule": plan.get("stop_label"), "target_r": plan.get("target_r"),
-               "odds": sim.get("verdict"), "evidence": self._evidence(c),
+               "odds": sim.get("verdict"), "tm": self._tm_stats(c), "evidence": self._evidence(c),
                "slippage": f"{(Decimal(fill) / Decimal(str(signal)) - 1) * 100:.2f}" if signal else None,
                "basis": {"signal_time": c.get("signal_time"), "signal_price": signal, "plan": plan,
                          "size": c.get("size"), "sim": sim, "risk_warnings": warnings + list(c.get("warnings") or [])}}

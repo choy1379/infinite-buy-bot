@@ -155,6 +155,24 @@ class KrEngineTest(unittest.TestCase):
             self.assertTrue(any(x.startswith(want) for x in reasons), want)
         self.assertEqual(self.eng.st["positions"], [])
 
+    def test_timemachine_numbers_are_journaled_without_prices(self):
+        d = Path(self.tmp.name) / "trader-kr/today/005930"
+        d.mkdir(parents=True)
+        (d / "timemachine.json").write_text(json.dumps({
+            "plan": {"date": "2026-12-16", "entry_time": "10:15", "entry": 72300},
+            "mc": {"pool_sessions": 60, "replays": 10000, "r_at_target": 2.0, "p_target": 0.0103, "p_stop": 0.1518,
+                   "p_neither": 0.8379, "median_close": 72000, "limits": [1, 2]},
+            "history": {"rule": {"setup": "orb"}, "sessions": 120, "triggered": 66, "target": 12, "stop": 26, "close": 28,
+                        "trades": [{"entry": 72300}]}}), encoding="utf-8")
+        c = cand(sim={"verdict": "손절 쪽으로 기웁니다"})
+        self.run_scan(c)
+        [row] = J.public(self.rows())
+        self.assertEqual(row["timemachine_stats"], {"sessions": 60, "replays": 10000, "r": 2.0, "p_target": 0.0103,
+                         "p_stop": 0.1518, "p_neither": 0.8379,
+                         "hist": {"sessions": 120, "triggered": 66, "target": 12, "stop": 26, "close": 28}})
+        self.assertIsNone(self.eng._tm_stats(dict(c, signal_time="11:00")))   # 다른 신호의 파일
+        self.assertIsNone(self.eng._tm_stats(dict(c, dir="trader-kr/today/none")))
+
     def test_no_scan_outside_entry_window_or_weekend(self):
         for t in (datetime(2026, 12, 16, 9, 10), datetime(2026, 12, 16, 14, 55), datetime(2026, 12, 19, 10, 0)):
             self.now = t

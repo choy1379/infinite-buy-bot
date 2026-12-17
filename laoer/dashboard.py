@@ -315,7 +315,7 @@ def krtrade_public(state_dir, kt) -> dict | None:
     return {
         "market": "KR", "paper": True, "tz": "Asia/Seoul", "date": day,
         "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
-        "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "evidence")}
+        "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "tm", "evidence")}
                       for p in eng.get("positions") or []],
         "closed": [{"symbol": c.get("symbol"), "reason": c.get("reason"), "r": c.get("pnl_r")} for c in eng.get("closed") or []],
         "skipped": [{"symbol": r.get("symbol"), "time": r.get("entry_time"), "reason": r.get("reject_reason"),
