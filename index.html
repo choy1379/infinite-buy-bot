@@ -490,7 +490,7 @@
   .cut-zone .z0 { left: 7.5%; top: 3%; } .cut-zone .z1 { left: 7.5%; top: 53%; } .cut-zone .z2 { left: 58%; top: 53%; }
   .narrow .cut-zone .z0 { left: 13.7%; top: 1.5%; } .narrow .cut-zone .z1 { left: 13.7%; top: 51.5%; } .narrow .cut-zone .z2 { left: 18%; top: 76.5%; }
   .of-tags b { font-weight: inherit; }
-  @media (max-width: 560px) { .of-scene.cut .of-tags b, .of-scene.td .of-tags b { display: none; } .of-scene.cut .of-tags span::after, .of-scene.td .of-tags span::after { content: attr(data-s); } }
+  @media (max-width: 560px) { .of-scene.cut .of-tags b, .of-scene.td .of-tags b, .db-scene .of-tags b { display: none; } .of-scene.cut .of-tags span::after, .of-scene.td .of-tags span::after, .db-scene .of-tags span::after { content: attr(data-s); } }
   .cut-zone span { position: absolute; font: 700 10px/1 ui-monospace, monospace; color: #c9cde6; background: rgb(11 15 30 / .7); padding: 2px 4px; pointer-events: none; }
   .cut-key { margin: 0 4px; font-size: 0.75rem; }
   .of-scene.td { max-width: 1280px; }   /* 탑다운 (?topdown=1): 데스크톱은 넓게 */
@@ -529,6 +529,7 @@
   .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
   .db-strip small { color: #f2b533; }
   .db-scene { margin: 4px; max-width: 640px; justify-self: center; width: calc(100% - 8px); }   /* 회의실 그림·이름표는 픽셀 오피스(.of-scene, .of-tags) 그대로 */
+  .db-scene canvas { image-rendering: auto; }
   .db-sign { position: absolute; top: 5.5%; width: 15%; padding: 2px 0; text-align: center; color: #fff8e7; font-weight: 700; font-size: clamp(10px, 2.4vw, 0.85rem);
     text-shadow: 1px 1px 0 #141a2e; box-shadow: 0 0 0 2px #141a2e, inset 0 -3px 0 rgb(0 0 0 / .25); pointer-events: none; }
   .db-sign.pro { left: 1.8%; background: #3d7bd9; } .db-sign.con { right: 1.8%; background: #d8443a; }
@@ -540,8 +541,7 @@
   .db-line { display: flex; gap: 6px; align-items: flex-end; padding-right: 28px; }
   .db-line.con { padding: 0 0 0 28px; } .db-line.con .db-who { justify-content: flex-end; }
   .db-line.mod { padding: 0 14px; }
-  .db-av { position: relative; flex: 0 0 auto; width: 32px; height: 52px; background: no-repeat -32px -10px / 256px 192px; image-rendering: pixelated; }   /* 오피스 캐릭터 시트의 정면 서기 칸 */
-  .db-av.headset::after { content: ''; position: absolute; left: 2px; top: 0; width: 28px; height: 28px; background: linear-gradient(#eef1f6, #eef1f6) 6px 0 / 16px 4px no-repeat, linear-gradient(#c9d0dc, #c9d0dc) 4px 2px / 3px 8px no-repeat, linear-gradient(#c9d0dc, #c9d0dc) 21px 2px / 3px 8px no-repeat, linear-gradient(#d8dde6, #d8dde6) 1px 6px / 7px 16px no-repeat, linear-gradient(#d8dde6, #d8dde6) 20px 6px / 7px 16px no-repeat, linear-gradient(#8b93a5, #8b93a5) 3px 9px / 3px 10px no-repeat, linear-gradient(#8b93a5, #8b93a5) 22px 9px / 3px 10px no-repeat, linear-gradient(#f7f9fc, #f7f9fc) 2px 8px / 2px 8px no-repeat, linear-gradient(#f7f9fc, #f7f9fc) 24px 8px / 2px 8px no-repeat; border-radius: 6px; }
+  .db-av { flex: 0 0 auto; width: 32px; height: 52px; background: no-repeat -512px -518px / 576px 576px; }   /* 탑다운 v2 시트의 정면 서기 칸 (5,5) 을 반 크기로 */
   .db-say { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .db-who { display: flex; gap: 6px; align-items: center; font-size: 0.8rem; }
   .db-tag { color: #fff8e7; font-size: 0.68rem; padding: 0 4px; font-weight: 700; background: #5b6f8f; }
@@ -2325,15 +2325,15 @@
   }
   function tdBg() {   // 바닥·벽·러그 (안 바뀌는 것만 한 번 그려 둠)
     const cv = TD_BG = document.createElement('canvas'), g = cv.getContext('2d'), px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
-    cv.width = OF_W; cv.height = OF_H;
-    for (let y = 0, k = 0; y < OF_H; y += 20, k++) for (let x = -(k * 61 % 128), j = 0; x < OF_W; x += 128, j++) { px(x, y, 126, 18, ['#9a5c2b', '#8f5327', '#a2632f'][(k * 7 + j * 13 + (k * j & 5)) % 3]); px(x + 126, y, 2, 18, '#6e3d1c'); px(x, y + 18, 128, 2, '#6e3d1c'); }   // 나무 판자: 줄마다 이음새 어긋남
+    const W = 1232, H = 720; cv.width = W; cv.height = H;   // 토론룸도 쓰므로 백업 화면(OF_W 가 다름)에서도 탑다운 크기
+    for (let y = 0, k = 0; y < H; y += 20, k++) for (let x = -(k * 61 % 128), j = 0; x < W; x += 128, j++) { px(x, y, 126, 18, ['#9a5c2b', '#8f5327', '#a2632f'][(k * 7 + j * 13 + (k * j & 5)) % 3]); px(x + 126, y, 2, 18, '#6e3d1c'); px(x, y + 18, 128, 2, '#6e3d1c'); }   // 나무 판자: 줄마다 이음새 어긋남
     const rug = (x, y, w, h) => { px(x, y, w, h, '#8f2a30'); px(x + 6, y + 6, w - 12, h - 12, '#b23a3e'); px(x + 12, y + 12, w - 24, 3, '#e0b25a'); px(x + 12, y + h - 15, w - 24, 3, '#e0b25a'); px(x + 12, y + 12, 3, h - 24, '#e0b25a'); px(x + w - 15, y + 12, 3, h - 24, '#e0b25a'); };
     rug(800, 172, 396, 172); rug(836, 512, 214, 160);
     const wall = (x, y, w, h) => { px(x, y, w, h, '#e6d5b0'); px(x, y, w, 8, '#3b2a22'); px(x, y + h - 14, w, 14, '#6e4527'); px(x, y + h - 14, w, 3, '#8a5a34'); };
     wall(768, 0, 464, 128); wall(768, 352, 464, 96);
     px(0, 0, 752, 144, '#3b2a22'); px(0, 136, 752, 8, '#6e4527');   // 창문 벽
     px(752, 0, 16, 256, '#3b2a22'); px(752, 320, 16, 192, '#3b2a22'); px(752, 576, 16, 144, '#3b2a22');   // 칸막이 (문 두 곳)
-    px(0, 0, 10, OF_H, '#2c1e18'); px(OF_W - 8, 0, 8, OF_H, '#2c1e18'); px(0, OF_H - 10, OF_W, 10, '#2c1e18');
+    px(0, 0, 10, H, '#2c1e18'); px(W - 8, 0, 8, H, '#2c1e18'); px(0, H - 10, W, 10, '#2c1e18');
   }
   function tdWindow(g) {   // 하늘·도시는 반 크기로 그려 2배로. 비·눈은 창 안에서만 (clip)
     const [X, Y, W, H] = TD_WIN, t = OF.t, px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
@@ -2903,12 +2903,12 @@
   // 대사 한 줄 = { role, text, stance: 'pro'|'con'|'neutral' }. 나중에 AI 토론이 같은 모양의 lines 를 주면 화면은 그대로 씀
   // 역할 = 픽셀 오피스 담당 (DESKS 번호, 같은 캐릭터 그림). 진입 타이머가 사회 (오피스 회의에서도 한 번 걸러 말함)
   const DB_ROLES = { scan: 0, entry: 1, exit: 2, tm: 3, budget: 4, risk: 5, order: 6, news: 7 };
-  // 토론 장면: 오피스 그림의 회의실(office.png 열 13~19, 행 0~7)을 잘라 양옆을 바닥·벽으로 2칸씩 늘림 → 16px 타일 11×8
-  const DB_W = 11 * OF_T, DB_H = 8 * OF_T;
-  const DB_SEATS = {   // [열, 행, 방향, 서 있음] 장면 칸. 의자·벤치는 오피스 회의 자리(OF_MEET)를 옮긴 것, 모자라면 옆에 서서
-    pro: [[3, 3, 'right'], [3, 5, 'right'], [2, 4, 'right', 1], [1, 3, 'right', 1]],
-    con: [[7, 3, 'left'], [7, 5, 'left'], [8, 4, 'left', 1], [9, 3, 'left', 1]],
-    mid: [[4, 6, 'up'], [6, 6, 'up'], [3, 6, 'up'], [8, 6, 'left', 1], [2, 6, 'right', 1]],
+  // 토론 장면: 탑다운 v2 사무실의 회의실을 그대로 잘라 씀 (사무실 그림 px 768~1232 × 0~352)
+  const DB_X = 768, DB_W = 464, DB_H = 352;
+  const DB_SEATS = {   // [열, 행, 방향, 서 있음] 사무실 16px 칸. 앉는 자리는 TD_MEET, 모자라면 옆·앞에 서서
+    pro: [[51, 16, 'right'], [57, 13, 'down'], [57, 19, 'up'], [49, 20, 'right', 1]],
+    con: [[72, 16, 'left'], [66, 13, 'down'], [66, 19, 'up'], [74, 20, 'left', 1]],
+    mid: [[61, 13, 'down'], [54, 21, 'up', 1], [69, 21, 'up', 1], [59, 21, 'up', 1], [64, 21, 'up', 1]],
   };
   // 공개 사유 분류(':' 앞) → 엔진 _try 단계: 0 차트 계획(trader-exit) · 1 수량(trader-budget) · 2 위험(trader-risk) · 3 토스 재확인 · 4 뉴스 · 5 AI · 6 시간 · 7 주문.
   // 그 앞 단계는 통과한 것, 뒤 단계는 안 간 것 (단계 순서는 engine.py _try 그대로)
@@ -3023,29 +3023,31 @@
   }
   let dbPick = null, dbDay = null, dbRun = 0;
   let dbS = null;   // 지금 토론 장면: people [담당 번호, 열, 행, 방향, 서 있음], spk 대사마다 말하는 사람 (people 번호)
-  // 회의실 그림 + 화이트보드 차트 + 캐릭터. sp = 말하는 사람 (-1 없음), t = 프레임
+  // 회의실 그림 + 차트 액자 + 캐릭터. sp = 말하는 사람 (-1 없음), t = 프레임
   function dbDraw(cv, sp, t) {
-    const g = cv.getContext('2d'); g.setTransform(OF_X, 0, 0, OF_X, 0, 0); const im = OF_IMG.office, px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
-    g.imageSmoothingEnabled = false;
-    [0, 1, 9, 10].forEach(c => g.drawImage(im, 13 * OF_T, 0, OF_T, DB_H, c * OF_T, 0, OF_T, DB_H));   // 늘린 칸: 회의실 맨 왼쪽 열(빈 벽·바닥) 반복
-    g.drawImage(im, 13 * OF_T, 0, 7 * OF_T, DB_H, 2 * OF_T, 0, 7 * OF_T, DB_H);
-    px(61, 6, 38, 21, '#3a3f55'); px(62, 7, 36, 19, '#f4f6fa');   // 화이트보드 차트: 레인지 고가(노란 선) 위로 돌파하는 5분봉
-    [[65, 18, 5, 1], [69, 17, 5, 1], [73, 19, 3, 0], [77, 15, 6, 1], [81, 14, 4, 1], [85, 15, 3, 0], [89, 10, 6, 1], [93, 9, 4, 1]]
-      .forEach(([x, y, h, up]) => { px(x + 1, y - 1, 1, h + 2, '#5b6f8f'); px(x, y, 3, h, up ? '#2f9e44' : '#d8443a'); });
-    for (let x = 63; x < 97; x += 3) px(x, 13, 2, 1, '#f2b533');
-    const at = dbS.people.map(([i, c, r, f, stand], k) => ({ i, f, stand, k, x: c * OF_T, y: r * OF_T - OF_T + (stand ? 0 : 6) - (k === sp && Math.floor(t / 8) % 2 ? 1 : 0) }));
-    [...at].sort((a, b) => a.y - b.y).forEach(({ i, f, stand, x, y }) => {
-      const row = { down: 0, up: 1, right: 2, left: 2 }[f], col = stand ? 1 : 7, src = OF_IMG[`characters/char_${i}`], cs = i === 3 ? 2 : 1;
-      g.save(); g.imageSmoothingEnabled = i === 3; if (f === 'left') { g.translate(x * 2 + 16, 0); g.scale(-1, 1); } g.drawImage(src, col * 16 * cs, row * 32 * cs, 16 * cs, 32 * cs, x, y, 16, 32); g.restore();
-      if (i === 7) ofHeadset(g, x, y, f); });
-    if (sp >= 0) { const { x: X, y: Y } = at[sp], x = X + 13 > DB_W - 10 ? X - 7 : X + 13, y = Y + 4;   // 말풍선 (오피스 회의와 같은 점 세 개)
-      px(x, y, 9, 6, '#fff8e7'); px(x + 1, y + 6, 2, 1, '#fff8e7');
-      [1, 4, 7].forEach((d, k) => { if (Math.floor(t / 8) % 4 > k) px(x + d, y + 2, 1, 2, '#1f2a44'); }); }
-    pxTags(cv, DB_W, at.map(p => ({ o: p.y, x: p.x + 8, y: p.y + 3, b: p.y + 34, cls: p.k === sp ? 'say' : '' })));
+    const g = cv.getContext('2d'), I = TD_IM;
+    g.setTransform(OF_X, 0, 0, OF_X, -DB_X * OF_X, 0); g.imageSmoothingEnabled = false;
+    if (!TD_BG) tdBg();
+    g.drawImage(TD_BG, 0, 0);
+    const list = [], put = (s, x, y, key) => list.push([key, () => g.drawImage(I[s], x, y)]);
+    put('chart', 908, 4, 0); put('plant', 776, 92, 196); put('plant', 1140, 92, 196); put('table', 862, 204, 291);
+    const at = dbS.people.map(([i, c, r, f, stand], k) => ({ i, f, stand, k, x: c * 16 + 8, y: r * 16 + 12 - (k === sp && Math.floor(t / 8) % 2 ? 2 : 0) }));
+    TD_MEET.forEach(([c, r, f]) => { const im = I[{ down: 'chair-s', up: 'chair', right: 'chair-e', left: 'chair-w' }[f]];
+      if (!dbS.people.some(p => !p[4] && p[1] === c && p[2] === r)) list.push([r * 16 + 12, () => g.drawImage(im, c * 16 + 8 - (im.width >> 1), r * 16 + 12 - im.height)]); });
+    at.forEach(({ i, f, stand, x, y }) => { const [col, row] = !stand ? [TD_ROW[f], 5] : f === 'down' ? [5, 5] : [0, TD_ROW[f]];
+      list.push([y, () => { if (stand) { g.fillStyle = 'rgb(0 0 0 / .25)'; g.beginPath(); g.ellipse(x, y - 2, 22, 7, 0, 0, 7); g.fill(); }
+        g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96, y - 178, 192, 192); }]); });
+    list.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
+    if (sp >= 0) { const X = at[sp].x, Y = at[sp].y, x = X + 64 > DB_X + DB_W ? X - 64 : X + 28, y = Y - 108;   // 말풍선 (오피스 회의와 같은 점 세 개)
+      g.fillStyle = '#fff8e7'; g.fillRect(x, y, 36, 24); g.fillRect(x + 4, y + 24, 8, 4);
+      g.fillStyle = '#1f2a44'; [4, 16, 28].forEach((d, k) => { if (Math.floor(t / 8) % 4 > k) g.fillRect(x + d, y + 8, 4, 8); }); }
+    pxTags(cv, DB_W, at.map(p => ({ o: p.y, x: p.x - DB_X, y: p.y - (p.stand ? 104 : 116), b: p.y + 6, cls: p.k === sp ? 'say' : '' })), true);
   }
   // 대사 하나 1.4초: 아래 대화 첫 줄의 CSS 애니메이션 시작 시각에 맞춤 (화면 밖이어도 같은 박자). 다 끝났거나 동작 줄이기면 정지 그림 한 번만
   function dbFrame(cv, ts) {
-    if (!cv || !dbS || !OF_US.ready || !cv.offsetParent) return;
+    if (!cv || !dbS || !cv.offsetParent) return;
+    if (!TD_IM) tdLoad();
+    if (!TD_OK) return;
     const b = cv.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) return;
     if (ofReduce() || cv.closest('.db').classList.contains('db-done')) {
       if (cv.dataset.drawn !== String(cv.clientWidth)) { dbDraw(cv, -1, 0); cv.dataset.drawn = String(cv.clientWidth); }
@@ -3081,19 +3083,19 @@
     const tag = l => l.role === 'entry' && l.stance === 'neutral' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
     // 자리: 진입 타이머(사회)는 앞 벤치 가운데, 나머지는 이 안건에서 한 말의 찬반이 많은 쪽 (같으면 가운데 벤치)
     const roles = [...new Set(lines.map(l => l.role))].filter(r => r !== 'entry'), free = { pro: [...DB_SEATS.pro], con: [...DB_SEATS.con], mid: [...DB_SEATS.mid] };
-    const people = [{ role: 'entry', side: 'mod', seat: [5, 6, 'up'] }, ...roles.map(r => { const ls = lines.filter(l => l.role === r), n = s => ls.filter(l => l.stance === s).length;
+    const people = [{ role: 'entry', side: 'mod', seat: [61, 19, 'up'] }, ...roles.map(r => { const ls = lines.filter(l => l.role === r), n = s => ls.filter(l => l.stance === s).length;
       const want = n('pro') > n('con') ? 'pro' : n('con') > n('pro') ? 'con' : 'mid', from = [want, 'mid', 'pro', 'con'].find(k => free[k].length);
       return { role: r, side: from === 'mid' ? 'mod' : from, seat: free[from].shift() }; })];
     const who = r => people.find(x => x.role === r);
     dbS = { people: people.map(x => [DB_ROLES[x.role], ...x.seat]), spk: lines.map(l => people.indexOf(who(l.role))) };
-    const av = r => `<i class="db-av${r === 'news' ? ' headset' : ''}" style="background-image:url(${r === 'risk' ? OF_RISK_ART : r === 'tm' ? OF_KAGURA_ART : `${OF_ART}characters/char_${DB_ROLES[r]}.png`})" aria-hidden="true"></i>`;
+    const av = r => `<i class="db-av" style="background-image:url(${OF_ART}topdown/v2/${TD_CAST[DB_ROLES[r]]}.png)" aria-hidden="true"></i>`;
     const talk = lines.map((l, i) => { const [cls, word] = tag(l), side = who(l.role).side;
       const say = `<div class="db-say"><div class="db-who"><b>${OF_TAG[DB_ROLES[l.role]]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}${l.tech ? ` <small class="db-tech">(${esc(l.tech)})</small>` : ''}</p></div>`;
       return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + av(l.role) : av(l.role) + say}</div>`; }).join('');
     const names = s => people.filter(x => x.side === s).map(x => OF_TAG[DB_ROLES[x.role]]).join('·') || '없음';
-    const scene = `<div class="of-scene db-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="dbc" width="${DB_W * OF_X}" height="${DB_H * OF_X}" role="img" aria-label="토론룸 회의 테이블: 찬성 쪽 ${names('pro')}, 반대 쪽 ${names('con')}, 앞 벤치 ${names('mod')} (진입 타이머가 사회)"></canvas>
+    const scene = `<div class="of-scene db-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="dbc" width="${DB_W * OF_X}" height="${DB_H * OF_X}" role="img" aria-label="토론룸 회의 테이블: 찬성 쪽 ${names('pro')}, 반대 쪽 ${names('con')}, 가운데 ${names('mod')} (진입 타이머가 사회)"></canvas>
       <div class="db-sign pro" aria-hidden="true">찬성</div><div class="db-sign con" aria-hidden="true">반대</div>
-      <div class="of-tags" style="--m:${kr ? '#e8546a' : '#3d7bd9'}" aria-hidden="true">${people.map(x => `<span style="--c:${DESKS[DB_ROLES[x.role]][2]}">${OF_TAG[DB_ROLES[x.role]]}${x.role === 'entry' ? '·사회' : ''}</span>`).join('')}</div></div>`;
+      <div class="of-tags" style="--m:${kr ? '#e8546a' : '#3d7bd9'}" aria-hidden="true">${people.map(x => { const i = DB_ROLES[x.role], m = x.role === 'entry' ? '·사회' : ''; return `<span style="--c:${DESKS[i][2]}" data-s="${OF_TAG_S[i]}${m}"><b>${OF_TAG[i]}${m}</b></span>`; }).join('')}</div></div>`;
     const did = d.kind === 'open' ? '샀고 지금 갖고 있어요' : d.kind === 'trade' ? '샀어요' : d.reason === '주문 상태 모름' ? '주문이 됐는지 확인이 안 돼 따로 적었어요 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '사지 않았어요';
     const result = d.wi && num(d.wi.pnl_r) === null ? '샀다면: 계산 불가 (진입가·손절·목표가 나오지 않은 후보)' : d.wi ? `샀다면 ${dbSize(d.wi.pnl_r)} 끝났을 거예요 <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b> · 가장 나빴을 때 ${dbR(d.wi.mae_r)}, 가장 좋았을 때 ${dbR(d.wi.mfe_r)} · ${esc(EX[d.wi.exit_reason] || d.wi.exit_reason)}${d.wi.exit_time ? ` ${zone} ${esc(tm(d.date, d.wi.exit_time))}` : ''} · 그날 가격으로 다시 계산, 실제 거래 아님` : d.kind === 'trade' ? `결과: ${dbSize(d.pnlR)} 끝났어요 <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b> · 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)} · ${esc(EX[d.exitReason] || d.exitReason || '청산')}${d.exitTime ? ` ${zone} ${esc(tm(d.date, d.exitTime))}` : ''}` : '';
     const label = x => `${x.time ? tm(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${why(x.reason) || x.reason})${x.wi ? ` → ${kr ? krWiTxt(x.wi) : `샀다면 ${dbR(x.wi.pnl_r)}`}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;

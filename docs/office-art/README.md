@@ -13,7 +13,7 @@
 - **창밖 도시 풍경·이름표·하단 상태줄 스타일**: [pixtuoid](https://github.com/pixtuoid/pixtuoid) 의 사무실 화면을 참고 (2026-12-16 확인: 코드·스프라이트 MIT, Copyright (c) 2026 Ivan Wang / 폰트 Fusion Pixel 은 OFL-1.1)
   - 파일은 가져오지 않았습니다. 창밖 건물은 `index.html` 의 `ofSky` 가 캔버스에 직접 그리는 자체 그림입니다.
   - 단면(옆모습) 사무실(기본 화면)도 pixtuoid 의 옆에서 본 사무실 구성·분위기를 참고했고, pixtuoid 파일은 가져오지 않았습니다. 단면 그림은 아래 PixelLab 으로 새로 만든 것입니다.
-- **타임머신 카구라 앉기 프레임**: `muse/kagura-sitting` 브랜치(커밋 `43e539a`)의 시트를 그대로 가져와 `index.html` 의 `OF_KAGURA_SIT` 에 넣음. 단면 샘플에서만 씀 (기본 화면·토론룸은 기존 `OF_KAGURA_ART`)
+- **타임머신 카구라 앉기 프레임**: `muse/kagura-sitting` 브랜치(커밋 `43e539a`)의 시트를 그대로 가져와 `index.html` 의 `OF_KAGURA_SIT` 에 넣음. 단면 샘플에서만 씀 (기본 화면·토론룸은 탑다운 v2 캐릭터 시트)
 - **단면 사무실 그림 (`cutaway/`)**: [PixelLab](https://pixellab.ai) MCP 로 2026-12-17 생성 (trial 계정, 유료 결제 없음). 모델: Pro Flash
   - 사용 조건: PixelLab [이용약관](https://pixellab.ai/termsofservice) (2026-10-30 판) 3. Intellectual Property 3.3 — 만든 사람이 소유권을 가짐, 상업·비상업 용도로 쓰고 고치고 배포 가능. 금지: 그림으로 다른 AI 모델 학습. 1. Use of Service 1.3 도 같은 내용. [FAQ](https://www.pixellab.ai/docs/faq) "Can I use the generated images commercially?": 사용 가능, 모델 학습에만 쓰지 말 것. 출처 표기 의무 없음 (그래도 여기 적어 둠). trial·유료의 권리 차이는 두 문서에 없음 (2026-12-17 확인)
   - 스타일 기준으로 `muse/kagura-sitting` 시트의 카구라 타이핑 프레임 1장을 PixelLab 에 올려 "선·비율·음영만 맞추고 머리·얼굴·옷은 따라 하지 말 것" 으로 썼습니다. 카구라 그림 자체는 새로 만들지 않았고, 다른 캐릭터도 실제 작품 캐릭터를 닮지 않게 각자 다른 머리·옷으로 묘사했습니다.
@@ -107,3 +107,5 @@ node tools/office.mjs <pa 폴더> .                                             
 | `quant.png` | `0ea1f6ed` | `ece7661c` | `cfb68635` | `cceab80c` |
 
 가구 (`create_image_pro`, 투명 여백 자름): `table` `a7fd2f98`, `sofa` `4287eefe`, `lowtable` `3c3e74a7`, `armchair` `00176d31` #0, `chart` `ae515827`, `board` `2a31a717` #1, `shelf` `7ce33f78`, `counter` `60bcc1d5`, `cooler` `291c8c95`, `plant` `ad636f80` #2, `desk` `0a10257e`. 빈 의자 `chair` `c3e0d2d5`, `chair-s/e/w` 는 그 회전 `922558fd`. 바닥·벽·러그·창틀·날씨는 `index.html` 코드로 그린다.
+
+토론룸(`index.html` 의 `dbDraw`)도 이 v2 그림을 쓴다: 사무실 그림의 회의실(x 768~1232, y 0~352)을 잘라 같은 캐릭터·탁자·의자·화분·차트 액자로 그리고, 대화 목록 얼굴은 캐릭터 시트의 서 있기 칸이다.
