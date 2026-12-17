@@ -403,6 +403,15 @@
     .acct .det { grid-column: 2; margin-top: 0; }
   }
 
+
+  /* 건너뛴 후보 표: 사유 종류별 배지 + 줄무늬 */
+  .skip-sum { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .skip-tag { display: inline-block; padding: 1px 6px; border-radius: 6px; font-size: 0.72rem; font-weight: 600; line-height: 1.5; white-space: nowrap; color: #fff; }
+  .skip-tag.risk { background: #d92d20; } .skip-tag.vol { background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); }
+  .skip-tag.entry { background: #2563eb; } .skip-tag.toss { background: #7c3aed; }
+  .skip-tag.etc { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+  .skip-tbl td:last-child { font-size: 0.85rem; }
+  .skip-tbl tr:nth-child(even) td { background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
   /* ===== 5안 픽셀 오피스: 겉모습만 덮어씀 (위 규칙·기능 그대로). 갈무리 픽셀 폰트, 각진 픽셀 테두리, 트레이딩룸 벽 ===== */
   :root {
     --bg: #b7c2d4; --surface: #ffffff; --ink: #1f2a44; --muted: #4b5876; --line: #c3cfdc;
@@ -2888,7 +2897,7 @@
       <section class="card"><h2>거래량 기준</h2>${KR_NONE('거래량 배수 구간별 성과 표는 미장만 있어요')}</section>
       <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${sk.length}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length
-        ? `<div class="table-wrap"><table><tbody>${sk.slice().reverse().map(k => `<tr><td class="mono">${esc(k.time || '')}</td><td>${esc(k.symbol || '')}</td><td style="font-size:0.85rem">${why(k.reason)}${k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        ? skipTable(sk.slice().reverse(), k => k.time || '', k => why(k.reason) + (k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''))
         : '<p class="muted" style="margin:0">없음</p>'}</section>
       ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
   }
@@ -2994,6 +3003,14 @@
     'ATR 봉 부족': '손절 폭(ATR)을 잴 5분봉이 모자라요', '야후 데이터 문제': '야후 가격 데이터를 쓸 수 없었어요', '기타': '그 밖의 이유로 거절했어요' };
   const dbSkipLines = k => [...(/^스킬 진입 조건 미달 · /.test(k.reason || '') ? k.reason.split(' · ').slice(1).map(p => DB_SKILL[p]).filter(Boolean) : []),
     ...(k.vol ? [`돌파 봉 거래량 ${k.vol.replace(' < ', ' (기준 ')})`] : []), ...dbRiskWhy(k.risk)];
+  // 건너뛴 후보 표 (미장·국장 공통): 사유 종류별 색 배지 + 맨 위 건수 요약. body = 이미 esc 된 사유 HTML
+  const SKIP_CAT = [['risk', '위험', /^(risk |위험 점검 다시 )?BLOCK/], ['vol', '거래량 미달', /^거래량 미달|거래량 기준 미달/],
+    ['entry', '진입 조건 미달', /^스킬 진입 조건 미달|^신호 아님/], ['toss', '토스 돌파 아님', /^토스 돌파 아님/], ['etc', '기타', /^/]];
+  const skipTable = (rows, time, body) => {
+    const cats = rows.map(k => SKIP_CAT.find(c => c[2].test(k.reason || ''))), tag = ([id, label], n = '') => `<span class="skip-tag ${id}">${label}${n}</span>`;
+    return `<div class="skip-sum">${SKIP_CAT.map(c => [c, cats.filter(x => x === c).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([c, n]) => tag(c, ` ${n}`)).join('')}</div>
+      <div class="table-wrap"><table class="skip-tbl"><tbody>${rows.map((k, i) => { const h = body(k); return `<tr><td class="mono">${esc(time(k))}</td><td>${esc(k.symbol || '')}</td><td>${tag(cats[i])} ${cats[i][0] === 'vol' ? h.replace(/\d+(?:\.\d+)?배/, '<b>$&</b>') : h}</td></tr>`; }).join('')}</tbody></table></div>`;
+  };
   // 일일 복기의 '손절 정황' 줄: 공개 journal 손절 거래 줄의 ctx_* (봇이 장 마감 뒤 채움). 없는 값은 그 칸만 빠짐
   // 정황 숫자 → 말로 읽은 추정 (화면 전용, 봇 판단과 무관). 기준: 지수 -0.5% / -0.2%, 거래량 1.5배 / 0.5배, 최대 수익 +1R
   const stopWhy = (r, p, v, news) => {
@@ -3365,7 +3382,7 @@
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
     const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${L.skipped.length}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 미장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${L.skipped.length
-      ? `<div class="table-wrap"><table><tbody>${L.skipped.map(k => { const li = dbSkipLines(k); return `<tr><td class="mono">${esc(kt(L.date, k.at))}</td><td>${esc(k.symbol || '')}</td><td style="font-size:0.85rem">${esc(dbWhyTxt(k.reason))}${li.length ? `<ul style="margin:2px 0;padding-left:16px">${li.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+      ? skipTable(L.skipped, k => kt(L.date, k.at), k => { const li = dbSkipLines(k); return esc(dbWhyTxt(k.reason)) + (li.length ? `<ul style="margin:2px 0;padding-left:16px">${li.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''); })
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
     // 감시 현황 (봇이 5분 봉마다 남김, % 와 배수만): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
     // 보유 중에도 스캔·진입 (daytrader 스킬엔 동시 보유 제한이 없음). 진입 주문 결과를 확인하는 동안만 건너뜀

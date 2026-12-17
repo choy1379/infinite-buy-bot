@@ -50,6 +50,14 @@
     'ATR 봉 부족': '손절 폭(ATR)을 잴 5분봉이 모자라요', '야후 데이터 문제': '야후 가격 데이터를 쓸 수 없었어요', '기타': '그 밖의 이유로 거절했어요' };
   const dbSkipLines = k => [...(/^스킬 진입 조건 미달 · /.test(k.reason || '') ? k.reason.split(' · ').slice(1).map(p => DB_SKILL[p]).filter(Boolean) : []),
     ...(k.vol ? [`돌파 봉 거래량 ${k.vol.replace(' < ', ' (기준 ')})`] : []), ...dbRiskWhy(k.risk)];
+  // 건너뛴 후보 표 (미장·국장 공통): 사유 종류별 색 배지 + 맨 위 건수 요약. body = 이미 esc 된 사유 HTML
+  const SKIP_CAT = [['risk', '위험', /^(risk |위험 점검 다시 )?BLOCK/], ['vol', '거래량 미달', /^거래량 미달|거래량 기준 미달/],
+    ['entry', '진입 조건 미달', /^스킬 진입 조건 미달|^신호 아님/], ['toss', '토스 돌파 아님', /^토스 돌파 아님/], ['etc', '기타', /^/]];
+  const skipTable = (rows, time, body) => {
+    const cats = rows.map(k => SKIP_CAT.find(c => c[2].test(k.reason || ''))), tag = ([id, label], n = '') => `<span class="skip-tag ${id}">${label}${n}</span>`;
+    return `<div class="skip-sum">${SKIP_CAT.map(c => [c, cats.filter(x => x === c).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([c, n]) => tag(c, ` ${n}`)).join('')}</div>
+      <div class="table-wrap"><table class="skip-tbl"><tbody>${rows.map((k, i) => { const h = body(k); return `<tr><td class="mono">${esc(time(k))}</td><td>${esc(k.symbol || '')}</td><td>${tag(cats[i])} ${cats[i][0] === 'vol' ? h.replace(/\d+(?:\.\d+)?배/, '<b>$&</b>') : h}</td></tr>`; }).join('')}</tbody></table></div>`;
+  };
   // 일일 복기의 '손절 정황' 줄: 공개 journal 손절 거래 줄의 ctx_* (봇이 장 마감 뒤 채움). 없는 값은 그 칸만 빠짐
   // 정황 숫자 → 말로 읽은 추정 (화면 전용, 봇 판단과 무관). 기준: 지수 -0.5% / -0.2%, 거래량 1.5배 / 0.5배, 최대 수익 +1R
   const stopWhy = (r, p, v, news) => {

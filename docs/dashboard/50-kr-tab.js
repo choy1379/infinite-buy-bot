@@ -254,7 +254,7 @@
       <section class="card"><h2>거래량 기준</h2>${KR_NONE('거래량 배수 구간별 성과 표는 미장만 있어요')}</section>
       <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${sk.length}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length
-        ? `<div class="table-wrap"><table><tbody>${sk.slice().reverse().map(k => `<tr><td class="mono">${esc(k.time || '')}</td><td>${esc(k.symbol || '')}</td><td style="font-size:0.85rem">${why(k.reason)}${k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}</td></tr>`).join('')}</tbody></table></div>`
+        ? skipTable(sk.slice().reverse(), k => k.time || '', k => why(k.reason) + (k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''))
         : '<p class="muted" style="margin:0">없음</p>'}</section>
       ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
   }
