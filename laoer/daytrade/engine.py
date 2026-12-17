@@ -789,17 +789,13 @@ class DayTrader:
                 return self._news_skip(sym, tag, f"뉴스 {NEWS_BLOCK[tag]} 꼬리표 ({tag}: {it.get('title')})")
         self.state["day"].get("news", {}).pop(sym, None)  # 앞 봉의 실패·꼬리표가 감시 현황에 남지 않게
         if self.gate is not None and self.paper:
-            left = (h.bar_end + CANDIDATE_LATE - self.clock()).total_seconds() - 15  # 답을 받고도 살 시간이 남게
             facts = {"breakout_time_ny": to_ny(h.bar_end).strftime("%H:%M"),
                      "pct_over_opening_high": str(((h.close / h.range_high - 1) * 100).quantize(CENT)),
                      "volume_x": None if plan.volume_x is None else str(plan.volume_x),
                      "stop_rule": p["stop"], "target": p["target"],
                      "timemachine": (str(verdict or "").splitlines() or [""])[0][:300],
                      "news": [{"title": str(it.get("title") or "")[:200], "tags": it.get("tags")} for it in news[:8]]}
-            why = self._guarded(self.gate.review, self.state["day"]["date"], sym, facts, left)
-            if why:
-                self._skip(sym, why)
-                return "next"
+            self.gate.review(self.state["day"]["date"], sym, facts)  # 기다리지 않음: 의견만 기록
         reason = None
         if self.ai.available:
             ctx = {"symbol": sym, "bar_end": _iso(h.bar_end), "bar_close": str(h.close),

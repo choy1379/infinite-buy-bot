@@ -2732,7 +2732,7 @@
     const a = (ai || []).find(x => x.date === d.date && x.symbol === d.symbol);
     if (!a || (d.kind === 'skip' && !/^AI/.test(d.reason || ''))) return lines;
     const say = (role, who, text) => ({ role, stance: 'neutral', text: `${who}: ${text}`, tech: 'AI 토론 · Claude' });
-    const add = [say('scan', 'AI 강세', a.bull), say('tm', 'AI 약세', a.bear), say('risk', 'AI 리스크', a.risk), say('entry', `AI 결론 (${a.go ? '진입' : '보류'})`, a.conclusion)];
+    const add = [say('scan', 'AI 강세', a.bull), say('tm', 'AI 약세', a.bear), say('risk', 'AI 리스크', a.risk), say('entry', `AI 결론 (${a.go ? '진입' : '보류'} 의견 · 참고만)`, a.conclusion)];
     const i = lines.findIndex(x => /^(결론|봇은 이 종목)/.test(x.text));
     return i < 0 ? [...lines, ...add] : [...lines.slice(0, i), ...add, ...lines.slice(i)];
   }
@@ -3164,7 +3164,7 @@
     const w = L && L.weekly, s = L && L.aiScore, av = x => x.n ? `${x.n}건 평균 ${x.avgR >= 0 ? '+' : ''}${Number(x.avgR).toFixed(2)}R` : '0건';
     return `<section class="card"><h2>주간 규칙 제안 <small class="muted">${w ? esc(w.week) : '토요일마다'} · 항목별 30건 이상만 · 자동으로 바꾸지 않음</small></h2>
       ${w ? `<ul style="margin:0;padding-left:18px;font-size:0.85rem">${w.notes.map(n => `<li class="${/^제안:|^검토 제안/.test(n) ? '' : 'muted'}">${esc(n)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">아직 주간 점검 기록이 없어요</p>'}
-      ${s ? `<p class="muted" style="margin:8px 0 0;font-size:0.85rem">사기 직전 AI 의견: ${s.n}건 중 ${s.hits}건 맞음 (진입 ${av(s.go)} · 보류 ${av(s.skip)}) · 진입은 이익, 보류는 손실·본전이면 맞음${s.n < s.minSamples ? ' · 표본 부족' : ''}</p>` : ''}</section>`;
+      ${s ? `<p class="muted" style="margin:8px 0 0;font-size:0.85rem">사기 직전 AI 의견: ${s.n}건 중 ${s.hits}건 맞음 (진입 ${av(s.go)} · 보류 ${av(s.skip)}) · 의견만 내고 매매는 규칙대로 · 진입 의견은 이익, 보류 의견은 손실·본전이면 맞음${s.n < s.minSamples ? ' · 표본 부족' : ''}</p>` : ''}</section>`;
   }
 
   // J 없이 부르면 미장 공개 journal. 국장은 (krtradeLog.journal, true): 시각은 서울 그대로, 거래량 기록은 없음

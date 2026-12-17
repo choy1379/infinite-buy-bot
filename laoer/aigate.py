@@ -1,7 +1,7 @@
 """사기 직전 AI 토론 (미장·국장 단타, 모의만). 이 PC 의 Claude Code(`claude -p`)를 구독 로그인으로 부른다. API 키 없음.
 
-- 규칙 점검을 통과한 후보만 온다. AI 는 '보류'로 막는 것만 할 수 있다 (가격·수량·손절·목표는 봇이 정한 그대로).
-- AI 가 답하지 못하면 (로그인 풀림·한도·시간 초과·이상한 답) 규칙대로 산다.
+- 규칙 점검을 통과한 후보만 온다. 봇은 기다리지 않고 규칙대로 사고, 토론은 뒤에서 돌아 의견만 남긴다 (타점을 놓치지 않게).
+- AI 는 매매를 막지 못한다. 답하지 못해도 (로그인 풀림·한도·시간 초과·이상한 답) 매매는 그대로다.
 - 넘기는 값은 %·R·배수·시각·뉴스 제목뿐 (가격·수량·금액 없음): 답을 공개 대시보드에 그대로 싣기 때문이다.
 - 결과는 state/<봇>/ai-gate.jsonl. journal 과 따로라 규칙 조정·통계에는 섞이지 않는다.
 - 같은 폴더의 journal.jsonl (그 시장 것만) 로 만든 짧은 누적 통계를 history 로 같이 넘기고, 넘긴 내용은 basis 에 남긴다.
@@ -16,6 +16,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Callable
@@ -27,7 +28,6 @@ log = logging.getLogger(__name__)
 
 MODEL = "sonnet"
 TIMEOUT = 75.0
-MIN_TIME = 15.0   # 이보다 적게 남았으면 부르지 않는다
 MARKETS = {"us": "미국", "kr": "한국"}
 KEYS = ("bull", "bear", "risk", "conclusion")
 SCHEMA = {"type": "object", "additionalProperties": False, "required": [*KEYS, "decision"],
@@ -61,23 +61,20 @@ def history(rows: list[dict]) -> list[str]:
 
 
 def score(state_subdir: Path) -> dict | None:
-    """AI 의견이 맞았나: go 는 R > 0, 보류는 R <= 0 이면 맞음. go 의 R 은 실제 거래(뒤 점검에서 못 산 것은 안 셈), 보류의 R 은 그 보류 줄의 '샀다면'."""
+    """AI 의견이 맞았나: go 는 R > 0, 보류는 R <= 0 이면 맞음. R 은 그 종목의 그날 실제 거래 (AI 는 막지 않으므로 보류 의견이어도 산다). 뒤 점검에서 못 산 것은 안 셈."""
     d = Path(state_subdir)
-    trade, veto = {}, {}
+    trade: dict = {}
     for r in journal.read(d / "journal.jsonl"):
         if not isinstance(r, dict) or r.get("pnl_r") is None or r.get("paper") is False:
             continue
-        k = (r.get("date"), r.get("symbol"))
         if r.get("kind") == "trade":
-            trade.setdefault(k, r)
-        elif r.get("kind") == "whatif" and str(r.get("reject_reason") or "").startswith("AI 보류"):
-            veto.setdefault(k, r)
+            trade.setdefault((r.get("date"), r.get("symbol")), r)
     rs: dict[bool, list[float]] = {True: [], False: []}
     for g in journal.read(d / "ai-gate.jsonl"):
         if not isinstance(g, dict) or not isinstance(g.get("go"), bool):
             continue
         k = (g.get("date"), g.get("symbol"))
-        hit = (trade if g["go"] else veto).get(k)
+        hit = trade.get(k)
         v = journal._f((hit or {}).get("pnl_r"))
         if v is not None:
             rs[g["go"]].append(v)
@@ -161,47 +158,55 @@ class Gate:
         self.notifier = notifier
         self.ask = ask
         self._warned: str | None = None
+        self._asked: set[tuple[str, str]] = set()
+        self._one = threading.Lock()  # claude 는 한 번에 하나만
 
-    def review(self, date: str, symbol: str, facts: dict, timeout: float = TIMEOUT,
-               wait: Callable[[], None] = lambda: None) -> str | None:
-        """None = 사도 됨 (AI 가 go 했거나 답을 못 함). 문자열 = 건너뛸 사유."""
-        for r in journal.read(self.path):  # 같은 날 같은 종목은 한 번만 묻는다: 보류가 다음 스캔에서 뒤집히지 않게
-            if isinstance(r, dict) and r.get("date") == date and r.get("symbol") == symbol:
-                return _veto(r)
-        try:  # 통계를 못 만들어도 토론은 그대로
-            basis = history(journal.read(self.path.parent / "journal.jsonl"))
-        except Exception:  # noqa: BLE001
-            log.exception("AI 토론 통계 실패")
-            basis = []
-        if basis:
-            facts = {**facts, "history": basis}
-        t0 = time.monotonic()
-        try:
-            if timeout < MIN_TIME:
-                raise RuntimeError("후보 처리 시간이 모자람")
-            ans = self.ask(self.market, json.dumps({"symbol": symbol, **facts}, ensure_ascii=False, default=str),
-                           min(timeout, TIMEOUT), wait)
-        except Exception as e:  # noqa: BLE001 — AI 문제로 봇이 멈추지 않게: 규칙대로
-            log.warning("%s AI 토론 없음 (%.1f초): %s", symbol, time.monotonic() - t0, e)
-            if self._warned != date:
-                self._warned = date
-                try:
-                    self.notifier.send(Message(f"[{MARKETS[self.market]} 단타] AI 토론이 안 돼 규칙대로 삽니다", [
-                        str(e)[:300], "로그인 문제면 이 PC 에서 claude auth login"], "warn"))
-                except Exception:  # noqa: BLE001
-                    log.warning("AI 토론 알림 실패")
+    def review(self, date: str, symbol: str, facts: dict) -> threading.Thread | None:
+        """토론을 뒤에서 시작하고 바로 돌아온다. 같은 날 같은 종목은 한 번만 묻는다. 돌려주는 스레드는 테스트용."""
+        key = (date, symbol)
+        if key in self._asked:
             return None
-        row = {"date": date, "symbol": symbol, "go": ans["decision"] == "go", **{k: ans[k][:400] for k in KEYS}, "basis": basis}
-        log.info("%s AI 토론 %.1f초: %s", symbol, time.monotonic() - t0, "진입" if row["go"] else "보류")
+        self._asked.add(key)
+        t = threading.Thread(target=self._run, args=(date, symbol, facts), daemon=True, name=f"ai-{symbol}")
         try:
-            journal.append(self.path, row, fields=None)
-        except Exception:  # noqa: BLE001
-            log.exception("AI 토론 기록 실패")
-        return _veto(row)
+            t.start()
+        except RuntimeError:
+            log.exception("AI 토론 시작 실패")
+            return None
+        return t
 
-
-def _veto(row: dict) -> str | None:
-    return None if row.get("go") is not False else f"AI 보류: {row.get('conclusion') or ''}"[:300]
+    def _run(self, date: str, symbol: str, facts: dict) -> None:
+        with self._one:
+            if any(isinstance(r, dict) and r.get("date") == date and r.get("symbol") == symbol
+                   for r in journal.read(self.path)):  # 재시작 전에 이미 물은 종목
+                return
+            try:  # 통계를 못 만들어도 토론은 그대로
+                basis = history(journal.read(self.path.parent / "journal.jsonl"))
+            except Exception:  # noqa: BLE001
+                log.exception("AI 토론 통계 실패")
+                basis = []
+            if basis:
+                facts = {**facts, "history": basis}
+            t0 = time.monotonic()
+            try:
+                ans = self.ask(self.market, json.dumps({"symbol": symbol, **facts}, ensure_ascii=False, default=str),
+                               TIMEOUT, lambda: None)
+            except Exception as e:  # noqa: BLE001
+                log.warning("%s AI 토론 없음 (%.1f초): %s", symbol, time.monotonic() - t0, e)
+                if self._warned != date:
+                    self._warned = date
+                    try:
+                        self.notifier.send(Message(f"[{MARKETS[self.market]} 단타] AI 의견을 못 받았습니다 (매매는 규칙대로)", [
+                            str(e)[:300], "로그인 문제면 이 PC 에서 claude auth login"], "warn"))
+                    except Exception:  # noqa: BLE001
+                        log.warning("AI 토론 알림 실패")
+                return
+            row = {"date": date, "symbol": symbol, "go": ans["decision"] == "go", **{k: ans[k][:400] for k in KEYS}, "basis": basis}
+            log.info("%s AI 토론 %.1f초: %s", symbol, time.monotonic() - t0, "진입" if row["go"] else "보류")
+            try:
+                journal.append(self.path, row, fields=None)
+            except Exception:  # noqa: BLE001
+                log.exception("AI 토론 기록 실패")
 
 
 def latest_proposal(state_subdir: Path) -> dict | None:

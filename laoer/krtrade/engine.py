@@ -357,11 +357,7 @@ class KrTrader:
                      "stop_rule": plan.get("stop_label"), "target_r": plan.get("target_r"),
                      "timemachine": sim.get("verdict"), "timemachine_stats": self._tm_stats(c),
                      "disclosures": [str(i.get("report") or "")[:200] for i in items[:8]]}
-            # 답을 기다리는 동안에도 든 종목의 손절을 본다. 위험 점검·시간·현재가는 이 뒤에 다시 본다
-            why = self.gate.review(self.st["day"], sym, facts, wait=lambda: self._watch_every(self.kt.watch_sec))
-            if why:
-                self._reject(c, why)
-                return
+            self.gate.review(self.st["day"], sym, facts)  # 기다리지 않음: 의견만 기록
         self._write_inputs(now)
         ok, reasons, warnings = self.skill.risk_again(c["dir"])
         if not ok:

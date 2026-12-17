@@ -1,4 +1,4 @@
-"""사기 직전 AI 토론: 보류·진입·답 없음·같은 종목 한 번만·claude 호출 인자."""
+"""사기 직전 AI 토론 (의견만): 기록·답 없음·같은 종목 한 번만·claude 호출 인자."""
 import json
 import tempfile
 import unittest
@@ -35,27 +35,26 @@ class GateTest(unittest.TestCase):
             return result
         return aigate.Gate("kr", self.dir, self.notes, ask=ask)
 
-    def test_skip_vetoes_and_sticks(self):
+    def review(self, g, symbol="005930"):
+        t = g.review("2026-12-18", symbol, {})
+        if t:
+            t.join(10)
+
+    def test_opinion_recorded_once(self):
         g = self.gate(answer("skip"))
-        self.assertEqual(g.review("2026-12-18", "005930", {}), "AI 보류: 이유")
-        self.assertEqual(g.review("2026-12-18", "005930", {}), "AI 보류: 이유")
+        self.review(g)
+        self.review(g)
+        self.review(self.gate(answer("skip")))  # 재시작 뒤에도 다시 묻지 않음
         self.assertEqual(self.calls, 1)
-        self.assertEqual(journal.public([{"reject_reason": "AI 보류: 이유"}])[0]["reject_reason"], "AI 보류")
-        self.assertEqual(aigate.public(self.dir)[0]["bear"], "거래량 약함")
+        [row] = aigate.public(self.dir)
+        self.assertEqual((row["go"], row["bear"]), (False, "거래량 약함"))
 
-    def test_go_allows(self):
-        self.assertIsNone(self.gate(answer("go")).review("2026-12-18", "005930", {}))
-
-    def test_failure_allows_and_notifies_once_a_day(self):
+    def test_failure_records_nothing_and_notifies_once_a_day(self):
         g = self.gate(RuntimeError("75초 안에 답 없음"))
-        self.assertIsNone(g.review("2026-12-18", "005930", {}))
-        self.assertIsNone(g.review("2026-12-18", "000660", {}))
+        self.review(g)
+        self.review(g, "000660")
         self.assertEqual(len(self.notes.sent), 1)
         self.assertEqual(aigate.public(self.dir), [])
-
-    def test_no_time_left_does_not_call(self):
-        self.assertIsNone(self.gate(answer("skip")).review("2026-12-18", "005930", {}, timeout=5))
-        self.assertEqual(self.calls, 0)
 
     def test_command_has_no_tools_no_mcp(self):
         cmd = aigate.command("claude", "us")
@@ -146,8 +145,8 @@ class StatsTest(unittest.TestCase):
             seen.append(json.loads(prompt))
             return answer("go")
 
-        aigate.Gate("kr", self.dir, Notes(), ask=ask).review("d", "X", {})
-        aigate.Gate("us", self.dir / "other", Notes(), ask=ask).review("d", "X", {})
+        aigate.Gate("kr", self.dir, Notes(), ask=ask).review("d", "X", {}).join(10)
+        aigate.Gate("us", self.dir / "other", Notes(), ask=ask).review("d", "X", {}).join(10)
         self.assertIn("history", seen[0])
         self.assertNotIn("history", seen[1])
         self.assertEqual(journal.read(self.dir / "ai-gate.jsonl")[0]["basis"], seen[0]["history"])
@@ -156,16 +155,16 @@ class StatsTest(unittest.TestCase):
     def test_stats_failure_still_debates(self):
         with mock.patch.object(aigate, "history", side_effect=ValueError("깨짐")), self.assertLogs("laoer.aigate", "ERROR"):
             g = aigate.Gate("kr", self.dir, Notes(), ask=lambda *a: answer("skip"))
-            self.assertEqual(g.review("d", "X", {}), "AI 보류: 이유")
+            g.review("d", "X", {}).join(10)
+        self.assertFalse(aigate.public(self.dir)[0]["go"])
 
-    def test_score_joins_trade_or_veto_whatif(self):
+    def test_score_uses_actual_trades_only(self):
         self.assertIsNone(aigate.score(self.dir))
         for sym, go in (("T", True), ("W", True), ("V", False), ("N", True)):
             journal.append(self.dir / "ai-gate.jsonl", {"date": "d", "symbol": sym, "go": go}, fields=None)
         self.add("trade", "T", "1.5")
         self.add("whatif", "W", "-1", "현재가 없음")  # go 였지만 뒤 점검에서 못 산 것
-        self.add("whatif", "V", "2", "늦은 신호")
-        self.add("whatif", "V", "-1", "AI 보류: x")
+        self.add("trade", "V", "-1")
         s = aigate.score(self.dir)
         self.assertEqual((s["n"], s["hits"]), (2, 2))
         self.assertEqual(s["go"], {"n": 1, "avgR": 1.5})
