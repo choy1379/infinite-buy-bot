@@ -88,7 +88,7 @@ node tools/office.mjs <pa 폴더> .                                             
 | `trader.png` 4행 (의자에 앉아 타이핑, 5프레임) | `create_image_pro` → `animate_image` | image `0522d1d2-0c53-4a3d-8fc8-6cd7bccc6317`, `bb5acea8-ae97-442b-8fc9-f923a0688285` |
 | `chair.png` (빈 의자) | `edit_image_pro_flash` + 남은 신발 픽셀 지움 | image `0ce36caa-497c-4044-b3b1-2ad3c03144e2` |
 
-## 탑다운 사무실 v2 (`topdown/v2/`, `?topdown=1` 에서만)
+## 탑다운 사무실 v2 (`topdown/v2/`, 기본 화면. 백업: `?cutaway=1` 단면, `?cutaway=0` 옛 탑다운)
 
 2026-12-17 PixelLab MCP 로 생성 ([PixelLab 이용약관](https://pixellab.ai/termsofservice)). 사용자가 준 샘플 이미지의 일부를 참조 이미지로 넣었다. 위의 블록 슬롯(`topdown-slots.md`)과 `topdown/test/`·`topdown/live/` 는 이 v2 로 대체됐다.
 
