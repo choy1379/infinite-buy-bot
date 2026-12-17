@@ -145,6 +145,7 @@ class KrTrader:
             if price is None:
                 self._warn("시세 없음", f"{pos['symbol']} 현재가가 비어 있습니다 (손절 감시 중)")
                 continue
+            pos["last"], pos["last_at"] = int(price), now.isoformat(timespec="seconds")  # 화면 '현재가'용 (매매 판단엔 안 씀)
             pos["low"] = int(min(Decimal(pos.get("low", pos["entry"])), price))
             pos["high"] = int(max(Decimal(pos.get("high", pos["entry"])), price))
             flat = pos["date"] != now.date().isoformat() or now >= _at(now, pos["flat_by"])
@@ -170,6 +171,10 @@ class KrTrader:
                                   "order_id": pos["id"] + "-X", "paper": True})
         self.st["closed"].append({"date": now.date().isoformat(), "symbol": pos["symbol"], "reason": reason, "pnl": pnl,
                                   "pnl_r": pnl_r, "id": pos["id"]})
+        # 화면 '최근 거래'용 금액 기록 (비밀번호 안에서만 보임). closed 는 날이 바뀌면 지워져서 따로 둔다
+        self.st["trades"] = (self.st.get("trades") or [])[-29:] + [{
+            "date": now.date().isoformat(), "symbol": pos["symbol"], "qty": qty, "entry": entry, "exit": fill,
+            "pnl": pnl, "reason": reason}]
         journal.append(self.journal_path, {
             "kind": "trade", "paper": True, "date": pos["date"], "symbol": pos["symbol"], "setup": "orb",
             "entry_time": pos["entry_time"], "entry_evidence": pos.get("evidence"), "timemachine_odds": pos.get("odds"),

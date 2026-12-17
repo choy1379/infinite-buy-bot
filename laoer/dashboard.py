@@ -91,15 +91,17 @@ def live_account_fetcher(toss, password: str):
     return fetch
 
 
-def live_daytrade_fetcher(state_dir, dt, password: str):
+def live_daytrade_fetcher(state_dir, dt, password: str, kt=None):
     """/api/daytrade 용: 공개 단타 기록(금액 없음) + 보유 상세(현재가·진입·손절·목표)를 대시보드 비밀번호로 암호화한 secret.
     엔진이 watch_sec 마다 적는 현재가를 화면이 짧게 받아 가게 (dashboard.json 은 최대 5분 늦음)."""
     salt = os.urandom(16)
 
     def fetch() -> dict | None:
         pub = daytrade_public(state_dir, dt)
+        if pub is not None:
+            pub["krtradeLog"] = krtrade_public(state_dir, kt)
         if pub is not None and password:
-            body = {"daytrade": daytrade_view(state_dir, dt), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+            body = {"daytrade": daytrade_view(state_dir, dt), "krtrade": krtrade_view(state_dir, kt), "at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
             pub["secret"] = encrypt(password, json.dumps(body, ensure_ascii=False).encode("utf-8"), salt=salt)
         return pub
 
@@ -330,6 +332,29 @@ def krtrade_public(state_dir, kt) -> dict | None:
     }
 
 
+def krtrade_view(state_dir, kt) -> dict | None:
+    """국장 단타(모의) 금액: 장부·보유 현재가·손절·목표·최근 거래. 금액이라 secret 쪽에만 넣는다."""
+    if kt is None or not kt.enabled:
+        return None
+    try:
+        eng = json.loads((Path(state_dir) / "krtrade" / "engine.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    day, names = eng.get("day"), eng.get("names") or {}
+    pos = [p for p in eng.get("positions") or [] if isinstance(p, dict)]
+    trades = (eng.get("trades") or [])[::-1]
+    closed = [c for c in eng.get("closed") or [] if c.get("date") == day]
+    return {
+        "budget": kt.budget_krw,
+        "equity": int(eng.get("cash", kt.budget_krw)) + sum(int(p["qty"]) * int(p.get("last") or p["entry"]) for p in pos),
+        "cash": int(eng.get("cash", kt.budget_krw)),
+        "date": day, "todayPnl": sum(int(c.get("pnl") or 0) for c in closed), "closedToday": len(closed),
+        "positions": [{k: p.get(k) for k in ("symbol", "name", "qty", "entry", "stop", "target", "entry_time", "flat_by", "last", "last_at")}
+                      for p in pos],
+        "trades": [{**t, "name": names.get(t.get("symbol"))} for t in trades],
+    }
+
+
 JOURNAL_JSON, JOURNAL_CSV = "daytrade-journal.json", "daytrade-journal.csv"
 
 
@@ -523,6 +548,7 @@ def build_payload(
             "tax": tax,
             "fx": _s(fx),
             "daytrade": daytrade_view(cfg.run.state_dir, getattr(cfg, "daytrade", None)),
+            "krtrade": krtrade_view(cfg.run.state_dir, getattr(cfg, "krtrade", None)),
             "cycle": None if not cycle else {k: cycle.get(k) for k in ("seed", "unit", "bought", "sold", "fees", "adopted")},
             "days": sec_days,
             "history": history_sec,
@@ -692,7 +718,8 @@ class Dashboard:
     def _daytrade(bot) -> list:
         # 공개 기록(감시 현황·건너뛴 후보 등)도 비교: 장부가 그대로여도 5분 봉마다 바뀌는 감시 현황이 올라가게
         sd, dt = bot.cfg.run.state_dir, getattr(bot.cfg, "daytrade", None)
-        return [daytrade_view(sd, dt), daytrade_public(sd, dt), krtrade_public(sd, getattr(bot.cfg, "krtrade", None))]
+        kt = getattr(bot.cfg, "krtrade", None)
+        return [daytrade_view(sd, dt), daytrade_public(sd, dt), krtrade_public(sd, kt), krtrade_view(sd, kt)]
 
     def refresh_account(self, bot) -> None:
         """계좌 전체·현금만 가볍게 조회해서, 마지막으로 올린 것과 다르면 대시보드를 다시 올린다.

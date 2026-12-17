@@ -202,6 +202,31 @@ class KrEngineTest(unittest.TestCase):
         self.assertEqual(krtrade_public(Path(self.tmp.name), kt())["names"], {"035720": "카카오"})
         self.assertIsNone(krtrade_public(Path(self.tmp.name), kt(enabled=False)))
 
+    def test_holding_price_and_money_only_in_secret(self):
+        from laoer.dashboard import decrypt, krtrade_public, krtrade_view, live_daytrade_fetcher
+        sd = Path(self.tmp.name)
+        self.skill.prices["005930"] = D("72300")
+        self.run_scan(cand())
+        self.skill.prices["005930"] = D("72900")
+        self.eng.tick()
+        v = krtrade_view(sd, kt())
+        [p] = v["positions"]
+        self.assertEqual((p["last"], p["entry"], p["qty"]), (72900, 72300, 50))
+        self.assertEqual(v["equity"], self.eng.st["cash"] + 50 * 72900)
+        self.assertNotIn("72900", json.dumps(krtrade_public(sd, kt())))
+        dt = type("DT", (), {"enabled": True, "dry_run": True, "budget_usd": D(1), "max_trades_per_day": 1,
+                             "max_daily_loss": D(1), "min_volume_x": D(0)})()
+        live = live_daytrade_fetcher(sd, dt, "pw-12345678", kt())()
+        box = live.pop("secret")
+        self.assertNotIn("72900", json.dumps(live))
+        self.assertEqual(json.loads(decrypt("pw-12345678", box))["krtrade"]["positions"][0]["last"], 72900)
+        self.skill.prices["005930"] = D("73600")
+        self.eng.tick()
+        [t] = krtrade_view(sd, kt())["trades"]
+        self.assertEqual((t["symbol"], t["name"], t["qty"], t["entry"], t["exit"], t["reason"]), ("005930", "삼성전자", 50, 72300, 73500, "target"))
+        self.assertEqual(t["pnl"], self.eng.st["closed"][-1]["pnl"])
+        self.assertIsNone(krtrade_view(sd, kt(enabled=False)))
+
     def test_state_survives_restart(self):
         self.skill.prices["005930"] = D("72300")
         self.run_scan(cand())

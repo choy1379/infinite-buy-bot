@@ -788,7 +788,7 @@
       secret = await decrypt(pw, data.secret);
       if (acctData && new Date(acctData.at) > new Date(data.updatedAt)) applyLive(acctData);   // 1분마다 다시 받는 스냅샷이 더 새 실시간 값을 덮지 않게
       else acctWait = true;   // 실시간 값 오기 전까진 스냅샷 숫자를 흐리게 (못 받으면 pollAccount가 풂)
-      if (dtSecret && dtSecretAt > new Date(data.updatedAt)) secret.daytrade = dtSecret;   // 단타 보유 현재가도 같은 이유
+      if (dtSecret && dtSecretAt > new Date(data.updatedAt)) { secret.daytrade = dtSecret; if (krSecret) secret.krtrade = krSecret; }   // 단타(미장·국장) 보유 현재가도 같은 이유
       password = pw;
       useTunnel(secret.liveUrl);
       el('lock').hidden = true;
@@ -809,7 +809,7 @@
   });
 
   function lockAgain() {
-    secret = null; password = null; dtSecret = null; dtSecretAt = null; acctLive = null; acctOk = false; acctData = null; acctWait = false; clearTimeout(acctTimer);
+    secret = null; password = null; dtSecret = null; krSecret = null; dtSecretAt = null; acctLive = null; acctOk = false; acctData = null; acctWait = false; clearTimeout(acctTimer);
     try { localStorage.removeItem(PW_KEY); } catch (e) {}
     el('pw').value = '';
     el('lock').hidden = false;
@@ -1432,7 +1432,7 @@
   // ---- 단타 탭 실시간: 봇 PC의 /api/daytrade(공개 기록, 금액 없음)를 탭을 보는 동안 15초마다 (보유 중엔 5초).
   //      잠금을 풀었으면 같이 오는 암호문(secret)을 풀어 보유 현재가·손절·목표도 갱신. 안 되면 올려둔 기록(최대 약 5분 늦음) 그대로
   const DT_MS = 15000, DT_HOLD_MS = 5000;  // 봇 PC 캐시 5초, 엔진이 현재가를 watch_sec(5초)마다 적음
-  let dtTimer = null, dtLiveAt = null, dtLive = null, dtSecretAt = null, dtSecret = null;
+  let dtTimer = null, dtLiveAt = null, dtLive = null, dtSecretAt = null, dtSecret = null, krLive = null, krSecret = null;
   async function pollDaytrade() {
     clearTimeout(dtTimer);
     if (DEMO || document.hidden || el('tab-daytrade').hidden || !data || !data.daytrade) return;
@@ -1441,18 +1441,20 @@
       if (res.status === 404) return;   // 봇 PC 페이지/터널이 아님 → 올려둔 기록만
       const j = await res.json();
       if (res.ok && j && Array.isArray(j.trades)) {
-        const box = j.secret; delete j.secret;
+        const box = j.secret, K = j.krtradeLog; delete j.secret; delete j.krtradeLog;
+        if (K) data.krtradeLog = krLive = K;
         data.daytradeLog = dtLive = j; dtLiveAt = new Date();
         if (box && password && secret) {
           try {
             const s = await decrypt(password, box);
             if (password && secret && s && s.daytrade) { secret.daytrade = dtSecret = s.daytrade; dtSecretAt = new Date(); }
+            if (password && secret && s && s.krtrade) secret.krtrade = krSecret = s.krtrade;
           } catch (e) {}   // 비밀번호가 바뀐 봇 등: 올려둔 금액 데이터 그대로
         }
         renderDaytrade();
       }
     } catch (e) {}
-    dtTimer = setTimeout(pollDaytrade, plist(data.daytradeLog).length ? DT_HOLD_MS : DT_MS);
+    dtTimer = setTimeout(pollDaytrade, plist(data.daytradeLog).length || plist(data.krtradeLog).length ? DT_HOLD_MS : DT_MS);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollDaytrade(); });
   for (const t of TABS) el(`tabbtn-${t}`).addEventListener('click', () => showTab(t, true));
@@ -1766,6 +1768,9 @@
           { symbol: '005930', side: 'BUY', qty: '10', price: '61200', currency: 'KRW', at: '2026-10-02T01:10:00Z' },
         ], open: qty ? { TECL: { qty: String(qty), costKrw: String(Math.round(qty * avg * 1395)), costUsd: (qty * avg).toFixed(2) } } : {} },
         fx: '1380',
+        krtrade: { budget: 5000000, equity: 5041500, cash: 1380000, date: '2026-12-16', todayPnl: 12300, closedToday: 1,
+          positions: [{ symbol: '005930', name: '삼성전자', qty: 50, entry: 72400, stop: 71700, target: 73600, entry_time: '10:21', flat_by: '15:15', last: 73050, last_at: '2026-12-16T11:02:05' }],
+          trades: [{ date: '2026-12-16', symbol: '035420', qty: 12, entry: 214500, exit: 219000, pnl: 46800, reason: 'target' }] },
         daytrade: { paper: true, status: 'active', budget: '4440', equity: '4444.20', realized: '4.20', date: '2026-12-16', entries: 1, skipped: 4, maxTrades: 3, maxDailyLoss: '150', todayPnl: '12.30',
           positions: [{ symbol: 'SHOP', qty: 17, entry: '171.13', stop: '168.24', target: '175.89', last: '172.40', last_at: new Date().toISOString() },
                       { symbol: 'TSLA', qty: 5, entry: '400.10', stop: '398.00', target: '404.30',
@@ -2756,7 +2761,7 @@
       <p class="muted" style="margin:6px 0 0;font-size:0.78rem">사는 가격 = 장 시작 뒤 첫 15분 동안의 고점. 거래량 배수는 마지막 5분봉 ÷ 첫 15분의 5분 평균이고, 국장 규칙의 진입 조건은 아니에요. 실제로 살지는 타임머신·DART 공시·위험 점검까지 거쳐 정해요.</p>`;
   }
   // 국장 탭 전체 (공개 krtradeLog 만: 종목·서울 시각·사유 분류·R·%, 금액·수량 없음). 미장 탭과 같은 카드 순서, 미장 데이터와 섞지 않음
-  function krTabHtml(K) {
+  function krTabHtml(K, v) {
     if (!K) return '<section class="card"><h2>국장 단타</h2><p class="muted" style="margin:0">국장 기록이 아직 없어요 (국장 봇이 꺼져 있거나 첫 기록 전)</p></section>';
     // 종목은 '삼성전자(005930)'로: 탭 입구에서 한 번 바꿔 아래 모든 카드(사무실·토론룸·표)가 같이 씀. 이름 모르면 코드만
     const NM = { ...(K.names || {}) }; (K.positions || []).forEach(p => { if (p.name) NM[p.symbol] = p.name; });
@@ -2773,19 +2778,46 @@
     // 최근 거래: journal 거래 줄 (예전 공개본이면 날짜별 복기 목록)
     const T = J ? J.filter(r => r.kind === 'trade').slice().reverse().slice(0, 30).map(r => ({ date: r.date, symbol: r.symbol, entry: r.entry_time, exit: r.exit_time, r: r.pnl_r, why: KR_EXIT[r.exit_reason] || r.exit_reason }))
       : rc.flatMap(d => (d.list || []).map(t => ({ date: d.date, symbol: t.symbol, entry: t.entry, exit: '', r: t.r, why: t.exit })));
+    const basisRow = t => { const j = (J || []).find(r => r.kind === 'trade' && r.date === t.date && r.symbol === t.symbol && r.entry_time === t.entry);
+      return j ? `<tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pb(j.entry_evidence, { stop_rule: j.stop_rule, target_r: j.target_r })}</td></tr>` : ''; };
+    // 잠금 해제(v = secret.krtrade): 미장 탭과 같은 장부·현재가·손절·목표. 금액은 secret 에서만
+    const won = x => money(x, 'KRW'), rel = (x, base) => num(x) !== null && num(base) ? num(x) / num(base) - 1 : null;
+    const hold = v ? v.positions.map(p => {
+      const now = p.last || null, q = (K.positions || []).find(x => x.symbol === lab(p.symbol));
+      return `<dl class="kv" style="margin-bottom:6px">
+        <div><dt>종목</dt><dd class="mono">${esc(lab(p.symbol))} ${qty(p.qty)}주</dd></div>
+        <div><dt>진입</dt><dd class="mono">${won(p.entry)} <small class="muted">${esc(p.entry_time || '')}</small></dd></div>
+        <div><dt>현재가</dt><dd class="mono">${now ? `${won(now)} <small class="${sign(rel(now, p.entry))}">진입 대비 ${pct(rel(now, p.entry))}</small> <small class="muted">${esc(String(p.last_at || '').slice(11, 19))}</small>` : '<span class="muted">아직 못 받음</span>'}</dd></div>
+        ${now ? `<div><dt>평가손익 <small class="muted">수수료·세금 전</small></dt><dd class="mono ${sign(now - p.entry)}">${sgnMoney((now - p.entry) * p.qty, 'KRW')}</dd></div>` : ''}
+        <div><dt>손절</dt><dd class="mono down">${won(p.stop)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.stop, now || p.entry))}</small></dd></div>
+        <div><dt>목표</dt><dd class="mono up">${won(p.target)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.target, now || p.entry))}</small></dd></div></dl>
+        ${now && p.target > p.stop ? (f => `<div class="gauge" role="img" aria-label="손절과 목표 사이 ${f}% 위치"><span style="width:${f}%"></span></div><div class="gl"><span class="down">손절</span><span class="up">목표</span></div>`)(Math.round(Math.max(0, Math.min(1, (now - p.stop) / (p.target - p.stop))) * 100)) : ''}
+        <div class="muted" style="font-size:0.85rem;margin:0 0 10px">${q ? pb(q.evidence, q) : '근거 기록 없음'}</div>`; }).join('')
+      : pos.map(p => `<div style="margin-bottom:6px"><div><strong>${nm(p.symbol)}</strong> <span class="muted mono">${esc(p.entry_time || '?')} 진입</span></div>
+        <div class="muted" style="font-size:0.85rem">${pb(p.evidence, p)}</div></div>`).join('');
+    const nHold = v ? v.positions.length : pos.length, ret = v && num(v.budget) ? v.equity / v.budget - 1 : null;
+    const money4 = !v ? '' : `<dl class="kv" style="margin-top:8px">
+        <div><dt>장부 <small class="muted">보유는 현재가로</small></dt><dd class="mono">${won(v.equity)} <small class="${sign(ret)}">${pct(ret)}</small></dd></div>
+        <div><dt>예산</dt><dd class="mono">${won(v.budget)}</dd></div>
+        <div><dt>현금</dt><dd class="mono">${won(v.cash)}</dd></div>
+        <div><dt>${v.date ? md(v.date) : '오늘'} 실현 손익</dt><dd class="mono ${sign(v.todayPnl)}">${sgnMoney(v.todayPnl, 'KRW')} <small class="muted">청산 ${v.closedToday}건</small></dd></div></dl>`;
+    const vt = v && v.trades.length ? `<div class="table-wrap" style="margin-top:8px"><table>
+        <thead><tr><th>날짜</th><th>종목</th><th class="num">수량</th><th class="num">산 가격 → 판 가격</th><th class="num">손익</th><th>사유</th></tr></thead><tbody>
+        ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(lab(t.symbol))}</td><td class="num mono">${qty(t.qty)}</td>
+          <td class="num mono">${won(t.entry)} → ${won(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${sgnMoney(t.pnl, 'KRW')}</td><td>${esc(KR_EXIT[t.reason] || t.reason || '')}</td></tr>`).join('')}
+        </tbody></table></div>` : '';
     return `${krOfficeHtml(K)}${debateHtml(null, null, K)}
       <section class="card">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">국장 단타 기록</h2><span class="pill idle">모의</span></div>
-        <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · 국장은 모의투자라 금액·수량은 보이지 않아요 · 시각은 서울</p>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill idle">모의</span></div>
+        <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>${money4}
       </section>
-      <section class="card"><h2>보유 <small class="muted">${pos.length ? `${pos.length}종목` : ''}</small></h2>${pos.length ? pos.map(p => `<div style="margin-bottom:6px"><div><strong>${nm(p.symbol)}</strong> <span class="muted mono">${esc(p.entry_time || '?')} 진입</span></div>
-        <div class="muted" style="font-size:0.85rem">${pb(p.evidence, p)}</div></div>`).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}</small></h2>${nHold ? hold : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       <section class="card"><h2>감시 현황 <small class="muted">시각은 서울</small></h2>
         <div id="kr-pulse" style="margin:0 0 8px;font-size:0.85rem">${krPulseHtml()}</div>${krWatchHtml(K.watch)}</section>
       <section class="card"><h2>최근 거래</h2>${T.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
-          ${T.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.entry || '?')}${t.exit ? ` → ${esc(t.exit)}` : ''}</td><td class="num">${rr(t.r)}</td><td>${esc(t.why || '')}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>
+          ${T.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.entry || '?')}${t.exit ? ` → ${esc(t.exit)}` : ''}</td><td class="num">${rr(t.r)}</td><td>${esc(t.why || '')}</td></tr>${basisRow(t)}`).join('')}
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}${vt}</section>
       <section class="card"><h2>일일 복기 <small class="muted">한국 거래일 · 시각은 서울</small></h2>${rc.length ? rc.map(d => `
         <div style="padding:8px 0;border-top:1px solid var(--line)"><div><strong>${md(d.date)}</strong> <span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계 ${rr(d.totalR)}`}</span></div>
           ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${rr(t.r)}`).join(' · ')}</div>` : ''}
@@ -3270,7 +3302,7 @@
         return;
       }
       const market = dtMarketNow();
-      box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog) : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
+      box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -3297,7 +3329,7 @@
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
     const market = dtMarketNow();
-    box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog) : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
+    box.innerHTML = dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
@@ -3360,6 +3392,7 @@
       const res = await fetch(`${source()}${source().includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       data = await res.json();
+      if (krLive && data.krtradeLog && Date.now() - dtLiveAt < 60000) data.krtradeLog = krLive;
       if (dtLive && data.daytradeLog && Date.now() - dtLiveAt < 60000) data.daytradeLog = dtLive;   // 방금 받은 실시간 단타 기록이 올려둔 것보다 새것
       if (data.daytrade) try {   // 공개 단타 journal: 없어도 나머지 화면은 그대로
         const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store' });

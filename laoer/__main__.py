@@ -253,7 +253,7 @@ def start_live(cfg: Config, bot: Bot, *, port: int | None = None, serve: bool = 
     try:
         account = live_account_fetcher(bot.toss, dash.password) if dash else None
         dt = getattr(cfg, "daytrade", None)
-        daytrade = live_daytrade_fetcher(cfg.run.state_dir, dt, dash.password if dash else "") if dt and dt.enabled else None
+        daytrade = live_daytrade_fetcher(cfg.run.state_dir, dt, dash.password if dash else "", cfg.krtrade) if dt and dt.enabled else None
         srv = LiveServer(bot.toss, cfg.symbol, host=cfg.live.host, port=port, dashboard_url=url, account=account,
                          market=Market(toss=bot.toss), daytrade=daytrade)
     except OSError as e:  # 포트가 이미 쓰이는 중 등 — 봇은 그대로 돈다
