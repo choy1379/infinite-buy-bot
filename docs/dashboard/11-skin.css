@@ -58,7 +58,11 @@
   .room .shelf > div:first-child, .room .shelf > div:last-child { height: 8px; background: #8a5a3a; }
   .room .books { display: flex; gap: 4px; align-items: end; padding: 0 4px; height: 20px; }
   .room .books i { width: 9px; }
-  .room .led { position: absolute; left: 0; right: 0; bottom: 16px; height: 24px; background: #0f1a33; overflow: hidden; display: flex; align-items: center; }
-  .room .led span { white-space: nowrap; display: inline-block; color: #8ff0a4; font-weight: 700; font-size: 12px; animation: px-led var(--dur, 30s) linear infinite; }
+  .room .led { position: absolute; left: 0; right: 0; bottom: 16px; height: 28px; background: #0f1a33; overflow: hidden; display: flex; align-items: center; }
+  .room .led span { white-space: nowrap; display: inline-block; color: #c3cde3; font-weight: 500; font-size: 14px; line-height: 28px; animation: px-led var(--dur, 30s) linear infinite; }
+  .room .led .li::after { content: "│"; margin: 0 16px; color: #4a5a80; }
+  .room .led i { font-style: normal; font-weight: 700; color: #fff; }
+  .room .led b { font-weight: 500; }
+  .room .led .up { color: #ff6b6b; } .room .led .down { color: #6aa8ff; }
   .room .sec { transform-box: view-box; transform-origin: 5.5px 5.5px; animation: px-spin 8s steps(8) infinite; }
 

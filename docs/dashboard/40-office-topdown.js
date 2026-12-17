@@ -8,12 +8,12 @@
     ((W && W.items) || []).forEach(it => { const v = num(it.pctOver); if (it.error || v === null) return;
       parts.push(`${it.symbol} ${it.spent ? '돌파함' : v > 0 ? `사는 가격 +${v.toFixed(2)}%` : `사는 가격까지 ${(-v).toFixed(2)}%`}`); });
     const run = el('track') && el('track').firstChild;
-    if (run) parts.push(run.textContent.replace(/\s+/g, ' ').trim());
-    const one = `${(parts.length ? parts : ['TECL 무한매수 · 단타 트레이딩룸']).join(' · ')} · `;
+    const items = [...(parts.length || run ? parts : ['TECL 무한매수 · 단타 트레이딩룸']).map(esc), ...(run ? [...run.children].map(c => c.innerHTML) : [])];
+    const one = items.map(h => `<span class="li">${h}</span>`).join('');
     if (box.dataset.t === one) return;
     box.dataset.t = one;
-    box.textContent = one + one;   // 두 번 이어 붙여 -50% 이동으로 끊김 없이 흐름
-    box.style.setProperty('--dur', `${Math.max(12, box.offsetWidth / 2 / 40).toFixed(0)}s`);
+    box.innerHTML = one + one;   // 두 번 이어 붙여 -50% 이동으로 끊김 없이 흐름
+    box.style.setProperty('--dur', `${Math.max(12, box.offsetWidth / 2 / 35).toFixed(0)}s`);
   }
   function tickClock() {
     const d = new Date(Date.now() + 9 * 3600e3), h = el('clk-h');

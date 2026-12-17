@@ -49,7 +49,7 @@
     if (heroSym) renderStats();
     if (!usWeekend()) pollPerp();   // 실시간 SOXL이 오면 10초 안 기다리고 바로
     fxHtml = (m.rows || []).filter(r => !r.error && !isCmp(r)).map(r =>
-      `<span>${esc(r.name)} <b>${fmt(r.price)}</b> <span class="${sign(r.change)}">${sgn(r.change, fmt(r.change))} (${sgn(r.pct, fmt(r.pct) + '%')})</span></span>`).join('');
+      `<span><i>${esc(r.name)}</i> <b>${fmt(r.price)}</b> <span class="${sign(r.change)}">${sgn(r.change, fmt(r.change))} (${sgn(r.pct, fmt(r.pct) + '%')})</span></span>`).join('');
     renderTicker();
   }
   function renderTicker() {
