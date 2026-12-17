@@ -31,7 +31,7 @@
     const b = cv.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) return;   // 스크롤로 화면 밖이어도
     OF.last = ts;
     if (!OF.nyAt || ts - OF.nyAt > 10000) { OF.ny = ofNy(undefined, OF.tz); OF.nyAt = ts; const ck = cv.closest('.office').querySelector('.of-clock'); if (ck) ck.textContent = ofClock(); }
-    if ((OF_CUT || OF_TD) && !OF.sky) { OF.sky = Object.assign(document.createElement('canvas'), { id: OF === OF_KR ? 'skyk' : 'skyc', width: (OF_TD ? TD_WIN[2] / 2 : CUT_W) * OF_X, height: (OF_TD ? TD_WIN[3] / 2 : 90) * OF_X }); OF.sky.dataset.cut = 1; }   // 단면: 통창 안에 그릴 도시 (화면에 안 붙임)
+    if ((OF_CUT || OF_TD) && !OF.sky) { OF.sky = Object.assign(document.createElement('canvas'), { id: OF === OF_KR ? 'skyk' : 'skyc', width: (OF_TD ? TD_WIN[2] : CUT_W) * OF_X, height: (OF_TD ? TD_WIN[3] : 90) * OF_X }); OF.sky.dataset.cut = 1; }   // 단면: 통창 안에 그릴 도시 (화면에 안 붙임)
     (OF_TD ? tdSky : ofSky)(OF_CUT || OF_TD ? OF.sky : cv.closest('.office').querySelector('.of-sky'));   // 매 프레임: 목록이 다시 그려져 새 캔버스가 생겨도 바로 채움 (분이 같으면 그냥 넘어감)
     if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; [...OF.chars, OF.cat].forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
     else { OF.t++; ofLife(); OF.chars.forEach(c => ofMove(c, OF_SPEED)); ofMove(OF.cat, OF_SPEED / 2); }

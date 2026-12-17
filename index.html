@@ -2347,37 +2347,23 @@
     for (let k = 1; k < 5; k++) px(X + k * W / 5 - 3, Y, 6, H, '#3b2a22');   // 창살
     px(X, Y + 38, W, 4, '#3b2a22');
   }
-  // 창밖 스카이라인: skyline.png (CC0, 360×62 흰 실루엣 3줄) 를 그 사무실 시각 색으로 칠하고 창문 불을 찍음. 못 받으면 ofSky 그림.
+  // 창밖 스카이라인: PixelLab 낮·밤 두 장 (720×128, 위 4px 는 창 높이에 맞춰 버림). 새벽·노을은 낮 그림에 색을 곱함. 못 받으면 ofSky 그림.
   // 다른 주소(8765)에서는 그림이 cross-origin 이라 이 캔버스에 getImageData 를 쓰면 안 됨
   let TD_SKY = null;
   function tdSky(cv) {
-    if (!TD_SKY) { TD_SKY = new Image();
-      TD_SKY.onload = () => { [OF_US, OF_KR].forEach(S => { if (S.sky) delete S.sky.dataset.m; }); ['ofc', 'ofk'].forEach(id => { const c = el(id); if (c) delete c.dataset.drawn; }); };
-      TD_SKY.src = `${OF_ART}topdown/v2/skyline.png`; }
-    if (!TD_SKY.naturalWidth) return ofSky(cv);
+    if (!TD_SKY) TD_SKY = ['day', 'night'].map(n => { const im = new Image();
+      im.onload = () => { [OF_US, OF_KR].forEach(S => { if (S.sky) delete S.sky.dataset.m; }); ['ofc', 'ofk'].forEach(id => { const c = el(id); if (c) delete c.dataset.drawn; }); };
+      im.src = `${OF_ART}topdown/v2/skyline-${n}.png`; return im; });
+    const h = OF.ny[1] / 60, night = h < 6 || h >= 19, im = TD_SKY[+night];
+    if (!im.naturalWidth) return ofSky(cv);
     if (cv.dataset.m === String(OF.ny[1])) return;
     cv.dataset.m = OF.ny[1];
-    const W = TD_WIN[2] / 2, H = TD_WIN[3] / 2, h = OF.ny[1] / 60, night = h < 6 || h >= 19, kr = cv.id === 'skyk';
-    const [sky, tint, lamp, lit] = night ? [['#070b22', '#2a2c5e'], ['#2b3163', '#1a1f45', '#0d1029'], '#ffd27a', h >= 19 ? [.16, .28, .38] : [.05, .09, .14]]
-      : h < 8 ? [['#e8957a', '#f7d9a8'], ['#d59c9e', '#9a7290', '#584569'], '#ffe0a0', [.03, .06, .09]]
-      : h < 17 ? [['#5aa7e0', '#c4e6f7'], ['#a3c8e3', '#769cbf', '#486a90'], '#d6e8f6', [.05, .09, .12]]
-      : [['#b9546a', '#f2b57a'], ['#b87480', '#7a4b6d', '#3b2a50'], '#ffc978', [.08, .15, .22]];
-    let s = kr ? 7 : 3; const rnd = () => (s = s * 16807 % 2147483647) / 2147483647;
-    const g = cv.getContext('2d'), px = (c, x, y, w, hh, col) => { c.fillStyle = col; c.fillRect(x, y, w, hh); };
+    const g = cv.getContext('2d'), W = TD_WIN[2], H = TD_WIN[3], kr = cv.id === 'skyk';
     g.setTransform(OF_X, 0, 0, OF_X, 0, 0); g.imageSmoothingEnabled = false;
-    const gr = g.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, sky[0]); gr.addColorStop(1, sky[1]); px(g, 0, 0, W, H, gr);
-    if (night) { for (let i = 0; i < 40; i++) px(g, rnd() * W | 0, rnd() * 28 | 0, 1, 1, i % 3 ? '#8f97c4' : '#fff8e7'); px(g, 300, 5, 6, 8, '#ece6c2'); px(g, 299, 6, 8, 6, '#ece6c2'); px(g, 301, 6, 2, 2, '#fff8e7'); }
-    else if (h >= 8 && h < 17) { px(g, 300, 5, 6, 8, '#ffe27a'); px(g, 299, 6, 8, 6, '#ffe27a'); px(g, 301, 6, 2, 2, '#fffbe0'); }
-    const t = document.createElement('canvas'), c = t.getContext('2d'); t.width = W; t.height = H;
-    const off = kr ? 140 : 0;
-    tint.forEach((col, k) => {
-      c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, W, H);
-      [-off, W - off].forEach(x => c.drawImage(TD_SKY, 0, k * H, W, H, x, 0, W, H));
-      c.globalCompositeOperation = 'source-in'; px(c, 0, 0, W, H, col);
-      c.globalCompositeOperation = 'source-atop';
-      for (let y = 2; y < H; y += 3) for (let x = k; x < W; x += 3) if (rnd() < lit[k]) px(c, x, y, 1, k ? 2 : 1, lamp);
-      g.drawImage(t, 0, 0);
-    });
+    g.save(); if (kr) { g.translate(W, 0); g.scale(-1, 1); }   // 국장 방은 좌우를 뒤집어 다른 도시처럼
+    g.drawImage(im, 0, 128 - H, W, H, 0, 0, W, H); g.restore();
+    const tint = night ? '' : h < 8 ? 'rgb(255 196 176)' : h < 17 ? '' : 'rgb(240 150 140)';
+    if (tint) { g.globalCompositeOperation = 'multiply'; g.fillStyle = tint; g.fillRect(0, 0, W, H); g.globalCompositeOperation = 'source-over'; }
   }
   // 자세: 걷기, 서 있기, 앉기 = 자리 종류 (책상 = 타이핑, 회의 테이블, 소파·안락의자)
   const tdAt = (c, L) => L.some(([a, b]) => c.goal && c.goal[0] === a && c.goal[1] === b);
@@ -2567,7 +2553,7 @@
     const b = cv.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) return;   // 스크롤로 화면 밖이어도
     OF.last = ts;
     if (!OF.nyAt || ts - OF.nyAt > 10000) { OF.ny = ofNy(undefined, OF.tz); OF.nyAt = ts; const ck = cv.closest('.office').querySelector('.of-clock'); if (ck) ck.textContent = ofClock(); }
-    if ((OF_CUT || OF_TD) && !OF.sky) { OF.sky = Object.assign(document.createElement('canvas'), { id: OF === OF_KR ? 'skyk' : 'skyc', width: (OF_TD ? TD_WIN[2] / 2 : CUT_W) * OF_X, height: (OF_TD ? TD_WIN[3] / 2 : 90) * OF_X }); OF.sky.dataset.cut = 1; }   // 단면: 통창 안에 그릴 도시 (화면에 안 붙임)
+    if ((OF_CUT || OF_TD) && !OF.sky) { OF.sky = Object.assign(document.createElement('canvas'), { id: OF === OF_KR ? 'skyk' : 'skyc', width: (OF_TD ? TD_WIN[2] : CUT_W) * OF_X, height: (OF_TD ? TD_WIN[3] : 90) * OF_X }); OF.sky.dataset.cut = 1; }   // 단면: 통창 안에 그릴 도시 (화면에 안 붙임)
     (OF_TD ? tdSky : ofSky)(OF_CUT || OF_TD ? OF.sky : cv.closest('.office').querySelector('.of-sky'));   // 매 프레임: 목록이 다시 그려져 새 캔버스가 생겨도 바로 채움 (분이 같으면 그냥 넘어감)
     if (ofReduce()) { if (cv.dataset.drawn === String(cv.clientWidth)) return; [...OF.chars, OF.cat].forEach(c => { const p = c.path.pop(); if (p) [c.x, c.y] = [p[0] * OF_T, p[1] * OF_T]; c.path = []; }); OF.t = 0; }   // 동작 줄이기: 바로 자리로, 정지 그림
     else { OF.t++; ofLife(); OF.chars.forEach(c => ofMove(c, OF_SPEED)); ofMove(OF.cat, OF_SPEED / 2); }

@@ -11,7 +11,7 @@
   - itch.io 페이지 표기: Creative Commons Zero v1.0 Universal (CC0). 출처 표기는 필수 아님(부탁)
 - 이 폴더의 그림은 위 그림을 그대로 쓰거나, 색을 입혀 합친 것(아래 굽기)입니다.
 - **창밖 도시 풍경·이름표·하단 상태줄 스타일**: [pixtuoid](https://github.com/pixtuoid/pixtuoid) 의 사무실 화면을 참고 (2026-12-16 확인: 코드·스프라이트 MIT, Copyright (c) 2026 Ivan Wang / 폰트 Fusion Pixel 은 OFL-1.1)
-  - 파일은 가져오지 않았습니다. 단면·옛 탑다운의 창밖 건물은 `index.html` 의 `ofSky` 가 캔버스에 직접 그리는 자체 그림입니다 (탑다운 v2 는 아래 `skyline.png`).
+  - 파일은 가져오지 않았습니다. 단면·옛 탑다운의 창밖 건물은 `index.html` 의 `ofSky` 가 캔버스에 직접 그리는 자체 그림입니다 (탑다운 v2 는 아래 `skyline-*.png`).
   - 단면(옆모습) 사무실(기본 화면)도 pixtuoid 의 옆에서 본 사무실 구성·분위기를 참고했고, pixtuoid 파일은 가져오지 않았습니다. 단면 그림은 아래 PixelLab 으로 새로 만든 것입니다.
 - **타임머신 카구라 앉기 프레임**: `muse/kagura-sitting` 브랜치(커밋 `43e539a`)의 시트를 그대로 가져와 `index.html` 의 `OF_KAGURA_SIT` 에 넣음. 단면 샘플에서만 씀 (기본 화면·토론룸은 탑다운 v2 캐릭터 시트)
 - **단면 사무실 그림 (`cutaway/`)**: [PixelLab](https://pixellab.ai) MCP 로 2026-12-17 생성 (trial 계정, 유료 결제 없음). 모델: Pro Flash
@@ -110,12 +110,16 @@ node tools/office.mjs <pa 폴더> .                                             
 
 토론룸(`index.html` 의 `dbDraw`)도 이 v2 그림을 쓴다: 사무실 그림의 회의실(x 768~1232, y 0~352)을 잘라 같은 캐릭터·탁자·의자·화분·차트 액자로 그리고, 대화 목록 얼굴은 캐릭터 시트의 서 있기 칸이다.
 
-### 창밖 스카이라인 (`topdown/v2/skyline.png`)
+### 창밖 스카이라인 (`topdown/v2/skyline-day.png`, `skyline-night.png`)
 
-- 원본: [City Scrollable Background Pixel Art](https://opengameart.org/content/city-scrollable-background-pixel-art), 작가 Quantiset (OpenGameArt). `cityfar.png`, `citymid.png`, `cityclose.png` 3장
-- 라이선스: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) (위 페이지 표기, 2026-12-17 확인). 출처 표기 의무 없음
-- 고친 것: 일부를 잘라 1/8 로 줄이고 흰 실루엣 3줄(360×62 × 먼·중간·가까운)로 만듦. 다시 굽기: `node docs/office-art/tools/skyline.mjs <원본 3장이 있는 폴더>`
-- 하늘색·건물 색·창문 불·해·달·별·날씨는 `index.html` 의 `tdSky`·`tdWindow` 가 사무실 시각에 맞춰 그림. 그림을 못 받으면 `ofSky` 자체 그림으로 나옴
+2026-12-17 PixelLab MCP `create_image_pro` 로 생성 ([PixelLab 이용약관](https://pixellab.ai/termsofservice)), 720×128, 각 25 generations (합 50). 생성 뒤 손본 것 없음. 앞서 쓰던 OpenGameArt CC0 실루엣은 이 두 장으로 대체해 뺐음.
+
+| 파일 | PixelLab image id |
+|---|---|
+| `skyline-day.png` | `d6134240-b733-48eb-998e-1110db77581c` |
+| `skyline-night.png` (낮 그림을 구도 참조로 씀) | `500a169b-950f-438b-a8c5-43aceb8885bb` |
+
+새벽·노을 색과 흐림·비·눈은 `index.html` 의 `tdSky`·`tdWindow` 가 위에 얹음. 그림을 못 받으면 `ofSky` 자체 그림으로 나옴.
 
 ### 리스크매니저 새 캐릭터 (`topdown/v2/risk-rm.png`, 기본 화면)
 
