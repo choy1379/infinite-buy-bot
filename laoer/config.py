@@ -130,6 +130,7 @@ class KrtradeConfig:
     watch_sec: int = 5          # 손절 감시 간격(초)
     scan_sec: int = 300         # today.py 스캔 간격(초)
     live_orders: bool = False   # 실거래 스위치. 지금은 켜면 설정 오류 (실거래 경로 없음, 승인 전 금지)
+    min_volume_x: float = 1.5   # 신호 봉 거래량 ≥ 시가 범위 봉 평균의 N배 (스킬 entry --min-volume-x). 0 = 안 봄
 
 
 @dataclass(frozen=True)
@@ -264,6 +265,9 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         raise ConfigError("[krtrade] budget_krw 는 0보다 커야 합니다.")
     if watch < 1 or scan < 60:
         raise ConfigError("[krtrade] watch_sec 는 1 이상, scan_sec 는 60 이상이어야 합니다.")
+    mv = kt.get("min_volume_x", 1.5)
+    if isinstance(mv, bool) or not isinstance(mv, (int, float)) or not 0 <= mv < float("inf"):
+        raise ConfigError(f"[krtrade] min_volume_x 는 0(안 봄) 또는 양수여야 합니다: {mv!r}")
     return KrtradeConfig(
         enabled=bool(kt.get("enabled", False)),
         budget_krw=budget,
@@ -273,6 +277,7 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         dart_api_key=str(_val(kt, "dart_api_key", "DART_API_KEY", "")),
         watch_sec=watch,
         scan_sec=scan,
+        min_volume_x=float(mv),
     )
 
 

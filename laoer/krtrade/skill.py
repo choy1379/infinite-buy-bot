@@ -123,7 +123,10 @@ class KrSkill:
         f = self.trader / "today.json"
         if f.exists():
             f.unlink()  # 지난 결과를 이번 결과로 읽지 않게
-        return self._start("trader-kr-today/today.py", ["--max", "3", "--sim", "3"], "today.log")  # PASS 후보마다 타임머신
+        script, args = "trader-kr-today/today.py", ["--max", "3", "--sim", "3"]  # PASS 후보마다 타임머신
+        if self.kt.min_volume_x:  # today.py 에 없는 옵션이라 같은 today.py 를 감싸 부른다 (절대 경로)
+            script, args = str(Path(__file__).with_name("today_run.py")), [f"{self.kt.min_volume_x:g}", *args]
+        return self._start(script, args, "today.log")
 
     def read_today(self) -> dict:
         f = self.trader / "today.json"

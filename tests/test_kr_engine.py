@@ -329,6 +329,46 @@ class PlanHeadTest(unittest.TestCase):
             self.assertEqual(public_text(f"{plan_head(err)}: {err}"), want)
 
 
+class KrVolumeTest(unittest.TestCase):
+    """vendor today.py 를 합성 봉으로 실제 실행: 거래량 조건이 entry 까지 가고, 걸리면 배수와 함께 남는다."""
+
+    def run_today(self, x):
+        import subprocess
+        import sys
+        from krcommon import demo, krx
+        with tempfile.TemporaryDirectory() as t:
+            syn = demo.prepare(t)["SYN001"]
+            krx.write_json(os.path.join(t, "status.json"), demo.status_doc(syn, demo.price_at(syn, "10:15")))
+            cp = subprocess.run([sys.executable, str(ROOT / "laoer" / "krtrade" / "today_run.py"), x, "--offline", "bars",
+                                 "--status", "status.json", "--now", "2026-10-28 10:15:30", "--replays", "300"],
+                                cwd=t, capture_output=True, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, timeout=180)
+            self.assertEqual(cp.returncode, 0, cp.stderr.decode("utf-8", "replace"))
+            doc = json.loads((Path(t) / "trader-kr" / "today.json").read_text(encoding="utf-8"))
+            return doc["candidates"]
+
+    def test_thin_breakout_is_rejected_with_multiple(self):
+        [c] = self.run_today("50")
+        self.assertEqual(c["verdict"], "거래량 미달")
+        self.assertIsNotNone(J.vol_why(f"{c['verdict']}: {'; '.join(c['reasons'])}"))
+
+    def test_enough_volume_still_passes(self):
+        [c] = self.run_today("0.01")
+        self.assertEqual(c["verdict"], "PASS")
+
+    def test_start_today_and_config(self):
+        calls = []
+        for x in (1.5, 0):
+            with tempfile.TemporaryDirectory() as t:
+                s = S.KrSkill(Path(t), kt(min_volume_x=x), "i", "s", popen=lambda cmd, **kw: calls.append(cmd))
+                s.start_today()
+        self.assertTrue(calls[0][1].endswith("today_run.py"))
+        self.assertEqual(calls[0][2], "1.5")
+        self.assertTrue(calls[1][1].endswith("today.py"))
+        self.assertEqual(_load_krtrade({"budget_krw": 1}).min_volume_x, 1.5)
+        with self.assertRaises(ConfigError):
+            _load_krtrade({"budget_krw": 1, "min_volume_x": -1})
+
+
 class KrSeparationTest(unittest.TestCase):
     def test_no_toss_order_path_in_krtrade(self):
         for f in (ROOT / "laoer" / "krtrade").glob("*.py"):
