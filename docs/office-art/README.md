@@ -151,3 +151,14 @@ node tools/office.mjs <pa 폴더> .                                             
 나머지 7명(애널리스트·전략가·퀀트·리스크·딜러·리서처·PM)의 5행 4열(소파): 각자 5행 0열(의자 정면 앉기)에서 `edit_image_pro_flash` seed 11 로 의자를 지움. 펀드매니저는 소파에 앉지 않아 그대로.
 
 `sofa.png`·`armchair.png`·`lowtable.png`: `create_image_pro` 정면 시점 (job `18734d76`, `e4a3b8a0` 후보 #3, `a7ab3d78` 후보 #0), 기존 캔버스 크기에 맞춰 넣음. 앉는 위치는 `tdOff`.
+
+### 담당별 책상 소품 · 트레이더 모니터 3개 (`topdown/v2/desk-<담당>.png`, 기본 화면)
+
+2026-12-17 PixelLab MCP 로 생성, 21 generations (소품 지우기 6, 소품 10, 모니터 5).
+**되돌리기:** `docs/dashboard/40-office-topdown.js` 의 `TD_DESKS` 에서 그 책상 이름을 `'desk'` 로 바꾸고 `py docs/dashboard/build.py` (`desk.png` 는 그대로 두었음).
+
+| 부분 | 만든 도구 | PixelLab id |
+|---|---|---|
+| 빈 책상 (기존 `desk.png` 에서 머그·서류·화분만 지움, 152×128 → 150 으로 자름) | `inpaint_image_pro_flash` | job `015659e0` |
+| 소품 27종 (32px 후보 64개 중. 스타일 참조 `desk.png` 화분 부분, 묻어온 테두리 픽셀은 지우고 합성) | `create_1_direction_object` | object `cc476f16` |
+| 트레이더 가운데 위 3번째 모니터 (책상 그림을 위로 26px 늘림) | `create_image_pro_flash` | job `54dc45b9` |

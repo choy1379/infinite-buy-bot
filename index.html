@@ -2084,11 +2084,12 @@
   const OF_TD = (q => q.get('topdown') !== '0' && !q.has('cutaway'))(new URLSearchParams(location.search));   // 기본 화면. 백업: ?cutaway=1 단면, ?cutaway=0 옛 탑다운
   const TD_DESK = [160, 336, 512].flatMap(y => [128, 336, 544].map(x => [x, y]));   // 책상 9개 왼쪽 위 px, 3열 3행
   const TD_SEAT = [0, 1, 2, 5, 4, 3, 6, 8, 7].map(k => [TD_DESK[k][0] / 16 + 4, TD_DESK[k][1] / 16 + 9, 'up']);   // 담당(OF_TAG 순) → 샘플 그림의 자리
+  const TD_DESKS = ['analyst', 'trader', 'strategist', 'risk', 'fund', 'quant', 'dealer', 'pm', 'researcher'].map(n => 'desk-' + n);   // TD_DESK 순 책상 그림. 되돌리기: 이름을 'desk' 로
   const TD_MEET = [[51, 16, 'right'], [72, 16, 'left'], [57, 13, 'down'], [61, 13, 'down'], [66, 13, 'down'], [57, 19, 'up'], [61, 19, 'up'], [66, 19, 'up']];
   const TD_SOFA = [[54, 30, 'down'], [57, 30, 'down'], [60, 30, 'down'], [51, 38, 'down'], [67, 38, 'down']];   // 소파 3자리 + 안락의자 2
   // 가구 [그림, x, y, 앞뒤 기준 y (클수록 앞), 못 지나가는 px 상자 x0 y0 x1 y1]
   const TD_ITEMS = [
-    ...TD_DESK.map(([x, y]) => ['desk', x, y, y + 128, [x, y + 48, x + 150, y + 128]]),
+    ...TD_DESK.map(([x, y], k) => [TD_DESKS[k], x, y - (TD_DESKS[k] === 'desk-trader' ? 26 : 0), y + 128, [x, y + 48, x + 150, y + 128]]),
     ['chart', 860, 4, 0], ['board', 1082, 16, 0],
     ['table', 862, 204, 291, [862, 224, 1138, 288]], ['plant', 1140, 92, 196, [1152, 160, 1216, 192]], ['plant', 776, 92, 196, [784, 160, 848, 192]],
     ['sofa', 830, 400, 489, [830, 448, 1010, 480]], ['shelf', 1030, 310, 502, [1030, 448, 1141, 502]], ['plant', 766, 386, 490, [768, 448, 824, 480]],
@@ -2317,7 +2318,7 @@
   let TD_IM = null, TD_OK = false, TD_BG = null;
   function tdLoad() {
     TD_IM = {};
-    const names = [...TD_CAST, 'desk', 'chair', 'chair-s', 'chair-e', 'chair-w', 'table', 'sofa', 'lowtable', 'chart', 'shelf', 'cooler', 'counter', 'armchair', 'board', 'plant'];
+    const names = [...TD_CAST, ...TD_DESKS, 'chair', 'chair-s', 'chair-e', 'chair-w', 'table', 'sofa', 'lowtable', 'chart', 'shelf', 'cooler', 'counter', 'armchair', 'board', 'plant'];
     let left = names.length;
     names.forEach(n => { const im = TD_IM[n] = new Image();
       im.onload = () => { if (!--left) { TD_OK = true; ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; }); } };
@@ -2396,7 +2397,7 @@
     TD_ITEMS.forEach(([s, x, y, key]) => list.push([key, () => g.drawImage(I[s], x, y)]));
     OF_SEAT.forEach(([c, r], i) => {
       const [dx, dy] = [c * 16 - 64, r * 16 - 144], glow = cutGlow(OF.want[i]);   // 모니터 = 봇 상태 (단면과 같은 표). 일하지 않으면 화면이 어두움
-      list.push([dy + 128.1, () => { [[14, 9, 51, 30], [81, 8, 54, 29]].forEach(([a, b, w, h]) => {
+      list.push([dy + 128.1, () => { [[14, 9, 51, 30], [81, 8, 54, 29], ...(TD_DESKS[TD_DESK.findIndex(d => d[0] === dx && d[1] === dy)] === 'desk-trader' ? [[57, -22, 37, 24]] : [])].forEach(([a, b, w, h]) => {
         if (glow === 'idle' || glow === 'off') { g.fillStyle = 'rgb(8 10 18 / .78)'; g.fillRect(dx + a, dy + b, w, h); }
         g.fillStyle = CUT_GLOW[glow] || '#888'; g.fillRect(dx + a, dy + b + h - 3, w, 3); }); }]);
       if (!taken.includes(`${c},${r}`)) list.push([r * 16 + 4, () => g.drawImage(I.chair, c * 16 + 8 - (I.chair.width >> 1), r * 16 + 12 - I.chair.height)]);
