@@ -254,6 +254,8 @@ def daytrade_public(state_dir, dt) -> dict | None:
         # 날짜별 복기 (journal 로 규칙 기반 계산, 금액·수량 없음): journal 이 덧붙기만 하니 날마다 쌓인다
         "recaps": dt_journal.recaps(rows, paper=bool(dt.dry_run)),
         "ai": aigate.public(Path(state_dir) / "daytrade") if dt.dry_run else [],  # 토론룸: 사기 직전 AI 토론
+        "aiScore": aigate.score(Path(state_dir) / "daytrade") if dt.dry_run else None,
+        "weekly": aigate.latest_proposal(Path(state_dir) / "daytrade"),
         # 거래량 기준(min_volume_x)과 배수 구간별 성과 (R 만, 금액·수량 없음). 판단 표시만, 바꾸는 건 사용자가 config 에서
         "volume": volume_table([r for r in rows if r.get("paper", bool(dt.dry_run)) == bool(dt.dry_run)], dt.min_volume_x),
     }
@@ -325,6 +327,8 @@ def krtrade_public(state_dir, kt) -> dict | None:
                     for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
         "recaps": dt_journal.recaps(rows, paper=True, limit=10),
         "ai": aigate.public(d),
+        "aiScore": aigate.score(d),
+        "weekly": aigate.latest_proposal(d),
         # 화면 토론룸·거래 분석용 공개 journal 줄 (미장 daytrade-journal.json 과 같은 공개본: fill_price 빼고 사유는 분류만)
         # shortcut: 최근 200줄만 (dashboard.json 크기), 더 길게 보려면 미장처럼 따로 파일로
         "journal": rows[-200:],

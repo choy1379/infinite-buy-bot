@@ -57,10 +57,19 @@ class ProposeTest(unittest.TestCase):
         self.assertEqual(params, PARAMS)
         self.assertTrue(notes[0].startswith("journal 거래 표본 10"))  # 실제 거래 수엔 안 섞임
         self.assertIn("건너뛴 후보를 샀다면 (그날 실제 5분봉 재현, 참고): 거래량 미달 40건 평균 +0.50R · risk BLOCK 30건 평균 +1.00R · AI 10건 평균 -1.00R", notes)
-        self.assertTrue(any(n.startswith("점검: 'risk BLOCK'") for n in notes))
+        self.assertFalse(any("risk BLOCK' 조건" in n for n in notes))  # 위험 규칙은 성적이 좋아도 완화 제안 안 함
         prop = [n for n in notes if n.startswith("제안:")]  # 거래량 비교에 샀다면 표본이 더해짐
         self.assertEqual(len(prop), 1)
         self.assertIn("journal(거래+샀다면) 평균", prop[0])
+
+    def test_skip_proposal_allowlist_and_samples(self):
+        wi = lambda why, n: [{"kind": "whatif", "date": "2026-12-15", "symbol": f"{why}{i}", "pnl_r": "1", "reject_reason": why} for i in range(n)]
+        rows = wi("타임머신 손절 쪽: x", 30) + wi("늦은 신호: 신호 뒤 20분", 29) + wi("위험 점검 다시 BLOCK: 손실: x", 40) \
+            + wi("가격이 올라 손실 한도 초과: x", 40) + wi("DART 주요 공시: x", 40) + wi("AI 보류: x", 40)
+        out = tuning.skip_proposals(rows, "kr")
+        self.assertEqual(len(out), 1)
+        self.assertIn("타임머신 손절 쪽", out[0])
+        self.assertEqual(tuning.skip_proposals(rows, "us"), [])
 
     def test_replay_failure_noted(self):
         def boom(p):

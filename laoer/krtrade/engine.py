@@ -24,6 +24,7 @@ from pathlib import Path
 
 from .. import aigate
 from ..daytrade import journal
+from ..daytrade.tuning import skip_proposals
 from ..notify import Message
 from . import skill as sk
 
@@ -505,11 +506,14 @@ class KrTrader:
 
     def _propose(self, now: datetime, syms: list[str], text: str, proposal: str | None) -> None:
         st = self.st.get("week_rows") or {}
+        head = f"journal 거래 {st.get('n', 0)}건" + (f", 평균 {st['avg_r']:+.2f}R" if st.get("avg_r") is not None else "")
+        skips = skip_proposals(journal.read(self.journal_path), "kr")
+        found = [*([proposal] if proposal else []), *skips]
         journal.append(self.dir / "proposals.jsonl", {
             "week": self._week_key(now), "at": now.isoformat(timespec="seconds"), "symbols": syms, "journal": st,
-            "lab": text, "proposal": proposal, "applied": False}, fields=None)
-        head = f"journal 거래 {st.get('n', 0)}건" + (f", 평균 {st['avg_r']:+.2f}R" if st.get("avg_r") is not None else "")
-        self._send(Message("[국장] 주간 규칙 점검 (제안만, 적용 안 함)", [head, text[:600], proposal or "제안 없음"], "info"))
+            "lab": text, "proposal": proposal, "notes": [head, *(found or ["제안 없음 (항목별 30건 이상이면서 뚜렷이 나은 조건 없음)"])],
+            "applied": False}, fields=None)
+        self._send(Message("[국장] 주간 규칙 점검 (제안만, 적용 안 함)", [head, text[:600], *(found or ["제안 없음"])], "info"))
 
     # ------------------------------------------------------------ 시작 · 상태
 

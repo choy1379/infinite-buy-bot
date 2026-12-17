@@ -572,6 +572,11 @@ class DayTrader:
         symbols = sorted({str(t.get("symbol")) for t in trades if t.get("symbol")} | set(day.get("watchlist") or []))[:10]
         rows = [r for r in J.read(self.journal_path) if r.get("paper", self.paper) == self.paper]  # 모의·실거래 섞지 않게
         notes = propose_week(self.params(), lambda p: self.skill.replay_rule(p, symbols), rows)
+        try:  # 대시보드 '주간 규칙 제안' 카드용. 기록 실패가 알림을 막지 않게
+            J.append(self.journal_path.parent / "proposals.jsonl",
+                     {"week": key, "at": _iso(self.clock()), "notes": notes, "applied": False}, fields=None)
+        except Exception:  # noqa: BLE001
+            log.exception("주간 제안 기록 실패")
         self._send(M.week_msg(notes))
 
     # ------------------------------------------------------------------ 스캔·진입

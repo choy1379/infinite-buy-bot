@@ -15,7 +15,36 @@ MENU: dict[str, tuple[str, ...]] = {
 }
 MIN_SAMPLES = 30
 MIN_GAIN = 0.02
-SKIP_LOOK_R = 0.2   # 이 거름 사유로 건너뛴 후보가 샀다면 평균 이만큼 이상이면 '살펴볼 만함' (제안만)
+SKIP_LOOK_R = 0.2   # 이 거름 사유로 건너뛴 후보가 샀다면 평균 이만큼 이상이면 완화 제안 (제안만)
+# 샀다면 성적으로 완화를 제안해도 되는 거름 사유 (시장별 허용 목록). 여기 없는 것(손실 한도·손익비·수량·현금·하루 한도·
+# 시간·공시·뉴스·AI 보류 등 스킬 위험 규칙)은 데이터가 좋아도 제안하지 않는다. 미장은 거래량 배수(MENU)만 푼다.
+LOOSENABLE = {"us": (), "kr": ("타임머신 손절 쪽", "늦은 신호")}
+
+
+def first_whatifs(rows: list[dict]) -> list[dict]:
+    """'샀다면' 줄, 같은 날 같은 종목은 첫 줄만 (거의 같은 결과가 표본을 부풀리지 않게). kind 는 trade 로."""
+    out, first = [], set()
+    for r in rows:
+        k = (r.get("date"), r.get("symbol"))
+        if r.get("kind") == "whatif" and r.get("pnl_r") is not None and k not in first:
+            first.add(k)
+            out.append({**r, "kind": "trade"})
+    return out
+
+
+def by_reason(rows: list[dict]) -> list[tuple[str, dict]]:
+    """건너뛴 사유별 (사유, 표본·승률·평균 R), 표본 많은 순."""
+    from .journal import public_text, stats
+    by: dict[str, list[dict]] = {}
+    for r in first_whatifs(rows):
+        by.setdefault(public_text(r.get("reject_reason")) or "사유 없음", []).append(r)
+    return sorted(((k, stats(v)) for k, v in by.items()), key=lambda kv: -kv[1]["n"])
+
+
+def skip_proposals(rows: list[dict], market: str) -> list[str]:
+    return [f"제안: '{k}' 조건을 풀면 이 후보들은 평균 {s['avg_r']:+.2f}R (표본 {s['n']}건, 승률 {s['win'] * 100:.0f}%, 그날 5분봉 재현) — 승인 전에는 바꾸지 않음"
+            for k, s in by_reason(rows)
+            if k in LOOSENABLE[market] and s["n"] >= MIN_SAMPLES and s["avg_r"] >= SKIP_LOOK_R]
 
 
 def _norm(key: str, value) -> str | float | None:
@@ -54,7 +83,7 @@ def evaluate(current: dict, candidate: dict,
 def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows: list[dict]) -> list[str]:
     """주 1회 규칙 수정안: 한 번에 변수 하나만 바꾼 후보들을 재현(손절·목표)과 journal(거래량 배수)로 재 보고,
     표본 MIN_SAMPLES 이상이고 MIN_GAIN R 이상 나은 것 하나만 제안한다. 적용은 하지 않는다 (사용자 승인 뒤 config 에서)."""
-    from .journal import public_text, stats
+    from .journal import stats
     trades = [r for r in rows if r.get("kind") == "trade"]
     st = stats(trades)
     notes = [f"journal 거래 표본 {st['n']}" + (f" · 승률 {st['win'] * 100:.0f}% · 평균 {st['avg_r']:+.2f}R" if st["n"] else "")]
@@ -78,23 +107,12 @@ def propose_week(params: dict, replay: Callable[[dict], tuple[float, int]], rows
             tried.append((r - cur_r, n >= MIN_SAMPLES,
                           f"{key} {params.get(key)} → {val}: 재현 기대값 {cur_r:+.2f}R → {r:+.2f}R, 표본 {n}세션"))
     # 건너뛴 후보 '샀다면' (장 마감 뒤 그날 실제 봉 재현): 거래량 배수 비교 표본에 더하고, 거름 사유별로 따로 보여 준다
-    wi, first = [], set()
-    for r in rows:  # 같은 날 같은 종목이 여러 봉에서 건너뛰어졌으면 첫 줄만 (거의 같은 결과가 표본을 부풀리지 않게)
-        k = (r.get("date"), r.get("symbol"))
-        if r.get("kind") == "whatif" and r.get("pnl_r") is not None and k not in first:
-            first.add(k)
-            wi.append({**r, "kind": "trade"})
+    wi = first_whatifs(rows)
     if wi:
-        by: dict[str, list[dict]] = {}
-        for r in wi:
-            by.setdefault(public_text(r.get("reject_reason")) or "사유 없음", []).append(r)
-        parts = sorted(((k, stats(v)) for k, v in by.items()), key=lambda kv: -kv[1]["n"])
+        parts = by_reason(rows)
         notes.append("건너뛴 후보를 샀다면 (그날 실제 5분봉 재현, 참고): " +
                      " · ".join(f"{k} {s['n']}건 평균 {s['avg_r']:+.2f}R" for k, s in parts[:4]))
-        for k, s in parts:
-            if s["n"] >= MIN_SAMPLES and s["avg_r"] >= SKIP_LOOK_R:
-                notes.append(f"점검: '{k}' 로 건너뛴 후보가 표본 {s['n']}건에서 평균 {s['avg_r']:+.2f}R — "
-                             "이 거름 조건이 좋은 거래를 막는지 살펴볼 만함 (자동으로 바꾸지 않음)")
+        notes += skip_proposals(rows, "us")
     vt = volume_table(rows, params.get("min_volume_x"))
     notes.append("거래량 배수 구간 (journal" + ("+샀다면" if wi else "") + "): " + (" · ".join(
         f"{b['label']} {b['n']}건 승률 {b['win'] * 100:.0f}% 평균 {b['avgR']:+.2f}R 합계 {b['totalR']:+.2f}R"
