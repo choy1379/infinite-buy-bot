@@ -2551,7 +2551,8 @@
     const avoid = new Set(OF.chars.filter(o => o !== ch && o.goal).flatMap(o => [o.goal.join(), [Math.round(o.x / OF_T), Math.round(o.y / OF_T)].join()]));
     ch.path = ofPath(at[0], at[1], c, r, avoid);
   }
-  const ofSpots = (k, i) => { const [c, r, f] = OF_SEAT[i];   // 자기 책상에서 하는 생활 동작 (모니터는 꺼진 채)
+  const ofSpots = (k, i) => { const [c, r, f] = OF_SEAT[i];
+    if (OF_TD && ['calc', 'phone', 'bag', 'quiet'].includes(k)) return [...OF_LIFE.sofa, ...OF_LIFE.floor];   // 탑다운: 책상에 앉은 사람 = 헤더의 '근무 중' 이라 쉬는 사람은 안 앉힘   // 자기 책상에서 하는 생활 동작 (모니터는 꺼진 채)
     return { calc: [[c, r, f, 'type', 'calc']], phone: [[c, r, f, 'sit', 'phone']], bag: [[c, r, f, 'sit', 'bag']], quiet: [[c, r, f, 'sit']] }[k] || OF_LIFE[k]; };
   function ofPick(ch, i, keys) {   // 다른 사람·고양이가 안 쓰는 칸. 같은 동작이 이어지면 다른 칸 (서성이기)
     const used = new Set(OF.chars.filter(o => o !== ch && o.goal).map(o => o.goal.join()));
@@ -2626,14 +2627,14 @@
     const want = lines.map(([, busy], i) => {
       const seat = who.indexOf(i);
       if (seat >= 0) return fresh && (i === 1 || i === 6) ? { at: 'meet', seat, pose: 'hi5', word: '체결 하이파이브' } : { at: 'meet', seat };
-      if (busy && i === 2) return { at: 'life', list: ['pace'], dur: 'short', lit: true, word: '책상 앞 서성임' };
+      if (busy && i === 2 && !OF_TD) return { at: 'life', list: ['pace'], dur: 'short', lit: true, word: '책상 앞 서성임' };
       if (busy) return { at: 'desk', pose: i === 0 || i === 3 ? 'read' : 'type' };
       return ofRest(idle++, ph, today && (sk.length || (K.closed || []).length)) || { at: 'life', list: OF_IDLE[i], word: '쉬는 중' };
     });
     OF = OF_KR; ofSet(want, ph); OF = OF_US;
-    const work = w => w.at !== 'life' || w.lit, n = want.filter(work).length;
+    const work = w => w.at !== 'life' || w.lit, n = want.filter(work).length, m = want.filter(w => w.at === 'meet').length;
     return `<section class="office" aria-label="국장 트레이딩룸 상태">
-      <h2 class="sign">국장 트레이딩룸 · 서울 · ${n}명 근무 중</h2>
+      <h2 class="sign">국장 트레이딩룸 · 서울 · ${n - m}명 근무 중${m ? ` · ${m}명 회의 중` : ''}</h2>
       ${OF_CUT || OF_TD ? '' : `<canvas class="of-sky" id="skyk" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF_US.fail ? ' hidden' : ''}></canvas>`}<div class="of-scene${OF_CUT ? ' cut' : OF_TD ? ' td' : ''}"${OF_US.fail ? ' hidden' : ''}><canvas id="ofk" ${ofWH()} role="img" aria-label="국장 픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-tags" style="--m:#e8546a" aria-hidden="true">${lines.map((_, i) => ofTagHtml(i, DESKS[i][2])).join('')}</div>${cutHtml()}</div><p class="of-clock"${OF_US.fail ? ' hidden' : ''}>${ofClock()}</p>${cutKey()}${M ? `<p class="of-meet"><b>회의 중</b> ${esc(M.symbol || '')} ${M.skip ? '건너뛰기' : '진입'} 판단 · 서울 ${esc(M.time)}</p>` : ''}
       <ul class="of-list">${lines.map((l, i) => `<li class="${work(want[i]) ? want[i].at : 'rest'}"><i style="background:${DESKS[i][2]};box-shadow:inset 0 3px 0 ${DESKS[i][3]}"></i><div><b>${OF_TAG[i]}</b> <small>${DESKS[i][0]}</small> <span class="of-st">${want[i].word || (want[i].at === 'meet' ? '회의 테이블' : '자리에서 일함')}</span><p>${esc(l[0])}</p></div></li>`).join('')}</ul></section>`;
   }
@@ -2885,17 +2886,17 @@
       const seat = M ? M.who.indexOf(i) : -1;
       if (seat >= 0) return fresh && (i === 1 || i === 6) ? { at: 'meet', seat, pose: 'hi5', word: '체결 하이파이브' } : { at: 'meet', seat };
       const alert = (i === 5 && s.status === 'paused') || (i === 7 && !!newsHit.find(it => it.news === 'fail'));
-      if (busy && i === 2) return { at: 'life', list: ['pace'], dur: 'short', lit: true, word: '책상 앞 서성임' };   // 보유 중
+      if (busy && i === 2 && !OF_TD) return { at: 'life', list: ['pace'], dur: 'short', lit: true, word: '책상 앞 서성임' };   // 보유 중
       if (busy) return { at: 'desk', pose: POSE[i], alert };
       return ofRest(idle++, ph, today) || { at: 'life', list: i === 7 && on ? ['paper', 'phone'] : OF_IDLE[i], word: '쉬는 중' };
     });
     ofSet(want, ph);
-    const work = w => w.at !== 'life' || w.lit, n = want.filter(work).length, max = num(s.maxTrades) || 0;
+    const work = w => w.at !== 'life' || w.lit, n = want.filter(work).length, m = want.filter(w => w.at === 'meet').length, max = num(s.maxTrades) || 0;
     const led = on ? [...items.map(it => `${it.symbol} ${it.error ? '확인 실패' : it.spent ? '이미 돌파' : num(it.pctOver) > 0 ? '돌파' : '대기'}`), ...pos.map(q => `${q.symbol} 보유`), ...(t === null ? [] : [`TECL T ${t.toFixed(2)}`])] : [];   // 전광판: 공개 데이터에 있는 종목·상태만
     const hp = v && num(v.maxDailyLoss) ? Math.max(0, Math.min(1, (num(v.maxDailyLoss) + Math.min(0, num(v.todayPnl) || 0)) / num(v.maxDailyLoss))) : null;
     const mt = M && M.d, meetLine = mt ? `<p class="of-meet"><b>회의 중</b> ${esc(mt.symbol)} ${mt.kind === 'skip' ? '건너뛰기' : '매수'} 판단 · 한국 ${esc(kt(mt.date, mt.time))} <button type="button" class="ghost" id="ofMeet" data-day="${esc(mt.date)}" data-key="${esc(mt.key)}">토론룸에서 보기</button></p>` : '';
     return `<section class="office" aria-label="트레이딩룸 상태">
-      <h2 class="sign">미장 트레이딩룸 · 뉴욕 · ${n}명 근무 중</h2>
+      <h2 class="sign">미장 트레이딩룸 · 뉴욕 · ${n - m}명 근무 중${m ? ` · ${m}명 회의 중` : ''}</h2>
       <div class="hud">${hp === null ? '' : `<span>손실 한도</span><div class="hp" role="img" aria-label="오늘 손실 한도 ${(hp * 100).toFixed(0)}% 남음"><span style="width:${(hp * 100).toFixed(0)}%"></span><b>${(hp * 100).toFixed(0)}%</b></div>`}
         <div class="coins"><span>진입</span><span role="img" aria-label="오늘 진입 ${s.entries}회 사용, 최대 ${max}회" style="display:flex;gap:5px">${Array.from({ length: Math.min(max, 10) }, (_, i) => `<i class="${i < s.entries ? 'on' : ''}"></i>`).join('')}</span><span class="mono">${s.entries}/${max}</span></div></div>
       ${OF_CUT || OF_TD ? '' : `<canvas class="of-sky" id="skyc" width="${OF_W * OF_X}" height="${OF_SKY_H * OF_X}" aria-hidden="true"${OF.fail ? ' hidden' : ''}></canvas>`}<div class="of-scene${OF_CUT ? ' cut' : OF_TD ? ' td' : ''}"${OF.fail ? ' hidden' : ''}><canvas id="ofc" ${ofWH()} role="img" aria-label="픽셀 사무실: 일하는 중 ${want.filter(w => work(w) && w.at !== 'meet').length}명, 회의 ${want.filter(w => w.at === 'meet').length}명, 쉬는 중 ${want.filter(w => !work(w)).length}명. 각자 상태는 아래 목록"></canvas><div class="of-led${led.length ? '' : ' off'}" aria-hidden="true">${led.length ? `<span style="--dur:${Math.max(12, led.length * 4)}s">${esc(led.join(' · '))} · ${esc(led.join(' · '))} · </span>` : ''}</div><div class="of-tags" style="--m:#3d7bd9" aria-hidden="true">${DESKS.map((k, i) => ofTagHtml(i, k[2])).join('')}</div>${cutHtml()}</div><p class="of-clock"${OF.fail ? ' hidden' : ''}>${ofClock()}</p>${cutKey()}${meetLine}
