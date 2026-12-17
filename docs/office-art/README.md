@@ -109,3 +109,15 @@ node tools/office.mjs <pa 폴더> .                                             
 가구 (`create_image_pro`, 투명 여백 자름): `table` `a7fd2f98`, `sofa` `4287eefe`, `lowtable` `3c3e74a7`, `armchair` `00176d31` #0, `chart` `ae515827`, `board` `2a31a717` #1, `shelf` `7ce33f78`, `counter` `60bcc1d5`, `cooler` `291c8c95`, `plant` `ad636f80` #2, `desk` `0a10257e`. 빈 의자 `chair` `c3e0d2d5`, `chair-s/e/w` 는 그 회전 `922558fd`. 바닥·벽·러그·창틀·날씨는 `index.html` 코드로 그린다.
 
 토론룸(`index.html` 의 `dbDraw`)도 이 v2 그림을 쓴다: 사무실 그림의 회의실(x 768~1232, y 0~352)을 잘라 같은 캐릭터·탁자·의자·화분·차트 액자로 그리고, 대화 목록 얼굴은 캐릭터 시트의 서 있기 칸이다.
+
+### 리스크매니저 새 캐릭터 샘플 (`topdown/v2/risk-rm.png`, `?rmsample=1` 에서만)
+
+2026-12-17 PixelLab MCP 로 생성, 43 generations. 사용자 원본 디자인(글로 된 설명), 기존 `risk.png` 를 화풍·자세 참조로 씀. 기본 화면은 그대로 `risk.png`. 시트 규격은 위 v2 와 같음.
+
+| 부분 | 만든 도구 | PixelLab id |
+|---|---|---|
+| 정면 그림 (후보 #3) | `create_image_pro` | image `39546c82` |
+| 0~3행 걷기, 서 있기 | `create_character` v3 + `walking-6-frames` (0.82배로 줄여 다른 담당 키에 맞춤) | character `96486949` |
+| 4행 타이핑 | `create_image_pro` #1 → `animate_image` (손이 사라진 2·3번 프레임은 0·1번으로 대체) | image `f6c849a6`, `0f41d815` |
+| 5행 앉기 4방향 | `rotate_image` (오른쪽은 왼쪽을 뒤집음) | image `a0ad8cb3` |
+| 5행 소파 | `edit_image_pro_flash` 로 의자 지움 | image `06294c19` |

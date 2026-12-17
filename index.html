@@ -2304,7 +2304,7 @@
     ofTags(cv, sp);
   }
   // ---- 탑다운 그리기 (?topdown=1). 캐릭터 시트: 192px 칸 6×6, 발 = (96, 178). 행 0~3 걷기 아래·위·오·왼, 4 타이핑 5프레임, 5 = 앉기 아래·위·오·왼, 소파, 서 있기
-  const TD_CAST = ['analyst', 'trader', 'strategist', 'quant', 'fund', 'risk', 'dealer', 'researcher', 'pm'];   // OF_TAG 순서
+  const TD_CAST = ['analyst', 'trader', 'strategist', 'quant', 'fund', new URLSearchParams(location.search).get('rmsample') === '1' ? 'risk-rm' : 'risk', 'dealer', 'researcher', 'pm'];   // OF_TAG 순서. ?rmsample=1 = 리스크매니저 새 캐릭터 샘플
   const TD_WIN = [16, 8, 720, 124];   // 창 [x, y, 폭, 높이]
   const TD_WX = ['clear', 'cloud', 'rain', 'snow'], TD_WX_KEY = 'ibb-office-weather';
   let tdWx = (() => { try { const v = localStorage.getItem(TD_WX_KEY); return TD_WX.includes(v) ? v : 'clear'; } catch (e) { return 'clear'; } })();
