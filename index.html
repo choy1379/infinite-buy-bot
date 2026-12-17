@@ -2811,7 +2811,7 @@
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill idle">모의</span></div>
         <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>${money4}
       </section>
-      <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}</small></h2>${nHold ? hold : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}${v && dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</small></h2>${nHold ? hold + (v ? '' : '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">🔒 현재가·수익률·손절가·목표가·수량은 미장처럼 무한매수 탭에서 비밀번호를 넣으면 보여요</p>') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       <section class="card"><h2>감시 현황 <small class="muted">시각은 서울</small></h2>
         <div id="kr-pulse" style="margin:0 0 8px;font-size:0.85rem">${krPulseHtml()}</div>${krWatchHtml(K.watch)}</section>
       <section class="card"><h2>최근 거래</h2>${T.length ? `<div class="table-wrap"><table>
