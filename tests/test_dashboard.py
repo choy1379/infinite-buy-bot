@@ -497,3 +497,16 @@ class DaytradePayloadTest(unittest.TestCase):
         self.assertEqual(doc["rows"][0]["reject_reason"], "AI")
         self.assertNotIn("fill_price", doc["fields"])
         self.assertTrue(files[JOURNAL_CSV].decode("utf-8-sig").startswith("kind,paper,date,symbol"))
+
+
+class KrWatchPublicTest(unittest.TestCase):
+    def test_only_percent_fields_go_out(self):
+        from laoer.dashboard import _krtrade_watch
+        w = {"at": "2026-12-17T09:50:00", "until": "2026-12-17T14:50:00", "scanSec": 95, "cash": 999, "items": [
+            {"symbol": "294570", "pctOver": "0.42", "volX": "2.10", "hitAt": "09:45", "age": 5, "bars": ["-1.2", "NaN", "0.42"],
+             "or_high": 34700, "price": 35050, "qty": 3},
+            {"symbol": "<script>", "pctOver": "1"}]}
+        out = _krtrade_watch(w, "2026-12-17")
+        self.assertEqual(out, {"atIso": "2026-12-17T09:50:00+09:00", "until": "2026-12-17T14:50:00+09:00", "scanSec": 95, "items": [
+            {"symbol": "294570", "pctOver": "0.42", "volX": "2.10", "hitAt": "09:45", "age": 5, "bars": ["-1.20", "0.42"]}]})
+        self.assertIsNone(_krtrade_watch(w, "2026-12-18"))  # 지난 거래일 것은 안 올림

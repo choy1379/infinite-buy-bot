@@ -57,6 +57,7 @@ class KrTrader:
         self.sleep = sleep
         self.today_proc = None
         self.today_started: datetime | None = None
+        self.today_t0 = 0.0         # 감시 현황: 이번 스캔이 본 캐시 파일을 가려내는 벽시계
         self.lab_proc = None
         self._warned: dict[str, float] = {}
         self.st = self._load()
@@ -194,6 +195,7 @@ class KrTrader:
         if last and (now - datetime.fromisoformat(last)).total_seconds() < self.kt.scan_sec:
             return
         self._write_inputs(now)
+        self.today_t0 = time.time()
         self.today_proc = self.skill.start_today()
         self.today_started = now
         self.st["last_scan"] = now.isoformat(timespec="seconds")
@@ -231,6 +233,26 @@ class KrTrader:
             except Exception as e:  # noqa: BLE001 — 후보 하나의 오류가 다른 후보·감시를 막지 않게
                 log.exception("후보 처리 오류")
                 self._reject(c, f"처리 오류: {type(e).__name__}: {e}")
+        if doc.get("phase") == "entries":
+            self._watch_board(now)
+
+    def _watch_board(self, now: datetime) -> None:
+        """화면 '감시 현황' (표시 전용, % 와 배수만). 실패해도 매매에는 영향 없음."""
+        try:
+            items, names = self.skill.watch_rows(self.today_t0)
+            held = {p["symbol"] for p in self.st["positions"]}
+            items = [i for i in items if i["symbol"] not in held]
+            known = self.st.setdefault("names", {})
+            known.update(names)
+            missing = [i["symbol"] for i in items if i["symbol"] not in known]
+            if missing:
+                known.update(self.skill.names(missing))
+            self.st["watch"] = {"at": self.today_started.isoformat(timespec="seconds"),
+                                "scanSec": round((now - self.today_started).total_seconds()),
+                                "until": _at(now, self.skill.config()["no_entries_after"]).isoformat(timespec="seconds"),
+                                "items": items}
+        except Exception:  # noqa: BLE001
+            log.exception("감시 현황 계산 실패")
 
     def _reject(self, c: dict, reason: str) -> None:
         """탈락 후보 한 줄 (같은 신호·같은 분류는 하루 한 번)."""

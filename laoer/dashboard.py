@@ -18,6 +18,7 @@ import hmac
 import json
 import logging
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -254,6 +255,38 @@ def daytrade_public(state_dir, dt) -> dict | None:
     }
 
 
+def _krtrade_watch(w, day) -> dict | None:
+    """국장 감시 현황 공개본: 허용한 키·값만 (가격·수량 없음, % 와 배수·시각만). 지난 거래일 것은 안 올림."""
+    if not isinstance(w, dict) or not str(w.get("at") or "").startswith(f"{day}T"):
+        return None
+
+    def num(x):
+        try:
+            d = Decimal(str(x))
+        except ArithmeticError:
+            return None
+        return str(d.quantize(Decimal("0.01"))) if d.is_finite() and abs(d) < 10000 else None
+
+    def iso(x):
+        try:
+            return datetime.fromisoformat(x).replace(tzinfo=None).isoformat(timespec="seconds") + "+09:00"
+        except (TypeError, ValueError):
+            return None
+
+    items = []
+    for it in w.get("items") or []:
+        if not (isinstance(it, dict) and re.fullmatch(r"[0-9A-Z]{6}", str(it.get("symbol") or ""))):
+            continue
+        hit = str(it.get("hitAt") or "")
+        ok = re.fullmatch(r"\d\d:\d\d", hit) and isinstance(it.get("age"), int)
+        items.append({"symbol": it["symbol"], "pctOver": num(it.get("pctOver")), "volX": num(it.get("volX")),
+                      "hitAt": hit if ok else None, "age": it["age"] if ok else None,
+                      "bars": [p for p in map(num, (it.get("bars") or [])[-24:]) if p is not None]})
+    sec = w.get("scanSec")
+    return {"atIso": iso(w.get("at")), "until": iso(w.get("until")),
+            "scanSec": sec if isinstance(sec, int) and 0 <= sec < 86400 else None, "items": items}
+
+
 def krtrade_public(state_dir, kt) -> dict | None:
     """국장 단타 공개 상태 (미장 daytradeLog 와 따로, 섞지 않음). 금액·수량·가격 없이 종목·시각(한국)·사유·R·근거(%)만.
     지금 화면(픽셀 오피스 포함)은 아직 안 그린다: 나중에 서울 팀을 붙일 때 이 키만 읽으면 된다."""
@@ -266,7 +299,9 @@ def krtrade_public(state_dir, kt) -> dict | None:
         eng = {}
     rows = dt_journal.public(dt_journal.read(d / "journal.jsonl"))
     day = eng.get("day")
-    shown = {r.get("symbol") for r in rows[-200:]} | {p.get("symbol") for p in eng.get("positions") or []}
+    watch = _krtrade_watch(eng.get("watch"), day)
+    shown = {r.get("symbol") for r in rows[-200:]} | {p.get("symbol") for p in eng.get("positions") or []} \
+        | {i["symbol"] for i in (watch or {}).get("items", [])}
     return {
         "market": "KR", "paper": True, "tz": "Asia/Seoul", "date": day,
         "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
@@ -281,6 +316,7 @@ def krtrade_public(state_dir, kt) -> dict | None:
         # shortcut: 최근 200줄만 (dashboard.json 크기), 더 길게 보려면 미장처럼 따로 파일로
         "journal": rows[-200:],
         "lastScan": eng.get("last_scan"),  # 마지막 후보 훑기(today.py) 시작 시각, 서울
+        "watch": watch,  # 감시 현황 (% 와 배수만)
         # 종목코드 → 종목명 (화면에 '삼성전자(005930)'로). 공개 기록에 나오는 종목만
         "names": {s: n for s, n in (eng.get("names") or {}).items() if s in shown and isinstance(n, str)},
     }

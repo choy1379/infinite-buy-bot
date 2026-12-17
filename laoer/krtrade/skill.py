@@ -17,10 +17,12 @@ HOME/USERPROFILE 을 workdir/home 으로 바꿔서, 스킬이 ~ 아래에 두는
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import subprocess
 import sys
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -35,6 +37,11 @@ NEWS_TIMEOUT = 30
 RISK_TIMEOUT = 60
 TODAY_TIMEOUT = 900       # 처음 재생하는 종목은 1분봉 60거래일을 받느라 종목당 1~4분
 LAB_TIMEOUT = 3 * 3600
+
+
+def _hm(text: str) -> tuple[int, int]:
+    h, m = str(text).split(":")[:2]
+    return int(h), int(m)
 
 
 class SkillError(Exception):
@@ -160,13 +167,63 @@ class KrSkill:
             raise SkillError(f"lab 결과 없음: {text.strip()[-200:]}")
         return json.loads(text[i:])
 
+    def watch_rows(self, since: float, limit: int = 10) -> tuple[list[dict], dict]:
+        """화면 '감시 현황'용 (표시 전용, % 와 배수만): (종목 행, 종목명). 방금 스캔(since 이후)이 받아 둔
+        1분봉 캐시를 스킬 함수(세션·5분봉·시가 범위 돌파)로 다시 본다. 토스 호출 없음."""
+        from krcommon import bars as kbars, data
+        spec = importlib.util.spec_from_file_location("kr_scan", VENDOR / "trader-kr-scanner" / "scan.py")
+        scan = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(scan)
+        doc = json.loads((self.trader / "today" / "watchlist.json").read_text(encoding="utf-8"))
+        cutoff = datetime.strptime(doc["as_of"], "%Y-%m-%d %H:%M")
+        session = data.session_for(cutoff.date(), online=False, path=str(self.trader / "cache" / "calendar.json"))
+        n = int(doc["or_minutes"]) // 5
+        open_ts = krx.ts_of(session.open_dt)
+        cache_dir = self.trader / "cache" / "toss" / "1m"
+        rows = []
+        for f in cache_dir.glob("*.json"):
+            if f.stat().st_mtime < since:  # 이번 스캔이 안 본 종목
+                continue
+            c = kbars.load_cache(str(cache_dir), f.stem)
+            if not c:
+                continue
+            day = kbars.rows_to_bars({e: r for e, r in c["rows"].items() if e >= open_ts})
+            slots = [b for b in kbars.session_slots(day, session, now_kst=cutoff) if b["complete"]]
+            if len(slots) <= n or any(b["slot"] != k for k, b in enumerate(slots)):
+                continue
+            hit = scan.orb_hit(slots, n)
+            top = max(b["h"] for b in slots[:n])
+            or_vol = sum(b["v"] for b in slots[:n]) / n
+            pct = lambda b: f"{(b['c'] / top - 1) * 100:.2f}"  # noqa: E731
+            h, m = _hm(hit["at"]) if hit else (0, 0)
+            rows.append({"symbol": f.stem, "pctOver": pct(slots[-1]),
+                         "volX": f"{slots[-1]['v'] / or_vol:.2f}" if or_vol > 0 else None,
+                         "hitAt": hit["at"] if hit else None,
+                         "age": int((cutoff - cutoff.replace(hour=h, minute=m)).total_seconds() // 60) if hit else None,
+                         "bars": [pct(b) for b in slots[n:]][-24:]})
+
+        # 방금 돌파(15분 안, 새것 4개) → 아직 안 넘은 종목을 사는 가격에 가까운 순 → 남는 자리에 나머지 돌파
+        hits = sorted((r for r in rows if r["hitAt"]), key=lambda r: r["age"])
+        fresh = [r for r in hits if r["age"] <= 15][:4]
+        near = sorted((r for r in rows if not r["hitAt"]), key=lambda r: -float(r["pctOver"]))
+        rows = (fresh + near + [r for r in hits if r not in fresh])[:limit]
+        names = {h["symbol"]: h["name"] for h in doc.get("hits") or [] if h.get("name")}
+        return rows, names
+
     # ------------------------------------------------------------ 시세 (GET 전용)
 
-    def price(self, symbol: str) -> Decimal | None:
+    def _quotes(self):
         from krcommon import toss  # vendor 시세 클라이언트: GET 만 보낸다 (주문 함수가 없다)
         if not hasattr(self, "_client"):
             self._client = toss.Client(credentials=self.toss, token_path=str(self.home / ".tossinvest" / "token.json"))
-        for q in self._client.prices([symbol]):
+        return self._client
+
+    def names(self, symbols: list[str]) -> dict:
+        """종목명 (화면 표시용)."""
+        return {s["symbol"]: s["name"] for s in self._quotes().stocks(symbols) if s.get("symbol") and s.get("name")}
+
+    def price(self, symbol: str) -> Decimal | None:
+        for q in self._quotes().prices([symbol]):
             if q.get("symbol") == symbol and q.get("lastPrice") not in (None, ""):
                 return Decimal(str(q["lastPrice"]))
         return None

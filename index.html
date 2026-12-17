@@ -1715,6 +1715,10 @@
         nextSession: { date: dates[dates.length - 1], orderAt: `${dates[dates.length - 1]}T13:45:00Z`, start: `${dates[dates.length - 1]}T13:30:00Z`, end: `${dates[dates.length - 1]}T20:00:00Z` },
         nextPlan: nextPub, days: pub.reverse(), history: hist, secret: null, daytrade: true,
         krtradeLog: { market: 'KR', paper: true, tz: 'Asia/Seoul', date: now.toLocaleDateString('en-CA', { timeZone: 'Asia/Seoul' }), entries: 1,
+          watch: { atIso: new Date(Date.now() - 180e3).toISOString(), until: new Date(Date.now() + 3600e3).toISOString(), scanSec: 95, items: [
+            { symbol: '294570', pctOver: '0.42', volX: '2.10', hitAt: '10:05', age: 5, bars: ['-1.2', '-0.6', '-0.2', '0.42'] },
+            { symbol: '005930', pctOver: '-0.63', volX: '0.80', hitAt: null, age: null, bars: ['-1.5', '-1.1', '-0.9', '-0.63'] },
+            { symbol: '000660', pctOver: '-0.20', volX: '1.30', hitAt: '09:35', age: 40, bars: ['0.3', '0.1', '-0.1', '-0.20'] }] },
           positions: [{ symbol: '005930', name: '삼성전자', entry_time: '10:20', flat_by: '15:10', stop_rule: 'or-low', target_r: 2, odds: '목표 쪽으로 기웁니다', evidence: { bar: '10:15', pctOver: '0.33' } }],
           closed: [], skipped: [{ symbol: '000660', time: '09:40', reason: 'BLOCK', risk: ['손실', '손익비'] }, { symbol: '035720', time: '09:55', reason: '늦은 신호' }],
           lastScan: new Date(Date.now() - 120e3).toISOString().slice(0, 11) + new Date(Date.now() - 120e3).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' }),
@@ -2708,6 +2712,49 @@
     return out;
   }
   const KR_NONE = t => `<p class="muted" style="margin:0">국장은 아직 이 기록이 없어요${t ? ` (${t})` : ''}</p>`;
+  // 타점(개장 15분 고가)까지 진행 막대: 3% 아래 = 빈 막대, 타점 이상 = 가득
+  const wbar = it => { const p = num(it.pctOver); if (!Number.isFinite(p)) return '';
+    const f = Math.max(0, Math.min(1, 1 + p / 3)) * 100, hit = p > 0;
+    return `<div title="초반 고점(사는 가격) 대비 ${p > 0 ? '+' : ''}${p.toFixed(2)}%" style="position:relative;height:8px;min-width:90px;border-radius:4px;background:var(--soft)">
+      <div style="width:${f.toFixed(0)}%;height:100%;border-radius:4px;background:${hit ? 'var(--ok)' : 'var(--accent)'}"></div></div>
+      <div class="mono" style="font-size:0.78rem">${p > 0 ? '+' : ''}${p.toFixed(2)}%</div>`; };
+  // 최근 5분봉 종가 (레인지 고가 대비 %) 작은 그래프, 점선 = 타점
+  const wspark = it => { const b = (it.bars || []).map(num).filter(Number.isFinite); if (b.length < 2) return '';
+    const w = 120, h = 30, lo = Math.min(0, ...b), hi = Math.max(0, ...b), sx = i => i * w / (b.length - 1), sy = v => h - 2 - (v - lo) / ((hi - lo) || 1) * (h - 4);
+    return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="최근 5분 가격 ${b.length}개, 마지막 ${b[b.length - 1]}%">
+      <line x1="0" x2="${w}" y1="${sy(0).toFixed(1)}" y2="${sy(0).toFixed(1)}" stroke="var(--low)" stroke-dasharray="3 3"/>
+      <polyline fill="none" stroke="var(--accent)" stroke-width="1.5" points="${b.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/>
+      <circle cx="${sx(b.length - 1).toFixed(1)}" cy="${sy(b[b.length - 1]).toFixed(1)}" r="2.5" fill="var(--accent)"/></svg>`; };
+  // 국장 감시 현황 라이브 줄 (미장 dtPulseHtml 자리). 시각은 서울, 스캔은 5분마다 · 진입 시간(until)까지
+  function krPulseHtml() {
+    const W = data && data.krtradeLog && data.krtradeLog.watch;
+    if (!W || !W.atIso) return '';
+    const now = Date.now(), at = Date.parse(W.atIso), until = W.until ? Date.parse(W.until) : null;
+    const hms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });
+    const age = Math.max(0, Math.round((now - at) / 1000)), dur = x => x < 60 ? `${x}초` : `${Math.floor(x / 60)}분 ${x % 60}초`;
+    const ended = until && now > until, state = ended ? 'idle' : age > 2400 ? 'bad' : age > 1200 ? 'warn' : 'ok';   // 공개본은 최대 약 10분 늦고, 스캔 자체도 몇 분 걸림
+    const label = { ok: '도는 중', warn: '늦음', bad: '멈춘 듯', idle: '오늘 확인 끝' }[state];
+    return `<span class="pill ${state}">${label}</span> <span class="mono">마지막 스캔 ${hms(at)}</span> <span class="muted">(${dur(age)} 전)</span>
+      ${Number.isFinite(W.scanSec) ? `· <span class="mono">스캔 ${dur(W.scanSec)}</span>` : ''}${until ? ` · <span class="muted">오늘 스캔은 서울 ${hms(until).slice(0, 5)}까지</span>` : ''}
+      <span class="muted">· 공개본 (최대 약 10분 늦음)</span>`;
+  }
+  setInterval(() => { const b = document.getElementById('kr-pulse'); if (b && !document.hidden) b.innerHTML = krPulseHtml(); }, 1000);
+  // 국장 종목별 표. 국장 스킬 조건 그대로: 첫 15분 고가 위 5분봉 마감 + 신호 15분 안 + 진입 시간. 거래량은 조건이 아니라 참고
+  function krWatchHtml(W) {
+    if (!W) return '<p class="muted" style="margin:0">아직 종목별 확인 전이에요 (09:15~14:50 사이 5분마다)</p>';
+    if (!W.items.length) return '<p class="muted" style="margin:0">지켜볼 종목 없음</p>';
+    const out = !!(W.until && Date.now() > Date.parse(W.until));
+    const conds = it => [['돌파', !!it.hitAt]].concat(it.hitAt ? [['신호 15분 안', it.age <= 15]] : [], [['진입 시간', !out]]);
+    const chips = it => conds(it).map(([k, ok]) => `<span class="pill ${ok ? 'ok' : 'bad'}" style="font-size:0.72rem;padding:1px 6px">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
+    const need = it => [out ? '진입 시간 밖' : '', !it.hitAt ? (num(it.pctOver) > 0 ? '' : `사는 가격까지 ${(-num(it.pctOver)).toFixed(2)}%`)
+      : it.age > 15 ? `${esc(it.hitAt)}에 이미 돌파함 (15분 지나 대상 아님)` : `${esc(it.hitAt)} 돌파 (공시·위험 점검 등 결과는 건너뛴 후보 참고)`].filter(Boolean).join(' · ');
+    return `<div class="table-wrap"><table class="wtab">
+      <thead><tr><th>종목</th><th>사는 가격까지 <small class="muted">(타점)</small></th><th>최근 흐름 <small class="muted">(5분봉) 점선 = 사는 가격</small></th><th>거래량</th><th>왜 아직 진입 안 했나</th></tr></thead><tbody>
+      ${W.items.map(it => `<tr${it.hitAt && it.age > 15 ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${wbar(it)}</td><td>${wspark(it)}</td>
+        <td>${Number.isFinite(num(it.volX)) ? `<span class="mono">${esc(it.volX)}배</span> <small class="muted">(참고)</small>` : ''}</td><td class="why" style="font-size:0.85rem"><div>${need(it)}</div><div style="margin-top:3px">${chips(it)}</div></td></tr>`).join('')}
+      </tbody></table></div>
+      <p class="muted" style="margin:6px 0 0;font-size:0.78rem">사는 가격 = 장 시작 뒤 첫 15분 동안의 고점. 거래량 배수는 마지막 5분봉 ÷ 첫 15분의 5분 평균이고, 국장 규칙의 진입 조건은 아니에요. 실제로 살지는 타임머신·DART 공시·위험 점검까지 거쳐 정해요.</p>`;
+  }
   // 국장 탭 전체 (공개 krtradeLog 만: 종목·서울 시각·사유 분류·R·%, 금액·수량 없음). 미장 탭과 같은 카드 순서, 미장 데이터와 섞지 않음
   function krTabHtml(K) {
     if (!K) return '<section class="card"><h2>국장 단타</h2><p class="muted" style="margin:0">국장 기록이 아직 없어요 (국장 봇이 꺼져 있거나 첫 기록 전)</p></section>';
@@ -2715,7 +2762,7 @@
     const NM = { ...(K.names || {}) }; (K.positions || []).forEach(p => { if (p.name) NM[p.symbol] = p.name; });
     const lab = s => NM[s] ? `${NM[s]}(${s})` : s, re = x => ({ ...x, symbol: lab(x.symbol) });
     K = { ...K, positions: (K.positions || []).map(p => ({ ...re(p), name: null })), closed: (K.closed || []).map(re), skipped: (K.skipped || []).map(re),
-      recaps: (K.recaps || []).map(d => ({ ...d, list: (d.list || []).map(re) })), journal: Array.isArray(K.journal) ? K.journal.map(re) : K.journal };
+      recaps: (K.recaps || []).map(d => ({ ...d, list: (d.list || []).map(re) })), watch: K.watch && { ...K.watch, items: (K.watch.items || []).map(re) }, journal: Array.isArray(K.journal) ? K.journal.map(re) : K.journal };
     const pos = K.positions || [], sk = K.skipped || [], rc = K.recaps || [], J = Array.isArray(K.journal) ? K.journal : null;
     const rr = x => num(x) === null ? '' : `<span class="mono ${sign(x)}">${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}R</span>`;
     const why = r => krWhy(r) ? `${esc(krWhy(r))} <small class="muted">(${esc(r)})</small>` : esc(r || '사유 없음');
@@ -2723,7 +2770,6 @@
     const pb = (ev, p) => '근거 ' + [ev && ev.bar ? `서울 ${esc(ev.bar)}에 장 초반 고점을 넘고${num(ev.pctOver) === null ? '' : ` +${num(ev.pctOver).toFixed(2)}%`}` : '',
       p.stop_rule ? `손절 ${esc(p.stop_rule)}` : '', num(p.target_r) === null ? '' : `목표 ${num(p.target_r)}R`, p.flat_by ? `${esc(p.flat_by)} 정리` : '',
       p.odds ? `과거 비슷한 날: ${esc(String(p.odds).split(/[:(]/)[0].trim())}` : ''].filter(Boolean).join(' · ');
-    const last = K.lastScan && /T(\d\d:\d\d)/.exec(K.lastScan);
     // 최근 거래: journal 거래 줄 (예전 공개본이면 날짜별 복기 목록)
     const T = J ? J.filter(r => r.kind === 'trade').slice().reverse().slice(0, 30).map(r => ({ date: r.date, symbol: r.symbol, entry: r.entry_time, exit: r.exit_time, r: r.pnl_r, why: KR_EXIT[r.exit_reason] || r.exit_reason }))
       : rc.flatMap(d => (d.list || []).map(t => ({ date: d.date, symbol: t.symbol, entry: t.entry, exit: '', r: t.r, why: t.exit })));
@@ -2735,8 +2781,7 @@
       <section class="card"><h2>보유 <small class="muted">${pos.length ? `${pos.length}종목` : ''}</small></h2>${pos.length ? pos.map(p => `<div style="margin-bottom:6px"><div><strong>${nm(p.symbol)}</strong> <span class="muted mono">${esc(p.entry_time || '?')} 진입</span></div>
         <div class="muted" style="font-size:0.85rem">${pb(p.evidence, p)}</div></div>`).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       <section class="card"><h2>감시 현황 <small class="muted">시각은 서울</small></h2>
-        <p style="margin:0 0 6px;font-size:0.85rem">${last ? `마지막 후보 훑기 <span class="mono">${esc(last[1])}</span> <span class="muted">· 09:15~14:50 사이 5분마다 장 초반 고점을 넘은 종목을 찾아요</span>` : '<span class="muted">아직 후보 훑기 기록이 없어요 (09:15~14:50 사이 5분마다)</span>'}</p>
-        ${KR_NONE('종목별로 사는 가격까지 얼마 남았는지 보여 주는 표는 미장만 있어요')}</section>
+        <div id="kr-pulse" style="margin:0 0 8px;font-size:0.85rem">${krPulseHtml()}</div>${krWatchHtml(K.watch)}</section>
       <section class="card"><h2>최근 거래</h2>${T.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
           ${T.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.entry || '?')}${t.exit ? ` → ${esc(t.exit)}` : ''}</td><td class="num">${rr(t.r)}</td><td>${esc(t.why || '')}</td></tr>`).join('')}
@@ -3189,19 +3234,6 @@
     const wvol = it => { const v = num(it.volX), n = num(it.needVolX); if (!Number.isFinite(v)) return '';
       return `<span class="mono">${esc(it.volX)}배</span>${Number.isFinite(n) && n > 0 ? ` <small class="muted">/ ${esc(it.needVolX)}배</small>
         <div style="height:6px;min-width:60px;border-radius:3px;background:var(--soft)"><div style="width:${(Math.min(1, v / n) * 100).toFixed(0)}%;height:100%;border-radius:3px;background:${v >= n ? 'var(--ok)' : 'var(--accent)'}"></div></div>` : ' <small class="muted">(기준 없음)</small>'}`; };
-    // 타점(개장 15분 고가)까지 진행 막대: 3% 아래 = 빈 막대, 타점 이상 = 가득
-    const wbar = it => { const p = num(it.pctOver); if (!Number.isFinite(p)) return '';
-      const f = Math.max(0, Math.min(1, 1 + p / 3)) * 100, hit = p > 0;
-      return `<div title="초반 고점(사는 가격) 대비 ${p > 0 ? '+' : ''}${p.toFixed(2)}%" style="position:relative;height:8px;min-width:90px;border-radius:4px;background:var(--soft)">
-        <div style="width:${f.toFixed(0)}%;height:100%;border-radius:4px;background:${hit ? 'var(--ok)' : 'var(--accent)'}"></div></div>
-        <div class="mono" style="font-size:0.78rem">${p > 0 ? '+' : ''}${p.toFixed(2)}%</div>`; };
-    // 최근 5분봉 종가 (레인지 고가 대비 %) 작은 그래프, 점선 = 타점
-    const wspark = it => { const b = (it.bars || []).map(num).filter(Number.isFinite); if (b.length < 2) return '';
-      const w = 120, h = 30, lo = Math.min(0, ...b), hi = Math.max(0, ...b), sx = i => i * w / (b.length - 1), sy = v => h - 2 - (v - lo) / ((hi - lo) || 1) * (h - 4);
-      return `<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" role="img" aria-label="최근 5분 가격 ${b.length}개, 마지막 ${b[b.length - 1]}%">
-        <line x1="0" x2="${w}" y1="${sy(0).toFixed(1)}" y2="${sy(0).toFixed(1)}" stroke="var(--low)" stroke-dasharray="3 3"/>
-        <polyline fill="none" stroke="var(--accent)" stroke-width="1.5" points="${b.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/>
-        <circle cx="${sx(b.length - 1).toFixed(1)}" cy="${sy(b[b.length - 1]).toFixed(1)}" r="2.5" fill="var(--accent)"/></svg>`; };
     const wlive = ((W && W.items) || []).slice().sort((a, b) => (a.spent - b.spent) || ((num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)));
     const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small></h2>
       <div id="dt-pulse" style="margin:0 0 8px;font-size:0.85rem">${dtPulseHtml()}</div>${!W
