@@ -64,3 +64,15 @@ node tools/office.mjs <pa 폴더> .                                             
 - `bake.mjs` 는 pixel-agents 의 캐릭터 렌더러(`core/src/characters/renderer.ts`)를 그대로 불러 시트를 만듭니다. Node 22.6 이상(타입스크립트 그대로 실행).
 - 배치(`layout.json`)를 바꾸면 `index.html` 의 `OF_MAP`·`OF_SEAT`·`OF_PC`·`OF_MEET`·`OF_REST` 도 같이 맞춰야 합니다.
 - 이 폴더는 자동 배포에서 "화면·문서만" 으로 보므로 바꿔도 봇이 재시작되지 않습니다. 봇 PC 주소(8765)는 `index.html` 만 내보내므로 그림은 GitHub Pages 주소에서 받습니다.
+
+## 탑다운 1차 테스트 (`topdown/test/`, `?topdown=1` 에서만)
+
+2026-12-17 PixelLab MCP 로 새로 생성 ([PixelLab 이용약관](https://pixellab.ai/termsofservice)). 다른 에셋 팩은 쓰지 않았다.
+
+| 파일 | 만든 도구 | PixelLab id |
+|---|---|---|
+| `room.png`, `f01.png`~`f07.png` | `create_room` + 가구 분리 (방 1개, 가구 7조각) | room `7a57d7a2-550c-4f19-ad3c-ba7d64ea20b5` |
+| `trader.png` 0~3행 (걷기 정면·뒤·오른쪽·왼쪽, 6프레임) | `create_character` v3 + `walking-6-frames` | character `757fc181-e2e6-4822-b003-ca6321232bc7` |
+| `trader.png` 4~5행 (앉기 4방향, 왼쪽 타이핑) | `create_character_state` + v3 애니메이션 | character `0ad5a5d6-f2db-4625-9ca7-fe5a4a3a3fc8` |
+
+점검: `topdown/test/index.html?check` 를 열어 탭 제목이 `OK` 이면 모든 경유지에 가구를 안 밟고 닿는다.

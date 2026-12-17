@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>탑다운 1차 테스트</title>
+<style>
+  body { margin: 0; background: #14121c; color: #cfc9e0; font: 12px system-ui, sans-serif; text-align: center; }
+  canvas { display: block; margin: 6px auto; width: min(100vw, 512px); image-rendering: pixelated; }
+  label { display: inline-block; padding: 4px; }
+</style>
+<div>1차 테스트: PixelLab 방 1개 + 캐릭터 1명 · 동작 미리보기 (봇 상태와 연결 안 됨)</div>
+<canvas width="256" height="256"></canvas>
+<label><input type="checkbox" id="box"> 못 지나가는 곳 보기</label>
+<script>
+  // 가구 [파일 번호, x, y, foot] = room pack 의 furniture.json. foot 순서로 캐릭터와 같이 정렬해 앞뒤를 만든다
+  const PIECES = [['01', 16, 41, 91], ['02', 181, 41, 91], ['03', 100, 83, 133], ['04', 47, 139, 175], ['05', 16, 122, 188], ['06', 16, 210, 238], ['07', 209, 194, 239]];
+  // 발이 못 들어가는 사각형 [x0, y0, x1, y1] (가구의 바닥 자리)
+  const SOLID = [[0, 48, 88, 92], [168, 48, 256, 92], [90, 106, 168, 134], [14, 140, 48, 190], [50, 160, 72, 177], [14, 222, 38, 240], [206, 208, 242, 242]];
+  const FLOOR = [[20, 56, 236, 238], [118, 230, 138, 256]];
+  const inside = (r, x, y) => x >= r[0] && x < r[2] && y >= r[1] && y < r[3];
+  const open = (x, y) => FLOOR.some(r => inside(r, x, y)) && !SOLID.some(r => inside(r, x, y));
+  const S = 4;   // 길찾기 칸 크기 px
+  function path(a, b) {   // BFS. 도착점까지 [x, y] 목록, 길이 없으면 []
+    const k = p => p[0] + ',' + p[1], s = a.map(v => Math.round(v / S) * S), t = b.map(v => Math.round(v / S) * S), from = new Map([[k(s), null]]), q = [s];
+    for (let i = 0; i < q.length && !from.has(k(t)); i++) for (const [dx, dy] of [[S, 0], [-S, 0], [0, S], [0, -S]]) {
+      const n = [q[i][0] + dx, q[i][1] + dy];
+      if (!from.has(k(n)) && open(...n)) { from.set(k(n), q[i]); q.push(n); }
+    }
+    const out = [];
+    for (let p = from.has(k(t)) ? t : null; p; p = from.get(k(p))) out.unshift(p);
+    return out;
+  }
+  // 둘러보는 순서: 문 → 가운데 책상 뒤(가려짐) → 오른쪽 → 가운데 책상 앞 → 의자 옆 → 앉아서 타이핑
+  const TOUR = [{ to: [128, 96], wait: 1.5 }, { to: [200, 120] }, { to: [128, 156], wait: 1.5 }, { to: [84, 168], sit: 7 }, { to: [128, 244], wait: 1 }];
+  const SIT = { x: 60, foot: 176 };   // 의자에 앉았을 때 그리는 자리 (의자 foot 175 바로 앞)
+  const ROW = { s: 0, n: 1, e: 2, w: 3 };
+  const me = { x: 128, y: 244, d: 'n', q: [], step: 0, wait: .5, sit: 0, t: 0 };
+  function update(dt) {
+    me.t += dt;
+    if (me.sit > 0) { me.sit -= dt; return; }
+    if (me.q.length) {
+      const [tx, ty] = me.q[0], dx = tx - me.x, dy = ty - me.y, d = Math.hypot(dx, dy), v = 42 * dt;
+      if (d > 0) me.d = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'w' : 'e') : (dy < 0 ? 'n' : 's');
+      if (d <= v) { me.x = tx; me.y = ty; me.q.shift(); if (!me.q.length) { const g = TOUR[me.step]; me.wait = g.wait || 0; me.sit = g.sit || 0; if (g.wait) me.d = 's'; me.step = (me.step + 1) % TOUR.length; } }
+      else { me.x += dx / d * v; me.y += dy / d * v; }
+    } else if ((me.wait -= dt) <= 0) me.q = path([me.x, me.y], TOUR[me.step].to);
+  }
+  const load = n => new Promise((ok, no) => { const im = new Image(); im.onload = () => ok(im); im.onerror = no; im.src = n + '.png'; });
+  const cv = document.querySelector('canvas'), g = cv.getContext('2d');
+  let room, sheet, furn;
+  function draw() {
+    g.clearRect(0, 0, 256, 256);
+    g.drawImage(room, 0, 0);
+    let row, col, x = me.x, foot = me.y;
+    if (me.sit > 0) { row = 5; col = Math.floor(me.t * 4) % 2; x = SIT.x; foot = SIT.foot; }
+    else { row = ROW[me.d]; col = me.q.length ? Math.floor(me.t * 9) % 6 : 0; }
+    const list = PIECES.map(([n, px, py, f], i) => [f, () => g.drawImage(furn[i], px, py)]);
+    list.push([foot, () => {
+      g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.ellipse(Math.round(x), Math.round(foot), 9, 3, 0, 0, 7); g.fill();
+      g.drawImage(sheet, col * 80, row * 80, 80, 80, Math.round(x) - 40, Math.round(foot) - 61, 80, 80);
+    }]);
+    list.sort((a, b) => a[0] - b[0]).forEach(e => e[1]());
+    if (document.getElementById('box').checked) { g.fillStyle = 'rgba(255,60,60,.35)'; SOLID.forEach(([a, b, c, d]) => g.fillRect(a, b, c - a, d - b)); }
+  }
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  let seen = true, last = 0;
+  new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe(cv);
+  function loop(ts) {
+    requestAnimationFrame(loop);
+    const dt = Math.min((ts - last) / 1000, .1); last = ts;
+    if (!seen || document.hidden) return;
+    if (!still.matches) update(dt);
+    draw();
+  }
+  Promise.all([load('room'), load('trader'), ...PIECES.map(p => load('f' + p[0]))]).then(([r, s, ...f]) => { room = r; sheet = s; furn = f; requestAnimationFrame(loop); });
+  if (location.search.includes('check')) {   // 자가 점검: 모든 경유지에 벽·가구를 안 밟고 닿는지
+    let at = [128, 244];
+    const bad = TOUR.filter(t => { const p = path(at, t.to), ok = p.length && p.slice(1).every(q => open(...q)); at = t.to; return !ok; });
+    console.log(bad.length ? 'FAIL ' + JSON.stringify(bad) : 'OK');
+    document.title = bad.length ? 'FAIL' : 'OK';
+  }
+</script>
+</html>
