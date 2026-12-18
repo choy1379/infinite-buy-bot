@@ -321,12 +321,19 @@ class Skill:
     # -------------------------------------------------- entry / exit
 
     def exit_plan(self, hit: Hit, stop: str, target: str, min_volume_x: float,
-                  entry: Decimal | None = None) -> ExitPlan | None:
-        """entry = 실제 진입가(지정가). 없으면 돌파 봉 종가."""
+                  entry: Decimal | None = None, rvol_days: int = 0) -> ExitPlan | None:
+        """entry = 실제 진입가(지정가). 없으면 돌파 봉 종가. rvol_days>0 이면 거래량 배수를 스킬(개장 15분 평균) 대신
+        지난 rvol_days 세션의 같은 시각 5분봉 평균 기준으로 본다 (스킬 이탈, 옵션)."""
         end = to_ny(hit.bar_end).replace(tzinfo=None)
         bar = int((end - _dt.datetime.combine(end.date(), OPEN)).total_seconds() // 300) - 1
         self.rejected_volume_x = self.rejected_reason = None
-        if min_volume_x:
+        if rvol_days:
+            volume_x = self._rvol(hit, bar, rvol_days)
+            if min_volume_x and (volume_x is None or volume_x < float(min_volume_x)):  # 값이 없으면 안전하게 건너뜀
+                self.rejected_reason = "RVOL 계산 불가" if volume_x is None else None
+                self.rejected_volume_x = volume_x
+                return None
+        elif min_volume_x:
             doc = self._answer("entry", ["check", hit.symbol, "--min-volume-x", str(min_volume_x), "--json",
                                          *self._now_args(), *self._offline_args("entry")])
             trig = doc.get("trigger") or {}
@@ -360,6 +367,22 @@ class Skill:
                         entry_time=doc.get("entry_time") or "", stop_rule=doc.get("stop_rule") or "",
                         target_r=float(doc.get("target_r") or 0), flat_by=doc.get("flat_by") or "",
                         volume_x=None if volume_x is None else float(volume_x))
+
+    def _rvol(self, hit: Hit, bar: int, days: int) -> float | None:
+        """돌파 봉 거래량 ÷ 지난 days 세션의 같은 시각 5분봉 평균 (그 시각 봉이 80% 이상 있어야 함). 실패하면 None."""
+        try:
+            tm = _timemachine()
+            off = self.offline.get("timemachine")
+            chart = tm.read_offline(off, hit.symbol) if off else tm.fetch_chart(hit.symbol)
+            D = tm.split_sessions(tm.parse_bars(tm.chart_result(chart, hit.symbol), _utc_naive(self._now()))[1])
+            today = to_ny(hit.bar_end).date().isoformat()
+            if bar not in D.get(today, {}):
+                return None
+            past = [D[d][bar]["v"] for d in sorted(D) if d < today and bar in D[d]][-days:]
+            past = [v for v in past if v]
+            return D[today][bar]["v"] / (sum(past) / len(past)) if len(past) >= 0.8 * days else None
+        except Exception:  # noqa: BLE001
+            return None
 
     def _bar_volume_x(self, hit: Hit, bar: int) -> float | None:
         """돌파 봉 거래량 배수 (journal 용, 판단에는 안 씀). 실패하거나 첫 돌파 봉이 아니면 None."""

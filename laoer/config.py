@@ -105,6 +105,8 @@ class DaytradeConfig:
     watch_sec: int = 5
     fast_watch_n: int = 5  # 감시 현황 상위 N종목만 1분마다 가격·거래량 배수 갱신 (표시만, 0 = 끔)
     paper_fee_pct: Decimal = Decimal("0.1")  # 모의 수수료 (한쪽 %, 매수·매도 각각)
+    volume_basis: str = "open"  # 거래량 배수 기준: "open"=개장 15분 봉 평균(스킬 기본), "rvol"=지난 rvol_days 세션 같은 시각 5분봉 평균 (스킬 이탈)
+    rvol_days: int = 20
 
     def limits(self):
         from .daytrade.skill import Limits  # 지연 import: 순환 방지
@@ -194,6 +196,12 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
     mv = dt.get("min_volume_x", 0)
     if isinstance(mv, bool) or mv not in MIN_VOLUME_MENU:
         raise ConfigError(f"[daytrade] min_volume_x 는 0, 1, 1.5, 2 중 하나여야 합니다: {mv!r}")
+    basis = dt.get("volume_basis", "open")
+    if basis not in ("open", "rvol"):
+        raise ConfigError(f"[daytrade] volume_basis 는 open 또는 rvol 이어야 합니다: {basis!r}")
+    rvd = _int(dt.get("rvol_days", 20), "rvol_days")
+    if not 5 <= rvd <= 40:
+        raise ConfigError(f"[daytrade] rvol_days 는 5~40 이어야 합니다: {rvd!r}")
     ai = dt.get("ai", {})
     if not isinstance(ai, dict):
         raise ConfigError(f"[daytrade] ai 는 표([daytrade.ai])여야 합니다: {ai!r}")
@@ -222,6 +230,8 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         entry_timeout_sec=_int(dt.get("entry_timeout_sec", 120), "entry_timeout_sec"),
         watch_sec=_int(dt.get("watch_sec", 5), "watch_sec"),
         fast_watch_n=_int(dt.get("fast_watch_n", 5), "fast_watch_n"),
+        volume_basis=basis,
+        rvol_days=rvd,
         paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:

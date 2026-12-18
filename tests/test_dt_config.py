@@ -58,6 +58,14 @@ class DtConfigTest(unittest.TestCase):
     def test_min_volume_1_0_allowed(self):
         self.assertEqual(load('[daytrade]\nmin_volume_x=1.0\n').daytrade.min_volume_x, 1.0)
 
+    def test_volume_basis(self):
+        dt = load("[daytrade]\n").daytrade
+        self.assertEqual((dt.volume_basis, dt.rvol_days), ("open", 20))  # 기본값 = 현재 방식
+        dt = load('[daytrade]\nvolume_basis="rvol"\nrvol_days=10\n').daytrade
+        self.assertEqual((dt.volume_basis, dt.rvol_days), ("rvol", 10))
+        for bad in ('volume_basis = "x"', "rvol_days = 3", "rvol_days = 99"):
+            self.assertIsNone(load("[daytrade]\n" + bad + "\n").daytrade)
+
     def test_ai_key_env_fallback(self):
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "envkey"}):
             self.assertEqual(load("[daytrade]\n").daytrade.ai.api_key, "envkey")

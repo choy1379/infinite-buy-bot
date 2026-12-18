@@ -2,6 +2,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -98,6 +99,23 @@ class TestAdapterWithFakeRunner(Base):
             self.assertEqual(pub, "스킬 진입 조건 미달 · " + want)
             self.assertLessEqual(len(pub), 60)
             self.assertNotIn("$", pub)
+
+    def test_rvol_vs_same_slot_history(self):
+        """RVOL = 돌파 봉 거래량 ÷ 지난 N세션 같은 시각 봉 평균. 기록이 80% 미만이면 None, 미달이면 거절."""
+        import types
+        hit = Hit("TSLA", datetime(2026, 10, 19, 10, 15, tzinfo=ET4), Decimal("364.18"), Decimal("362.18"), Decimal("354.47"))
+        bar = 8  # 10:15 끝 = 10:10 봉 = 슬롯 8
+        days = {"2026-10-%02d" % d: {bar: {"v": 100}} for d in range(12, 17)}
+        days["2026-10-19"] = {bar: {"v": 250}}
+        tm = types.SimpleNamespace(fetch_chart=lambda s: {}, chart_result=lambda *a: {}, parse_bars=lambda *a: (0, [], 0),
+                                   split_sessions=lambda b: days)
+        sk = Skill(self.wd, runner=FakeRunner("", 1))
+        with mock.patch("laoer.daytrade.skill._timemachine", return_value=tm):
+            self.assertEqual(sk._rvol(hit, bar, 5), 2.5)
+            self.assertIsNone(sk._rvol(hit, bar, 10))  # 5세션뿐 -> 10세션의 80% 미만
+            self.assertIsNone(sk._rvol(hit, bar + 1, 5))  # 그 시각 봉 없음
+            self.assertIsNone(sk.exit_plan(hit, "or-mid", "2R", 3.0, rvol_days=5))  # 2.5 < 3
+            self.assertEqual(sk.rejected_volume_x, 2.5)
 
     def test_risk_check_block_reasons(self):
         out = {"results": [{"index": 1, "symbol": "TSLA", "verdict": "BLOCK", "reasons": [

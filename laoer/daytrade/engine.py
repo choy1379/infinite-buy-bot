@@ -833,7 +833,8 @@ class DayTrader:
         p = self.params()
         limit = (h.close * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
         try:  # trader-exit 는 실제 진입가(지정가)로: 위험 = 지정가 - 손절, 목표 = 지정가 + R x 위험
-            plan = self.skill.exit_plan(h, p["stop"], p["target"], float(p["min_volume_x"]), entry=limit)
+            plan = self.skill.exit_plan(h, p["stop"], p["target"], float(p["min_volume_x"]), entry=limit,
+                                       rvol_days=self.dt.rvol_days if self.dt.volume_basis == "rvol" else 0)
         except SkillError as e:
             self._skip(sym, f"exit 실패: {e}")
             return "next"

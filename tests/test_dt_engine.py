@@ -215,7 +215,7 @@ class FakeSkill:
             raise self.hits
         return list(self.hits)
 
-    def exit_plan(self, h, stop, target, mvx, entry=None):
+    def exit_plan(self, h, stop, target, mvx, entry=None, rvol_days=0):
         self.exit_calls.append(h.symbol)
         self.exit_entries = getattr(self, "exit_entries", []) + [entry]
         e = h.close if entry is None else entry
@@ -1521,7 +1521,7 @@ class FinalFixTest(unittest.TestCase):
         self.make()
         self.toss.prices["NVDA"] = D("100.5")
         self.skill.hits = [hit("NVDA", et(10, 0))]
-        def reject(h, stop, target, mvx, entry=None):
+        def reject(h, stop, target, mvx, entry=None, rvol_days=0):
             self.skill.rejected_volume_x = 0.8
             return None
         self.skill.exit_plan = reject
@@ -1540,7 +1540,7 @@ class FinalFixTest(unittest.TestCase):
         self.toss.prices["NVDA"] = D("100.5")
         self.skill.hits = [hit("NVDA", et(10, 0))]
         why = "스킬 진입 조건 미달 · 첫 돌파 봉 아님: trigger bar_index 3, 이 봉 5, 시작 09:45"
-        def reject(h, stop, target, mvx, entry=None):
+        def reject(h, stop, target, mvx, entry=None, rvol_days=0):
             self.skill.rejected_reason = why
             return None
         self.skill.exit_plan = reject
