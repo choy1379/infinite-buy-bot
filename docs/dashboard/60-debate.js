@@ -71,7 +71,7 @@
     if (idx) out.push(p <= -0.5 ? '시장이 같이 크게 밀려서 손절됐을 가능성이 커요' : p <= -0.2 ? '시장도 약했지만, 시장 탓만으로 보기는 어려워요' : '시장은 버텼는데 이 종목만 밀렸어요');
     if (r.ctx_news === '있음') out.push(`그날 ${news}가 있어서 종목 자체 소식 때문일 수 있어요`);
     if (Number.isFinite(v)) out.push(v >= 1.5 ? '손절 직전에 거래가 몰렸어요 (급하게 밀린 모양)' : v <= 0.5 ? '거래가 한산한 채로 서서히 흘러내렸어요' : '손절 직전 거래량은 보통이었어요');
-    if (Number.isFinite(hi) && hi >= 1) out.push(`한때 +${hi.toFixed(2)}R 까지 올랐다가 되밀렸어요`);
+    if (Number.isFinite(hi) && hi >= 1) out.push(`한때 ${rv(hi)} 까지 올랐다가 되밀렸어요`);
     return out.join(' · ');
   };
   const stopCtxHtml = (rows, date, tm, news) => {
@@ -124,7 +124,7 @@
   const dbOddsNum = o => { const m = /at ([\d.]+)R the target has to come first in ([\d.]+) %.*?it did in ([\d.]+) %(?:.*?target first ([\d.]+) % vs stop first ([\d.]+) %)?/i.exec(o || '');
     return m && { r: m[1], need: m[2], did: m[3], tgt: m[4], stp: m[5] }; };
   const DB_EXIT = { target: '목표가', stop: '손절', flat: '장마감 정리' };
-  const dbR = x => num(x) === null ? '?' : `${num(x) > 0 ? '+' : ''}${num(x).toFixed(2)}R`;
+  const dbR = x => num(x) === null ? '?' : rv(x);
   function dbLines(d) {
     // tech = 작은 글씨 괄호에 남길 전문 용어·원문 (큰 문구는 쉬운 말). 판단·숫자는 봇 기록 그대로
     const out = [], say = (role, stance, text, tech) => out.push({ role, stance, text, tech });
@@ -142,7 +142,7 @@
       const onum = on ? ` 목표가 먼저인 경우 ${on.did}% (본전이려면 ${on.need}% 필요${on.tgt ? `, 전체로는 목표 먼저 ${on.tgt}% · 손절 먼저 ${on.stp}%` : ''}).` : '';
       const tmTxt = { '목표 쪽': '과거 60일을 다시 돌려 보니 목표가에 먼저 닿은 경우가 더 많았어요.', '손절 쪽': '과거 60일을 다시 돌려 보니 손절 가격에 먼저 닿은 경우가 더 많았어요.',
         '반반': '과거 60일을 다시 돌려 보니 목표와 손절이 비슷했어요.', '재현 없음': '과거 60일에 비슷한 경우가 없어 다시 돌려 보지 못했어요.' }[o];
-      if (tmTxt) say('tm', o === '목표 쪽' ? 'pro' : o === '손절 쪽' ? 'con' : 'neutral', tmTxt + onum, `trader-timemachine${on ? ` · 목표 ${on.r}R 기준, 한쪽에 닿은 재현 중` : ''}`);
+      if (tmTxt) say('tm', o === '목표 쪽' ? 'pro' : o === '손절 쪽' ? 'con' : 'neutral', tmTxt + onum, `trader-timemachine${on ? ` · 목표 ${rv(on.r)} 기준, 한쪽에 닿은 재현 중` : ''}`);
       if (past(1)) say('budget', 'pro', d.qty ? `살 수량은 ${qty(d.qty)}주로 정했어요.` : '살 수 있는 수량은 문제없어요.', 'trader-budget');
       if (past(2)) say('risk', 'pro', `위험 점검도 통과했어요. ${d.maxLoss !== null && d.maxLoss !== undefined ? `이 거래에서 최대 ${usd(d.maxLoss)}까지 잃을 수 있고, ` : '한 번에 잃을 돈, '}종목 비중·남는 현금·오늘 손실·살 수 있는 횟수 모두 한도 안이에요.`, 'trader-risk');
       else if (st === 2) { const rw = dbRiskWhy(d.riskWhy);

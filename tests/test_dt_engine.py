@@ -401,7 +401,7 @@ class EngineTest(unittest.TestCase):
         self.assertEqual((b["bar"], b["stopRule"], b["target"], b["volX"]), ("09:55", "or-mid", "2R", None))
         self.assertTrue(b["tossClose"] and b["tossOrHigh"] and b["orHigh"] and b["close"])
         self.assertEqual(entry.lines[0], "근거 09:55 봉 종가 $100.00 > 레인지 고가 $99.00 (+1.01%) · 토스 $100.00 > $99.00"
-                                         " · 거래량 조건 없음 · 손절 or-mid · 목표 2R")
+                                         " · 거래량 조건 없음 · 손절 개장 15분 범위 중간 · 익절은 손절까지 거리의 2배")
         # journal: 끝난 거래가 한 줄 (R·MAE·MFE·근거), 기존 줄은 그대로
         from laoer.daytrade import journal as J
         rows = J.read(eng.journal_path)

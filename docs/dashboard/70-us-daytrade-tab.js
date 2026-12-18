@@ -12,6 +12,22 @@
     return t;
   }
 
+  // 'R'(질 때 잃는 돈의 배수)을 쉬운 말로: 잠금 풀면 1건 최대 손실(dtRUsd) 기준 대략 달러, 아니면 '배'. 국장(kr)은 예전 R 그대로
+  let dtRUsd = null;
+  function rv(x, kr = dtMarketNow() === 'kr', d = 2) {   // 토론방 dbR 처럼 두 시장이 같이 쓰는 곳은 지금 보는 시장으로
+    const n = Number(x);
+    if (x === null || x === undefined || x === '' || !Number.isFinite(n)) return esc(x ?? '');
+    if (kr) return `${n > 0 ? '+' : ''}${n.toFixed(d)}R`;
+    const sg = n > 0 ? '+' : n < 0 ? '-' : '';
+    return dtRUsd ? `${sg}$${Math.round(Math.abs(n) * dtRUsd).toLocaleString('en-US')}` : `${sg}${Math.abs(n).toFixed(d)}배`;
+  }
+  const rtx = (t, kr = false) => kr ? t : String(t).replace(/([+-]?\d+(?:\.\d+)?)R\b/g, (_, x) => rv(x));   // 봇이 쓴 문장 속 '0.50R'
+  const rUnit = kr => kr ? ' (R)' : '';
+  const rNote = () => dtRUsd ? `손익은 1건 최대 손실 $${dtRUsd} 기준 대략 금액 (실제 금액은 '최근 거래' 표)` : '손익은 질 때 잃는 돈(1건 최대 손실)의 몇 배인지 · 비밀번호 넣으면 달러로 보여요';
+  const STOPW = { 'or-mid': '개장 15분 범위 중간', 'or-low': '개장 15분 범위 아래', 'atr:1': '평균 변동폭 1배 아래' };
+  const ruleTxt = (stop, target) => { const r = /^([\d.]+)R$/i.exec(String(target || ''));
+    return `손절 ${esc(STOPW[stop] || stop || '?')} · ${r ? `익절은 손절까지 거리의 ${esc(r[1])}배${dtRUsd ? ` (이기면 약 +$${Math.round(r[1] * dtRUsd)})` : ''}` : `익절 ${esc(target || '?')}`}`; };
+
   // 감시 현황 라이브 표시: 마지막 스캔(한국 시각)·몇 초 전·다음 스캔까지, 늦거나 멈추면 색이 바뀜. 1초마다 이 줄만 다시 씀
   function dtPulseHtml() {
     const W = data && data.daytradeLog && data.daytradeLog.watch;
@@ -33,10 +49,10 @@
   setInterval(() => { const b = document.getElementById('dt-pulse'); if (b && !document.hidden) b.innerHTML = dtPulseHtml(); }, 1000);
 
   // 주간 규칙 제안 + 사기 직전 AI 의견 점수 (공개 daytradeLog / krtradeLog). 제안만, 적용은 사용자가
-  function weeklyCard(L) {
-    const w = L && L.weekly, s = L && L.aiScore, av = x => x.n ? `${x.n}건 평균 ${x.avgR >= 0 ? '+' : ''}${Number(x.avgR).toFixed(2)}R` : '0건';
+  function weeklyCard(L, kr = false) {
+    const w = L && L.weekly, s = L && L.aiScore, av = x => x.n ? `${x.n}건 평균 ${rv(x.avgR, kr)}` : '0건';
     return `<section class="card"><h2>주간 규칙 제안 <small class="muted">${w ? esc(w.week) : '토요일마다'} · 항목별 30건 이상만 · 자동으로 바꾸지 않음</small></h2>
-      ${w ? `<ul style="margin:0;padding-left:18px;font-size:0.85rem">${w.notes.map(n => `<li class="${/^제안:|^검토 제안/.test(n) ? '' : 'muted'}">${esc(n)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">아직 주간 점검 기록이 없어요</p>'}
+      ${w ? `<ul style="margin:0;padding-left:18px;font-size:0.85rem">${w.notes.map(n => `<li class="${/^제안:|^검토 제안/.test(n) ? '' : 'muted'}">${rtx(esc(n), kr)}</li>`).join('')}</ul>` : '<p class="muted" style="margin:0">아직 주간 점검 기록이 없어요</p>'}
       ${s ? `<p class="muted" style="margin:8px 0 0;font-size:0.85rem">사기 직전 AI 의견: ${s.n}건 중 ${s.hits}건 맞음 (진입 ${av(s.go)} · 보류 ${av(s.skip)}) · 의견만 내고 매매는 규칙대로 · 진입 의견은 이익, 보류 의견은 손실·본전이면 맞음${s.n < s.minSamples ? ' · 표본 부족' : ''}</p>` : ''}</section>`;
   }
 
@@ -50,8 +66,8 @@
       T.forEach(r => { const who = `${r.symbol} ${r.entry_time || ''}`.trim(), pnl = f(r.pnl_r), mae = f(r.mae_r), mfe = f(r.mfe_r), slip = f(r.slippage), sg = x => (x >= 0 ? '+' : '') + x.toFixed(2);
         if (r.rule_violation) notes.push(`${who}: 규칙 위반 (${r.rule_violation})`);
         if (slip !== null && Math.abs(slip) >= 0.3) notes.push(`${who}: 체결이 신호 종가보다 ${sg(slip)}%`);
-        if (mae !== null && mae <= -0.8 && r.exit_reason !== 'stop') notes.push(`${who}: 손절 근처까지 밀림 (MAE ${mae.toFixed(2)}R)`);
-        if (mfe !== null && pnl !== null && mfe >= 1 && mfe - pnl >= 1) notes.push(`${who}: 최대 +${mfe.toFixed(2)}R 까지 갔다가 ${sg(pnl)}R 로 끝남`); });
+        if (mae !== null && mae <= -0.8 && r.exit_reason !== 'stop') notes.push(`${who}: 손절 근처까지 밀림 (가장 나빴을 때 ${rv(mae)})`);
+        if (mfe !== null && pnl !== null && mfe >= 1 && mfe - pnl >= 1) notes.push(`${who}: 최대 ${rv(mfe)} 까지 갔다가 ${rv(pnl)} 로 끝남`); });
       C.forEach(c => { const k = c.reject_reason || '사유 없음'; why[k] = (why[k] || 0) + 1; });
       return { paper: true, date, trades: T.length, wins: rs.filter(x => x > 0).length, losses: rs.filter(x => x <= 0).length,
         totalR: rs.length ? rs.reduce((a, b) => a + b, 0).toFixed(2) : null,
@@ -76,8 +92,8 @@
   }
   // 2026-12-18 에 5분봉으로 한 번 돌린 결과 (고정값). 봇 기록·주간 제안 계산과 섞지 않는다
   function backtestVolume(kr = false) {
-    const t = (first, rows) => `<div class="table-wrap" style="margin-top:6px"><table><thead><tr><th>${first}</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익 (R)</th><th class="num">총 손익 (R)</th></tr></thead><tbody>${rows.map(([k, n, w, a, tot]) =>
-      `<tr><td>${k}</td><td class="num mono">${n}</td><td class="num mono">${w}%</td><td class="num mono ${sign(a)}">${a > 0 ? '+' : ''}${a.toFixed(2)}R</td><td class="num mono ${sign(tot)}">${tot > 0 ? '+' : ''}${tot.toFixed(1)}R</td></tr>`).join('')}</tbody></table></div>`;
+    const t = (first, rows) => `<div class="table-wrap" style="margin-top:6px"><table><thead><tr><th>${first}</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익${rUnit(kr)}</th><th class="num">총 손익${rUnit(kr)}</th></tr></thead><tbody>${rows.map(([k, n, w, a, tot]) =>
+      `<tr><td>${k}</td><td class="num mono">${n}</td><td class="num mono">${w}%</td><td class="num mono ${sign(a)}">${rv(a, kr)}</td><td class="num mono ${sign(tot)}">${rv(tot, kr, 1)}</td></tr>`).join('')}</tbody></table></div>`;
     const h = x => `<h4 style="margin:14px 0 0;font-size:0.85rem">${x}</h4>`, p = x => `<p class="muted" style="margin:6px 0 0;font-size:0.85rem">${x}</p>`;
     const box = (b, x) => `<div style="margin-top:10px;padding:10px;border:1px solid currentColor;border-radius:8px;font-size:0.88rem"><b>${b}</b><br>${x}</div>`;
     if (kr) return `<h3 style="margin:4px 0;font-size:0.9rem"><span class="pill idle">백테스트</span> 2026-10-19 ~ 12-17 · 44일 · 참고용</h3>
@@ -125,41 +141,41 @@
       '초반 고점을 넘은 정도 (돌파 %)': r => { const v = num(ev(r).pctOver); return v === null ? '모름' : v < 0.25 ? '<0.25%' : v < 0.5 ? '0.25–0.5%' : v < 1 ? '0.5–1%' : '≥1%'; },
       ...(kr ? {} : { '거래량 (평소 대비 배수)': r => { const v = num(ev(r).volX); return v === null ? '모름' : v < 0.5 ? '<0.5배' : v < 1 ? '0.5–1배' : v < 1.5 ? '1–1.5배' : v < 2 ? '1.5–2배' : '≥2배'; } }),
       '손절 규칙': r => r.stop_rule || '?',
-      '목표 (R)': r => r.target_r === null || r.target_r === undefined ? '?' : `${r.target_r}R`,
+      [kr ? '목표 (R)' : '익절 위치 (손절까지 거리의 배수)']: r => r.target_r === null || r.target_r === undefined ? '?' : kr ? `${r.target_r}R` : `${r.target_r}배`,
     };
     const group = f => { const g = {}; T.forEach(r => { const k = f(r); (g[k] = g[k] || []).push(num(r.pnl_r)); }); const O = ['22시대', '23시대', '00시대', '01시대', '02시대', '03시대', '04시대', '05시대', '<0.25%', '0.25–0.5%', '0.5–1%', '≥1%', '<0.5배', '0.5–1배', '1–1.5배', '1.5–2배', '≥2배', '모름'];
       const o = k => O.includes(k) ? O.indexOf(k) : 0;
       return Object.entries(g).sort((a, b) => o(a[0]) - o(b[0]) || a[0].localeCompare(b[0])); };
     const row = (k, rs) => { const n = rs.length, avg = rs.reduce((a, b) => a + b, 0) / n, win = rs.filter(x => x > 0).length / n;
-      return `<tr><td>${esc(k)}</td><td class="num mono">${n}</td><td class="num mono">${(win * 100).toFixed(0)}%</td><td class="num mono ${sign(avg)}">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}R</td></tr>`; };
+      return `<tr><td>${esc(k)}</td><td class="num mono">${n}</td><td class="num mono">${(win * 100).toFixed(0)}%</td><td class="num mono ${sign(avg)}">${rv(avg, kr)}</td></tr>`; };
     const tables = Object.entries(buckets).map(([name, f]) => `<div><h3 style="margin:10px 0 4px;font-size:0.9rem">${esc(name)}</h3><div class="table-wrap"><table>
-      <thead><tr><th>구간</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익 (R)</th></tr></thead><tbody>${group(f).map(([k, rs]) => row(k, rs)).join('')}</tbody></table></div></div>`).join('');
+      <thead><tr><th>구간</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익${rUnit(kr)}</th></tr></thead><tbody>${group(f).map(([k, rs]) => row(k, rs)).join('')}</tbody></table></div></div>`).join('');
     // 누적 R (오래된 것부터) + 최대 낙폭
     let cum = 0, peak = 0, mdd = 0;
     const pts = T.map(r => { cum += num(r.pnl_r); peak = Math.max(peak, cum); mdd = Math.min(mdd, cum - peak); return cum; });
     const lo = Math.min(0, ...pts), hi = Math.max(0, ...pts), W = 600, H = 120, sx = i => pts.length < 2 ? W / 2 : i * W / (pts.length - 1), sy = v => H - (v - lo) / ((hi - lo) || 1) * H;
-    const curve = pts.length ? `<svg viewBox="0 -4 ${W} ${H + 8}" style="width:100%;height:130px" role="img" aria-label="누적 R ${cum.toFixed(2)}R, 최대 낙폭 ${mdd.toFixed(2)}R">
+    const curve = pts.length ? `<svg viewBox="0 -4 ${W} ${H + 8}" style="width:100%;height:130px" role="img" aria-label="누적 손익 ${rv(cum, kr)}, 최대 낙폭 ${rv(mdd, kr)}">
       <line x1="0" x2="${W}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${pts.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/></svg>` : '';
     const list = T.slice().reverse().filter(r => !dtOnlyBad || r.rule_violation).slice(0, 60);
     const C = rows.filter(r => r.kind === 'candidate'), wseen = new Set(), WI = rows.filter(r => { const k = `${r.date}|${r.symbol}`; return r.kind === 'whatif' && num(r.pnl_r) !== null && !wseen.has(k) && wseen.add(k); });
     const wg = {}; WI.forEach(r => { const k = String(r.reject_reason || '사유 없음'); (wg[k] = wg[k] || []).push(num(r.pnl_r)); });
     const whatif = WI.length ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">건너뛴 후보를 샀다면 <small class="muted">장 마감 뒤 그날 실제 가격(5분봉)으로 다시 계산 · 같은 날 같은 종목은 첫 번만 · ${kr ? '신호 봉 종가에 체결 가정 · 수수료·세금 전' : '지정가에 바로 체결 가정'} · 실제 거래 아님, 규칙은 안 바뀜</small></h3>
-      <div class="table-wrap"><table><thead><tr><th>건너뛴 사유</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익 (R)</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>건너뛴 사유</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익${rUnit(kr)}</th></tr></thead><tbody>
       ${row('전체', WI.map(r => num(r.pnl_r)))}${Object.entries(wg).sort((a, b) => b[1].length - a[1].length).map(([k, rs]) => row(why(k), rs)).join('')}</tbody></table></div>` : '';
     const LW = !kr && J.whatifLive && Array.isArray(J.whatifLive.rows) ? J.whatifLive : null;   // 장중 '샀다면' (봇이 봉마다 갱신, journal 에는 안 들어감)
     const lwDone = LW ? LW.rows.filter(x => x.exit_reason === 'target' || x.exit_reason === 'stop') : [];
     const live = LW && LW.rows.length ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">지금까지 샀다면 <small class="muted">장중 · ${esc(md(LW.date))} · 마지막 계산 ${esc(new Date(LW.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} · 끝난 ${lwDone.length}건(목표 ${lwDone.filter(x => x.exit_reason === 'target').length} · 손절 ${lwDone.filter(x => x.exit_reason === 'stop').length}) · 미결 ${LW.rows.length - lwDone.length}건은 지금 가격 기준 · 마감 뒤 위 표로 확정 · 실제 거래 아님</small></h3>
-      <div class="table-wrap"><table><thead><tr><th>종목</th><th>돌파 시각</th><th class="num">거래량 배수</th><th>상태</th><th class="num">지금까지 (R)</th></tr></thead><tbody>
-      ${LW.rows.map(x => `<tr><td>${esc(x.symbol)}</td><td class="mono">${esc(tm(LW.date, x.entry_time) || '?')}</td><td class="num mono">${x.volX ? esc(Number(x.volX).toFixed(2)) + '배' : '–'}</td><td>${x.exit_reason === 'target' ? '목표 도달' : x.exit_reason === 'stop' ? '손절' : '미결'}</td><td class="num mono ${sign(x.pnl_r)}">${esc(x.pnl_r)}R</td></tr>`).join('')}</tbody></table></div>` : '';
+      <div class="table-wrap"><table><thead><tr><th>종목</th><th>돌파 시각</th><th class="num">거래량 배수</th><th>상태</th><th class="num">지금까지</th></tr></thead><tbody>
+      ${LW.rows.map(x => `<tr><td>${esc(x.symbol)}</td><td class="mono">${esc(tm(LW.date, x.entry_time) || '?')}</td><td class="num mono">${x.volX ? esc(Number(x.volX).toFixed(2)) + '배' : '–'}</td><td>${x.exit_reason === 'target' ? '목표 도달' : x.exit_reason === 'stop' ? '손절' : '미결'}</td><td class="num mono ${sign(x.pnl_r)}">${rv(x.pnl_r)}</td></tr>`).join('')}</tbody></table></div>` : '';
     const url = f => esc(source(BRANCH, f));
     return `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal) 거래 ${T.length} · 건너뛴 후보 ${C.length}${WI.length ? ` · 샀다면 재현 ${WI.length}` : ''}</small></h2>
-      <p class="muted" style="margin:0 0 6px">R = 처음 정한 손절까지 잃는 금액(산 가격−손절 가격 = 1R) 기준 손익, ${kr ? '수수료·세금 뺀 뒤 · 시각은 서울 · 국장 모의투자 최근 200줄 기준' : `수수료 전 · 시각은 한국 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a>`}</p>
-      ${T.length ? `<dl class="kv"><div><dt>누적 손익</dt><dd class="mono ${sign(cum)}">${cum >= 0 ? '+' : ''}${cum.toFixed(2)}R</dd></div><div><dt>가장 크게 빠진 폭 <small>(최대 낙폭)</small></dt><dd class="mono down">${mdd.toFixed(2)}R</dd></div></dl>${curve}
+      <p class="muted" style="margin:0 0 6px">${kr ? 'R = 처음 정한 손절까지 잃는 금액(산 가격−손절 가격 = 1R) 기준 손익' : rNote()}, ${kr ? '수수료·세금 뺀 뒤 · 시각은 서울 · 국장 모의투자 최근 200줄 기준' : `수수료 전 · 시각은 한국 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a>`}</p>
+      ${T.length ? `<dl class="kv"><div><dt>누적 손익</dt><dd class="mono ${sign(cum)}">${rv(cum, kr)}</dd></div><div><dt>가장 크게 빠진 폭 <small>(최대 낙폭)</small></dt><dd class="mono down">${rv(mdd, kr)}</dd></div></dl>${curve}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px">${tables}</div>${kr ? '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">거래량 배수: 국장은 아직 이 기록이 없어요</p>' : ''}
       <h3 style="margin:12px 0 4px;font-size:0.9rem">거래 <label style="font-weight:normal;margin-left:8px"><input type="checkbox" id="dtBad" ${dtOnlyBad ? 'checked' : ''}> 규칙 위반만</label></h3>
-      <div class="table-wrap"><table><thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">손익 (R)</th><th class="num">가장 나빴을 때 / 좋았을 때 <small class="muted">(MAE/MFE)</small></th><th>규칙 위반</th></tr></thead><tbody>
+      <div class="table-wrap"><table><thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">손익${rUnit(kr)}</th><th class="num">가장 나빴을 때 / 좋았을 때</th><th>규칙 위반</th></tr></thead><tbody>
       ${list.map(r => `<tr><td class="mono">${esc(md(r.date))}</td><td>${esc(r.symbol)}</td><td class="mono">${esc(tm(r.date, r.entry_time) || '?')} → ${esc(tm(r.date, r.exit_time) || '?')}</td>
-        <td class="num mono ${sign(r.pnl_r)}">${esc(r.pnl_r)}R</td><td class="num mono">${esc(r.mae_r ?? '–')} / ${esc(r.mfe_r ?? '–')}</td><td class="muted" style="font-size:0.85rem">${esc(r.rule_violation || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">없음</td></tr>'}
+        <td class="num mono ${sign(r.pnl_r)}">${rv(r.pnl_r, kr)}</td><td class="num mono">${r.mae_r == null ? '–' : rv(r.mae_r, kr)} / ${r.mfe_r == null ? '–' : rv(r.mfe_r, kr)}</td><td class="muted" style="font-size:0.85rem">${esc(r.rule_violation || '')}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">없음</td></tr>'}
       </tbody></table></div>` : '<p class="muted" style="margin:0">아직 끝난 거래가 없어요</p>'}${live}${whatif || (kr ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">건너뛴 후보를 샀다면</h3><p class="muted" style="margin:0">국장은 아직 이 기록이 없어요 (장 마감 뒤 15:40에 계산돼요)</p>` : '')}</section>`;
   }
 
@@ -239,6 +255,7 @@
     el('tabbtn-daytrade').hidden = !data.daytrade;
     if (!data.daytrade) { if (!el('tab-daytrade').hidden) showTab('bot', false); return; }
     const v = secret && secret.daytrade, L = data.daytradeLog;
+    dtRUsd = v && Number(v.maxLoss) > 0 ? Number(v.maxLoss) : null;
     dbOld = document.getElementById('dt-debate');   // 5초마다 다시 그려도 같은 토론이면 돌던 애니메이션을 그대로 둠
     dbT0 = dbOld?.querySelector('.db-line')?.getAnimations?.()[0]?.startTime ?? null;
     const st = s => ({ active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s] || s);
@@ -247,7 +264,7 @@
     const pbasis = (b, dt) => !b ? '근거 기록 없음' : '근거 ' + [`한국 ${esc(kt(dt, b.bar))}에 초반 고점(개장 15분 고가)을 넘고 마감 +${esc(b.pctOver)}%`,
       b.tossPctOver ? `토스 +${esc(b.tossPctOver)}%` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
-      `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
+      ruleTxt(b.stopRule, b.target)].filter(Boolean).join(' · ');
     const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(L.skipped, k => kt(L.date, k.at))}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 미장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${L.skipped.length
       ? skipTable(L.skipped, k => kt(L.date, k.at), k => { const li = dbSkipLines(k); return esc(dbWhyTxt(k.reason)) + (li.length ? `<ul style="margin:2px 0;padding-left:16px">${li.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''); })
@@ -288,19 +305,19 @@
     const JR = (dtJournal && dtJournal.rows) || [], PR = L && L.paper === false ? JR.filter(r => r.paper === true) : [];
     const rc = ((L && L.recaps) || []).concat(paperRecaps(PR)).sort((a, b) => b.date.localeCompare(a.date));
     const recapCard = !L ? '' : `<section class="card"><h2>일일 복기 <small class="muted">미국 거래일 · 시각은 한국</small></h2>${rc.length ? rc.map(d => `
-      <div style="padding:8px 0;border-top:1px solid var(--line)"><div><strong>${md(d.date)}</strong> ${d.paper ? '<span class="pill idle">모의</span> ' : ''}<span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계 <span class="mono ${sign(d.totalR)}">${num(d.totalR) > 0 ? '+' : ''}${esc(d.totalR)}R</span>`}</span></div>
-        ${d.list.length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(kt(d.date, t.entry) || '?')} ${esc(t.exit || '')} ${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}`).join(' · ')}</div>` : ''}
-        ${d.notes.length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n.replace(/\b\d\d:\d\d\b/g, x => kt(d.date, x)))}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
+      <div style="padding:8px 0;border-top:1px solid var(--line)"><div><strong>${md(d.date)}</strong> ${d.paper ? '<span class="pill idle">모의</span> ' : ''}<span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계 <span class="mono ${sign(d.totalR)}">${rv(d.totalR)}</span>`}</span></div>
+        ${d.list.length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(kt(d.date, t.entry) || '?')} ${esc(t.exit || '')} ${t.r === null ? '' : rv(t.r)}`).join(' · ')}</div>` : ''}
+        ${d.notes.length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${rtx(esc(n.replace(/\b\d\d:\d\d\b/g, x => kt(d.date, x))))}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
         ${stopCtxHtml(PR.length ? JR.filter(r => (r.paper === true) === !!d.paper) : JR, d.date, t => kt(d.date, t), '뉴스')}
         <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${d.topReasons.length ? ' · ' + d.topReasons.map(k => `${esc(dbWhyTxt(k.reason))} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
       : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>`;
     // 거래량 기준 (봇이 journal+샀다면으로 계산, R 만): 자동으로 바뀌지 않고 config 에서 사용자가 바꾼다
-    const VT = L && L.volume, rr = x => `${x >= 0 ? '+' : ''}${Number(x).toFixed(2)}R`;
+    const VT = L && L.volume, rr = x => rv(x);
     const vrow = (k, b, extra) => `<tr><td>${k}</td><td class="num mono">${b.n}</td><td class="num mono">${b.n ? (b.win * 100).toFixed(0) + '%' : '–'}</td>
       <td class="num mono ${b.n ? sign(b.avgR) : ''}">${b.n ? rr(b.avgR) : '–'}</td><td class="num mono ${b.n ? sign(b.totalR) : ''}">${b.n ? rr(b.totalR) : '–'}</td>${extra === undefined ? '' : `<td>${esc(extra)}</td>`}</tr>`;
-    const vhead = last => `<thead><tr><th>${last ? '기준' : '구간'}</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익 (R)</th><th class="num">총 손익 (R)</th>${last ? '<th>판단</th>' : ''}</tr></thead>`;
+    const vhead = last => `<thead><tr><th>${last ? '기준' : '구간'}</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익</th><th class="num">총 손익</th>${last ? '<th>판단</th>' : ''}</tr></thead>`;
     const volCard = !VT ? '' : `<section class="card"><h2>거래량 기준 <small class="muted">지금은 고점을 넘을 때 거래량이 평소의 ${esc(VT.minVolX)}배 이상</small></h2>
-      <p class="muted" style="margin:0 0 6px;font-size:0.85rem">거래 + 건너뛴 후보 '샀다면' 기준 · 비교에 걸린 구간 중 하나라도 ${esc(VT.minSamples)}건 미만이면 데이터 부족 · 거래량에 걸린 후보도 샀다면으로 포함 · 평균 ${esc(VT.minGain)}R 이상 나을 때만 주간 제안 · 자동으로 바꾸지 않음</p>
+      <p class="muted" style="margin:0 0 6px;font-size:0.85rem">거래 + 건너뛴 후보 '샀다면' 기준 · 비교에 걸린 구간 중 하나라도 ${esc(VT.minSamples)}건 미만이면 데이터 부족 · 거래량에 걸린 후보도 샀다면으로 포함 · 평균 ${rv(VT.minGain)} 이상 나을 때만 주간 제안 · 자동으로 바꾸지 않음</p>
       <div class="table-wrap"><table>${vhead(false)}<tbody>${VT.buckets.map(b => vrow(esc(b.label), b)).join('')}</tbody></table></div>
       <h3 style="margin:10px 0 4px;font-size:0.9rem">거래량 기준 후보 <small class="muted">(min_volume_x)</small></h3>
       <div class="table-wrap"><table>${vhead(true)}<tbody>${VT.thresholds.map(c => vrow(`${esc(c.x)}배 이상`, c, c.verdict + (c.thin ? ` (${c.thin.join(', ')})` : ''))).join('')}</tbody></table></div>${paperVolume(PR, vhead, vrow)}${backtestVolume()}</section>`;
@@ -324,7 +341,7 @@
       <section class="card"><h2>최근 거래</h2>${L.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
           ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(kt(t.date, t.opened) || '?')} → ${esc(kt(t.date, t.closed) || '?')}</td>
-            <td class="num mono ${sign(t.r)}">${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
+            <td class="num mono ${sign(t.r)}">${t.r === null ? '' : rv(t.r)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${skippedCard}`));
       wireDtMarket();
@@ -337,7 +354,7 @@
     const basis = (b, dt) => !b ? '' : [`한국 ${esc(kt(dt, b.bar))}에 ${usd(b.close)}로 마감, 초반 고점 ${usd(b.orHigh)}보다 +${esc(b.pctOver)}%`,
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
-      `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
+      ruleTxt(b.stopRule, b.target)].filter(Boolean).join(' · ');
     const market = dtMarketNow();
     dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
       <section class="card">

@@ -241,7 +241,7 @@
         ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(lab(t.symbol))}</td><td class="num mono">${qty(t.qty)}</td>
           <td class="num mono">${won(t.entry)} → ${won(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${sgnMoney(t.pnl, 'KRW')}</td><td>${esc(KR_EXIT[t.reason] || t.reason || '')}</td></tr>`).join('')}
         </tbody></table></div>` : '';
-    if (dtMode === 'ref') return `${refBanner(true)}${weeklyCard(K)}<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume(true)}</section>
+    if (dtMode === 'ref') return `${refBanner(true)}${weeklyCard(K, true)}<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume(true)}</section>
       ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
     return `${krOfficeHtml(K)}${debateHtml(null, null, K)}
       <section class="card">

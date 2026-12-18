@@ -456,6 +456,7 @@ def daytrade_view(state_dir, dt) -> dict | None:
         "skipped": len(day.get("skipped") or []),
         "maxTrades": dt.max_trades_per_day,
         "maxDailyLoss": _s(dt.max_daily_loss),
+        "maxLoss": _s(getattr(dt, "max_loss_per_trade", None)),  # 대시보드가 R 을 대략 달러로 바꿀 때 씀
         "todayPnl": _s(sum((Decimal(t.get("pnl") or "0") for t in today), Decimal(0))),
         "positions": [{**{k: p.get(k) for k in ("symbol", "entry", "stop", "target", "opened", "basis", "last", "last_at")},
                        "qty": int(p.get("qty") or 0) - int(p.get("exit_qty") or 0)}  # 남은 수량

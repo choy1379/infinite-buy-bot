@@ -312,7 +312,7 @@ class DayTrader:
         # 사용자가 config.toml 규칙을 바꿨으면 직전 값을 장부에 남긴다 (--revert 로 확인). 실제 시작 때만: --status 가 장부를 쓰지 않게
         change = record_change(self.ledger, p, self.clock().astimezone(KST).date().isoformat())
         lines = [f"장부 {M.usd(self.ledger.equity())} (예산 {M.usd(self.dt.budget_usd)}) · 상태 {self.ledger.mode}",
-                 f"stop={p['stop']} target={p['target']} min_volume_x={p['min_volume_x']}", ai]
+                 M.rule_words(p["stop"], p["target"], self._limits().max_loss_per_trade, p["min_volume_x"]), ai]
         if change:
             lines.append(f"설정 바뀜: {change} (직전 값 기록, --revert 로 확인)")
         for p in self.positions:
@@ -326,7 +326,8 @@ class DayTrader:
         return M.state_msg(paper=self.paper, equity=self.ledger.equity(), mode=self.ledger.mode, params=self.params(),
                            positions=[{**pos_to_json(p), "qty": p.qty - p.exit_qty} for p in self.positions], ai_on=self.ai.available,
                            ai_reason=self.ai.unavailable_reason, entries_today=len(day.get("entries") or []),
-                           max_trades=self.dt.max_trades_per_day, entry_blocked=bool(day.get("entry_blocked")))
+                           max_trades=self.dt.max_trades_per_day, entry_blocked=bool(day.get("entry_blocked")),
+                           max_loss=self._limits().max_loss_per_trade)
 
     # ------------------------------------------------------------------ 설정·현금
 

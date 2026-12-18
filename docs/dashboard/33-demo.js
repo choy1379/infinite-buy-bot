@@ -129,7 +129,7 @@
         krtrade: { budget: 5000000, equity: 5041500, cash: 1380000, date: '2026-12-16', todayPnl: 12300, closedToday: 1,
           positions: [{ symbol: '005930', name: '삼성전자', qty: 50, entry: 72400, stop: 71700, target: 73600, entry_time: '10:21', flat_by: '15:15', last: 73050, last_at: '2026-12-16T11:02:05' }],
           trades: [{ date: '2026-12-16', symbol: '035420', qty: 12, entry: 214500, exit: 219000, pnl: 46800, reason: 'target' }] },
-        daytrade: { paper: true, status: 'active', budget: '4440', equity: '4444.20', realized: '4.20', date: '2026-12-16', entries: 1, skipped: 4, maxTrades: 3, maxDailyLoss: '150', todayPnl: '12.30',
+        daytrade: { paper: true, status: 'active', budget: '4440', maxLoss: '50', equity: '4444.20', realized: '4.20', date: '2026-12-16', entries: 1, skipped: 4, maxTrades: 3, maxDailyLoss: '150', todayPnl: '12.30',
           positions: [{ symbol: 'SHOP', qty: 17, entry: '171.13', stop: '168.24', target: '175.89', last: '172.40', last_at: new Date().toISOString() },
                       { symbol: 'TSLA', qty: 5, entry: '400.10', stop: '398.00', target: '404.30',
                       basis: { bar: '10:35', close: '400.05', orHigh: '399.17', pctOver: '0.22', tossClose: '400.00', tossOrHigh: '399.00', stopRule: 'or-mid', target: '2R', minVolX: '0', volX: '1.8' } }],
