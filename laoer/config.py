@@ -79,7 +79,7 @@ class AIConfig:
 
 STOP_MENU = ("or-mid", "or-low", "atr:1")
 TARGET_MENU = ("1.5R", "2R", "2.5R", "3R")
-MIN_VOLUME_MENU = (0, 1.5, 2)
+MIN_VOLUME_MENU = (0, 1, 1.5, 2)
 
 
 @dataclass(frozen=True)
@@ -192,7 +192,7 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         raise ConfigError(f"[daytrade] target 은 {', '.join(TARGET_MENU)} 중 하나여야 합니다: {target!r}")
     mv = dt.get("min_volume_x", 0)
     if isinstance(mv, bool) or mv not in MIN_VOLUME_MENU:
-        raise ConfigError(f"[daytrade] min_volume_x 는 0, 1.5, 2 중 하나여야 합니다: {mv!r}")
+        raise ConfigError(f"[daytrade] min_volume_x 는 0, 1, 1.5, 2 중 하나여야 합니다: {mv!r}")
     ai = dt.get("ai", {})
     if not isinstance(ai, dict):
         raise ConfigError(f"[daytrade] ai 는 표([daytrade.ai])여야 합니다: {ai!r}")
