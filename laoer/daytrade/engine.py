@@ -492,6 +492,11 @@ class DayTrader:
     def _session_step(self, now: datetime, w: Window) -> float:
         after_close = w.close + timedelta(minutes=1)
         if now >= w.entry_end or not self.ledger.can_enter():
+            W = self.state["day"].get("watch")
+            if now >= w.entry_end and W and W.get("until") != _iso(w.entry_end):
+                # 진입 마감이 당겨졌으면(되돌림 12:00 설정·재시작) 감시 현황의 마감도 맞춰 둔다: 예전 15:30 이 남으면 대시보드가 '멈춘 듯'
+                W["until"] = _iso(w.entry_end)
+                self.save()
             return _secs(after_close, now)
         if now < w.scan_start:
             return _secs(w.scan_start + BAR_GRACE, now)

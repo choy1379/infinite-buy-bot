@@ -1783,3 +1783,12 @@ class RetestEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림 (�
         self.at(et(10, 5, 5))
         self.assertEqual(self.broker.entered, [("NVDA", 10, D("100.20"), DAY, 1)])
         self.assertEqual([c for c in calls if c[0] >= et(10, 5, 5)], [(et(10, 5, 5), n), (et(10, 5, 8), n)])  # 스캔 전에, 한 번 더
+
+    def test_watch_until_follows_earlier_entry_end(self):
+        # 15:30 마감으로 쓰인 감시 현황이 남은 채 되돌림(12:00) 설정으로 재시작 → 12:00 이 지나면 감시 현황 마감도 12:00
+        eng = self.make(extra=RETEST_CFG)
+        self.skill.today_bars = lambda sym: {}
+        self.at(et(9, 30))
+        eng.state["day"]["watch"] = {"at": et(13, 0, 30).isoformat(), "until": et(15, 30).isoformat(), "items": []}
+        self.at(et(13, 5, 5))
+        self.assertEqual(datetime.fromisoformat(eng.state["day"]["watch"]["until"]), et(12, 0))
