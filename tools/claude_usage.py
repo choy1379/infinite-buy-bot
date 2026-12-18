@@ -26,7 +26,8 @@ INTERVAL = 60
 
 def ccusage(*args: str):
     npx = shutil.which("npx") or "npx"
-    r = subprocess.run([npx, "ccusage", *args, "--json"], capture_output=True, text=True, encoding="utf-8", timeout=90)
+    r = subprocess.run([npx, "ccusage", *args, "--json"], capture_output=True, text=True, encoding="utf-8", timeout=90,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # pythonw 에서 1분마다 cmd 창이 뜨는 것 방지
     if r.returncode:
         raise RuntimeError((r.stderr or "ccusage 실패").strip()[:200])
     return json.loads(r.stdout)
