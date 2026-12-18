@@ -312,7 +312,7 @@ class DayTrader:
         # 사용자가 config.toml 규칙을 바꿨으면 직전 값을 장부에 남긴다 (--revert 로 확인). 실제 시작 때만: --status 가 장부를 쓰지 않게
         change = record_change(self.ledger, p, self.clock().astimezone(KST).date().isoformat())
         lines = [f"장부 {M.usd(self.ledger.equity())} (예산 {M.usd(self.dt.budget_usd)}) · 상태 {self.ledger.mode}",
-                 M.rule_words(p["stop"], p["target"], self._limits().max_loss_per_trade, p["min_volume_x"]), ai]
+                 M._safe_rules(p, self._limits().max_loss_per_trade), ai]
         if change:
             lines.append(f"설정 바뀜: {change} (직전 값 기록, --revert 로 확인)")
         for p in self.positions:
