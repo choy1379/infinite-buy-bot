@@ -2954,7 +2954,7 @@
           ${stopCtxHtml(J, d.date, t => t, '공시')}
           <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${(d.topReasons || []).length ? ' · ' + d.topReasons.map(k => `${esc(krWhy(k.reason) || k.reason)} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
         : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>
-      <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${sk.length}건</small></h2>
+      <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(sk, k => k.time || '')}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length
         ? skipTable(sk.slice().reverse(), k => k.time || '', k => why(k.reason) + (k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''))
         : '<p class="muted" style="margin:0">없음</p>'}</section>
@@ -3070,10 +3070,16 @@
   // 건너뛴 후보 표 (미장·국장 공통): 사유 종류별 색 배지 + 맨 위 건수 요약. body = 이미 esc 된 사유 HTML
   const SKIP_CAT = [['risk', '위험', /^(risk |위험 점검 다시 )?BLOCK/], ['vol', '거래량 미달', /^거래량 미달|거래량 기준 미달/],
     ['entry', '진입 조건 미달', /^스킬 진입 조건 미달|^신호 아님/], ['toss', '토스 돌파 아님', /^토스 돌파 아님/], ['etc', '기타', /^/]];
-  const skipTable = (rows, time, body) => {
-    const cats = rows.map(k => SKIP_CAT.find(c => c[2].test(k.reason || ''))), tag = ([id, label], n = '') => `<span class="skip-tag ${id}">${label}${n}</span>`;
-    return `<div class="skip-sum">${SKIP_CAT.map(c => [c, cats.filter(x => x === c).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([c, n]) => tag(c, ` ${n}`)).join('')}</div>
-      <div class="table-wrap"><table class="skip-tbl"><tbody>${rows.map((k, i) => { const h = body(k); return `<tr><td class="mono">${esc(time(k))}</td><td>${esc(k.symbol || '')}</td><td>${tag(cats[i])} ${cats[i][0] === 'vol' ? h.replace(/\d+(?:\.\d+)?배/, '<b>$&</b>') : h}</td></tr>`; }).join('')}</tbody></table></div>`;
+  const skipKey = (k, time) => `${k.symbol || ''}|${time(k)}`, skipN = (rows, time) => new Set(rows.map(k => skipKey(k, time))).size; // 제목 건수 = 묶은 뒤 줄 수
+  const skipTable = (rows, time, bodyOne) => {
+    // 같은 신호(종목+시각)가 사유별로 여러 줄 남은 것은 한 줄로: 사유는 중복 빼고 모두 보여 줌 (봇 기록 방식은 그대로)
+    const grp = {}, uniq = [];
+    rows.forEach(k => { const g = skipKey(k, time); if (grp[g]) grp[g].more.push(k); else uniq.push(grp[g] = { ...k, more: [] }); });
+    const bodyOf = k => { const hs = [...new Set([k, ...k.more].map(bodyOne))]; return hs.length > 1 ? `<ul style="margin:2px 0;padding-left:16px">${hs.map(h => `<li>${h}</li>`).join('')}</ul>` : hs[0]; };
+    rows = uniq; const body = bodyOf;
+    const cats = rows.map(k => [...new Set([k, ...k.more].map(m => SKIP_CAT.find(c => c[2].test(m.reason || ''))))]), tag = ([id, label], n = '') => `<span class="skip-tag ${id}">${label}${n}</span>`;
+    return `<div class="skip-sum">${SKIP_CAT.map(c => [c, cats.filter(x => x.includes(c)).length]).filter(([, n]) => n).sort((a, b) => b[1] - a[1]).map(([c, n]) => tag(c, ` ${n}`)).join('')}</div>
+      <div class="table-wrap"><table class="skip-tbl"><tbody>${rows.map((k, i) => { const h = body(k); return `<tr><td class="mono">${esc(time(k))}</td><td>${esc(k.symbol || '')}</td><td>${cats[i].map(c => tag(c)).join(' ')} ${cats[i].length === 1 && cats[i][0][0] === 'vol' ? h.replace(/\d+(?:\.\d+)?배/, '<b>$&</b>') : h}</td></tr>`; }).join('')}</tbody></table></div>`;
   };
   // 일일 복기의 '손절 정황' 줄: 공개 journal 손절 거래 줄의 ctx_* (봇이 장 마감 뒤 채움). 없는 값은 그 칸만 빠짐
   // 정황 숫자 → 말로 읽은 추정 (화면 전용, 봇 판단과 무관). 기준: 지수 -0.5% / -0.2%, 거래량 1.5배 / 0.5배, 최대 수익 +1R
@@ -3126,6 +3132,8 @@
   // 최근 것부터, 안건마다 고유 key (같은 시각·종목·종류가 둘이면 번호)
   function dbKeyed(out) {
     const seen = {};
+    const fold = {};   // 같은 신호(날짜·시각·종목)로 사유만 다른 건너뜀 줄은 한 안건으로: 첫 줄에 나머지 사유를 alt 로 모음
+    out = out.filter(d => { if (d.kind !== 'skip') return true; const k = [d.date, d.time, d.symbol].join('|'); if (!fold[k]) { fold[k] = d; d.alt = []; return true; } if (fold[k].reason !== d.reason && !fold[k].alt.some(a => a.reason === d.reason)) fold[k].alt.push(d); return false; });
     return out.sort((a, b) => `${b.date} ${b.time || ''}`.localeCompare(`${a.date} ${a.time || ''}`))
       .map(d => { const k = [d.date, d.time, d.symbol, d.kind].join('|'); seen[k] = (seen[k] || 0) + 1; return { ...d, key: `${k}|${seen[k]}` }; });
   }
@@ -3227,7 +3235,7 @@
     const all = kr ? krDecisions(K) : dbDecisions(L, v);
     if (!all.length) return `<section class="card db" id="dt-debate"><h2>토론룸</h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
     const days = [...new Set(all.map(x => x.date))].slice(0, DB_DAYS), day = days.includes(dbDay) ? dbDay : days[0];
-    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = dbAi(kr ? krDbLines(d) : dbLines(d), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
+    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = dbAi((kr ? krDbLines(d) : dbLines(d)).concat((d.alt || []).map(a => ({ role: 'entry', stance: 'con', text: `같은 신호의 다른 건너뛴 이유: ${why(a.reason) || a.reason}.` }))), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
     const dayStat = dt => { const xs = all.filter(x => x.date === dt), tr = xs.filter(x => x.kind === 'trade'), op = xs.filter(x => x.kind === 'open').length;
       const R = tr.reduce((a, x) => a + (num(x.pnlR) || 0), 0), w = tr.filter(x => num(x.pnlR) > 0).length;
       const ws = [...new Set(xs.map(x => x.wi).filter(Boolean))].map(w => num(w.pnl_r)).filter(x => x !== null), wR = ws.reduce((a, b) => a + b, 0);
@@ -3256,7 +3264,7 @@
       <div class="of-tags" style="--m:${kr ? '#e8546a' : '#3d7bd9'}" aria-hidden="true">${people.map(x => { const i = DB_ROLES[x.role], m = x.role === 'entry' ? '·사회' : ''; return `<span style="--c:${DESKS[i][2]}" data-s="${OF_TAG_S[i]}${m}"><b>${OF_TAG[i]}${m}</b></span>`; }).join('')}</div></div>`;
     const did = d.kind === 'open' ? '샀고 지금 갖고 있어요' : d.kind === 'trade' ? '샀어요' : d.reason === '주문 상태 모름' ? '주문이 됐는지 확인이 안 돼 따로 적었어요 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '사지 않았어요';
     const result = d.wi && num(d.wi.pnl_r) === null ? '샀다면: 계산 불가 (진입가·손절·목표가 나오지 않은 후보)' : d.wi ? `샀다면 ${dbSize(d.wi.pnl_r)} 끝났을 거예요 <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b> · 가장 나빴을 때 ${dbR(d.wi.mae_r)}, 가장 좋았을 때 ${dbR(d.wi.mfe_r)} · ${esc(EX[d.wi.exit_reason] || d.wi.exit_reason)}${d.wi.exit_time ? ` ${zone} ${esc(tm(d.date, d.wi.exit_time))}` : ''} · 그날 가격으로 다시 계산, 실제 거래 아님` : d.kind === 'trade' ? `결과: ${dbSize(d.pnlR)} 끝났어요 <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b> · 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)} · ${esc(EX[d.exitReason] || d.exitReason || '청산')}${d.exitTime ? ` ${zone} ${esc(tm(d.date, d.exitTime))}` : ''}` : '';
-    const label = x => `${x.time ? tm(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${why(x.reason) || x.reason})${x.wi ? ` → ${kr ? krWiTxt(x.wi) : `샀다면 ${dbR(x.wi.pnl_r)}`}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
+    const label = x => `${x.time ? tm(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${[x, ...(x.alt || [])].map(m => why(m.reason) || m.reason).join(' · ')})${x.wi ? ` → ${kr ? krWiTxt(x.wi) : `샀다면 ${dbR(x.wi.pnl_r)}`}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
     const done = dbSeen().includes(d.key);
     if (!done) {   // 이번이 처음: 다 나오면 끝난 상태로 고정 (그 사이 다른 안건으로 바뀌었으면 건드리지 않음)
       dbMark(d.key, true);
@@ -3524,7 +3532,7 @@
       b.tossPctOver ? `토스 +${esc(b.tossPctOver)}%` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
-    const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${L.skipped.length}건</small></h2>
+    const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(L.skipped, k => kt(L.date, k.at))}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 미장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${L.skipped.length
       ? skipTable(L.skipped, k => kt(L.date, k.at), k => { const li = dbSkipLines(k); return esc(dbWhyTxt(k.reason)) + (li.length ? `<ul style="margin:2px 0;padding-left:16px">${li.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''); })
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;

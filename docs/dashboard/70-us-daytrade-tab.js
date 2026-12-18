@@ -243,7 +243,7 @@
       b.tossPctOver ? `토스 +${esc(b.tossPctOver)}%` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
-    const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${L.skipped.length}건</small></h2>
+    const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(L.skipped, k => kt(L.date, k.at))}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 미장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${L.skipped.length
       ? skipTable(L.skipped, k => kt(L.date, k.at), k => { const li = dbSkipLines(k); return esc(dbWhyTxt(k.reason)) + (li.length ? `<ul style="margin:2px 0;padding-left:16px">${li.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''); })
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
