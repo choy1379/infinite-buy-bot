@@ -278,8 +278,11 @@ class KrTrader:
                                 "scanSec": round((now - self.today_started).total_seconds()),
                                 "until": _at(now, self.skill.config()["no_entries_after"]).isoformat(timespec="seconds"),
                                 "items": items}
-        except FileNotFoundError:  # 스캔이 watchlist.json 을 쓰기 전 (장 시작 직후): 이전 현황을 두고 조용히 건너뜀
-            log.info("감시 현황: 오늘 감시 목록 파일이 아직 없음")
+        except FileNotFoundError as e:
+            if not str(e.filename or "").endswith("watchlist.json"):  # 다른 파일이 없는 건 진짜 오류
+                log.exception("감시 현황 계산 실패")
+                return
+            log.info("감시 현황: 오늘 감시 목록 파일이 아직 없음")  # 스캔이 쓰기 전 (장 시작 직후): 이전 현황을 두고 조용히 건너뜀
         except Exception:  # noqa: BLE001
             log.exception("감시 현황 계산 실패")
 
