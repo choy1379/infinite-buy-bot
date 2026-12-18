@@ -785,7 +785,11 @@ class DayTrader:
         그다음 orb 스캔으로 새 첫 돌파 종목을 대기 목록에 더한다 (첫 돌파 봉은 사지 않고 기록만: '샀다면' 비교용)."""
         day = self.state["day"]
         if not full:
+            stop = False
             for h in self._retests(w, bar_end, blocked):
+                if stop:  # 앞 후보가 시간 초과로 이 봉을 끝냈다 (첫 돌파 경로와 같게)
+                    self._skip_hit(h, "처리 못 함: 앞 후보 처리 중 시간 초과")
+                    continue
                 now = self.clock()
                 why = "후보 처리 시간 초과" if now >= w.entry_end or now - bar_end > CANDIDATE_LATE else \
                     f"하루 진입 수 한도 ({self.dt.max_trades_per_day}건 다 씀)" \
@@ -796,7 +800,7 @@ class DayTrader:
                     self._skip_hit(h, why)
                     continue
                 self._watch_due()
-                self._try(h, w)
+                stop = self._try(h, w) == "stop"
                 log.info("%s 되돌림 처리 끝: 봉 마감 뒤 %.0f초", h.symbol, (self.clock() - bar_end).total_seconds())
         t0 = time.monotonic()
         self._watch_due()
@@ -840,9 +844,11 @@ class DayTrader:
         got = self._guarded(fetch, syms) if syms else {}
         for _ in range(RETEST_RETRY):  # 봉 마감 직후라 야후에 방금 봉이 아직 없을 수 있다
             late = [s for s, D in got.items() if D and j not in D]
-            if not late or self.clock() - bar_end > RETEST_WAIT:
+            if not late or self.clock() + timedelta(seconds=3) - bar_end > RETEST_WAIT:  # 새로 받기는 25초 안에만 시작
                 break
+            self._watch_due()  # 기다리는 동안 든 포지션 손절·목표 확인이 밀리지 않게
             self.sleep(3)
+            self._watch_due()
             got.update(self._guarded(fetch, late))
         out = []
         for sym, D in got.items():
