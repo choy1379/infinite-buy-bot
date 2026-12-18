@@ -5,6 +5,7 @@
   - 국장 (`laoer/krtrade`): `vendor/day-trader-skill-kr`
   - 예외 (2026-12-19 사용자 결정): 미장 단타의 진입·익절·진입 마감은 `entry_mode = "retest"` 규칙(되돌림 진입, 첫 돌파 봉 거래량 1.5배, 0.5R, 12:00)이 스킬보다 우선. 손절·위험 한도·마감 정리는 스킬 그대로. 근거: market-data `analysis-winrate-2026-12-19.txt`
 - `vendor/` 원본은 고치지 않는다. 어댑터(`laoer/{daytrade,krtrade}/skill.py`)와 봇 쪽에서 바꾼다.
+- 백테스트 끝나면: 결과 txt 를 `C:\mode\market-data\results\` 에 두고(`dt-5m/` 에 두지 않음) `results/INDEX.md` 에 한 줄 추가(파일·날짜·질문·결론·거래 수·손익, 숫자는 원본 그대로) 후 push. 직접 `git add results scripts README.md; commit; push`, 안 하면 `scripts/push.py`(dt-5m-update 끝)가 같이 올림. 토론용 AI 는 INDEX.md 부터 읽는다.
 - 작업 하나 끝나면 새 세션, 세션이 길어지면 `/compact`.
 
 # 대시보드 파일 지도
