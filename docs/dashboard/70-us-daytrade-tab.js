@@ -197,9 +197,16 @@
       <div class="tabs mini" role="tablist" aria-label="단타 시장">
         <button type="button" role="tab" data-dt-market="us" aria-selected="${market === 'us'}">미장</button>
         <button type="button" role="tab" data-dt-market="kr" aria-selected="${market === 'kr'}">국장</button>
+      </div><div class="tabs mini mode" role="tablist" aria-label="화면 종류">
+        <button type="button" role="tab" data-dt-mode="live" aria-selected="${dtMode === 'live'}">실시간</button>
+        <button type="button" role="tab" data-dt-mode="ref" aria-selected="${dtMode === 'ref'}">백테스트·참고</button>
       </div><span class="muted" style="font-size:0.85rem">${us} · ${kr}</span></div></section>`;
   }
+  // 백테스트·참고 모드 머리말: 실제 거래가 아님을 한눈에
+  const refBanner = kr => `<section class="card refnote" role="note"><h2 style="margin:0 0 4px">백테스트·참고 <span class="pill idle">실제 거래 아님</span></h2>
+    <p class="muted" style="margin:0;font-size:0.85rem">${kr ? '국장' : '미장'} 과거 기록으로 계산한 통계·'샀다면'·고정 백테스트 표예요. 오늘 봇이 한 판단·보유·주문은 <b>실시간</b> 화면에 있어요. 여기 숫자는 규칙 판단에 쓰이지 않고, 규칙은 자동으로 바뀌지 않아요.</p></section>`;
   function wireDtMarket() {
+    document.querySelectorAll('[data-dt-mode]').forEach(b => b.onclick = () => { dtMode = b.dataset.dtMode; renderDaytrade(); });
     document.querySelectorAll('[data-dt-market]').forEach(b => b.onclick = () => {   // 안 바뀐 카드는 그대로 남으므로 addEventListener 면 겹쳐 쌓임
       dtMarket = b.dataset.dtMarket;
       try { localStorage.setItem('ibb-dt-market', dtMarket); } catch (e) {}
@@ -290,6 +297,7 @@
       <div class="table-wrap"><table>${vhead(false)}<tbody>${VT.buckets.map(b => vrow(esc(b.label), b)).join('')}</tbody></table></div>
       <h3 style="margin:10px 0 4px;font-size:0.9rem">거래량 기준 후보 <small class="muted">(min_volume_x)</small></h3>
       <div class="table-wrap"><table>${vhead(true)}<tbody>${VT.thresholds.map(c => vrow(`${esc(c.x)}배 이상`, c, c.verdict + (c.thin ? ` (${c.thin.join(', ')})` : ''))).join('')}</tbody></table></div>${paperVolume(PR, vhead, vrow)}${backtestVolume()}</section>`;
+    const usRefHtml = `${refBanner(false)}${volCard || `<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume()}</section>`}${weeklyCard(L)}${journalCard()}`;
     if (!v) {
       if (!L) {
         box.innerHTML = secret ? '<div class="empty"><strong>단타 정보 없음</strong>봇이 아직 단타 장부를 올리지 않았어요</div>'
@@ -297,7 +305,7 @@
         return;
       }
       const market = dtMarketNow();
-      dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
+      dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -311,7 +319,7 @@
           ${L.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(kt(t.date, t.opened) || '?')} → ${esc(kt(t.date, t.closed) || '?')}</td>
             <td class="num mono ${sign(t.r)}">${t.r === null ? '' : (num(t.r) > 0 ? '+' : '') + esc(t.r) + 'R'}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${weeklyCard(L)}${volCard}${skippedCard}${journalCard()}`));
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${skippedCard}`));
       wireDtMarket();
       wireJournal();
       return;
@@ -324,7 +332,7 @@
       b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       `손절 ${esc(b.stopRule)} · 목표 ${esc(b.target)}`].filter(Boolean).join(' · ');
     const market = dtMarketNow();
-    dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
+    dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
@@ -353,7 +361,7 @@
           ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="num mono">${qty(t.qty)}</td>
             <td class="num mono">${usd(t.entry)} → ${usd(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${usd(t.pnl)}</td><td>${esc(why[t.reason] || t.reason || '')}</td></tr>
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${weeklyCard(L)}${volCard}${skippedCard}${journalCard()}`));
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>${recapCard}${skippedCard}`));
     wireDtMarket();
     wireJournal();
   }

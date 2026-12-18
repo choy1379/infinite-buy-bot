@@ -345,6 +345,8 @@
   .stat.hero .hl { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .tabs.mini { padding: 3px; border-radius: 10px; }
   .tabs.mini button { padding: 4px 10px; font-size: 0.78rem; border-radius: 8px; }
+  .tabs.mini.mode button[aria-selected="true"] { outline: 1px solid var(--accent); }
+  .refnote { border-left: 4px solid var(--muted); }
   .fold > summary .fsum { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
   .fold > summary:has(.fsum)::after { margin-left: 0; }
   .card > .fold:not([open]) > summary { margin-bottom: 0; }

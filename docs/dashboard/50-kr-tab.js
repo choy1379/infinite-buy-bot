@@ -241,6 +241,8 @@
         ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(lab(t.symbol))}</td><td class="num mono">${qty(t.qty)}</td>
           <td class="num mono">${won(t.entry)} → ${won(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${sgnMoney(t.pnl, 'KRW')}</td><td>${esc(KR_EXIT[t.reason] || t.reason || '')}</td></tr>`).join('')}
         </tbody></table></div>` : '';
+    if (dtMode === 'ref') return `${refBanner(true)}${weeklyCard(K)}<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume(true)}</section>
+      ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
     return `${krOfficeHtml(K)}${debateHtml(null, null, K)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill idle">모의</span></div>
@@ -260,11 +262,9 @@
           ${stopCtxHtml(J, d.date, t => t, '공시')}
           <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${(d.topReasons || []).length ? ' · ' + d.topReasons.map(k => `${esc(krWhy(k.reason) || k.reason)} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
         : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>
-      ${weeklyCard(K)}
-      <section class="card"><h2>거래량 기준</h2>${backtestVolume(true)}</section>
       <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${sk.length}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length
         ? skipTable(sk.slice().reverse(), k => k.time || '', k => why(k.reason) + (k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''))
         : '<p class="muted" style="margin:0">없음</p>'}</section>
-      ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
+      `;
   }
