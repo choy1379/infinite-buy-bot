@@ -148,7 +148,11 @@ try {
     if ($code.Count -gt 0) { Set-Content -Path $pending -Value $new }   # 가져온 뒤 재시작 전에 멈춰도 다음 번에 재시작
     git merge -q --ff-only origin/main
     if ($LASTEXITCODE -ne 0) { Remove-Item $pending -ErrorAction SilentlyContinue; Write-Log "가져오기 실패 ($new)"; exit 0 }
-    if ($code.Count -eq 0) { Write-Log "화면·문서만 바뀜, 봇은 그대로 ($short)"; exit 0 }
+    if ($code.Count -eq 0) {
+        Write-Log "화면·문서만 바뀜, 봇은 그대로 ($short)"
+        Send-Note "[배포] 화면·문서만 반영, 봇은 그대로 ($short)" 'info'
+        exit 0
+    }
 
     # 점검: 새 코드가 가져와지고 설정을 읽는지 (토스 등 네트워크 없이 — 토스 장애로 되돌리지 않게)
     & py -3 -c "import laoer.__main__, laoer.bot, laoer.dashboard, laoer.daytrade.engine, laoer.krtrade.engine; from laoer.config import load_config; load_config('config.toml')" *> $null
