@@ -789,7 +789,9 @@ class DayTrader:
         day = self.state["day"]
         done = day.setdefault("retest_done", [])
         took = {str(e.get("symbol")).upper() for e in day["entries"]}
-        pend = [h for h in hits if h.bar_end < bar_end and h.symbol.upper() not in set(done) | took | blocked]
+        skip = set(done) | took | blocked
+        pend = [h for h in hits if h.bar_end < bar_end and h.symbol.upper() not in skip
+                and not skip.add(h.symbol.upper())]  # 같은 종목 두 번 안 보게 (스캐너는 종목당 한 줄이지만 방어)
         if not pend:
             return []
         j = int((bar_end - BAR - w.open) / BAR)
