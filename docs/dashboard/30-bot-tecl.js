@@ -32,6 +32,7 @@
 
   // ---- '다른 종목이었다면': 이번 사이클에 TECL 보유·평단이 바뀐 날마다 같은 금액을 그 종목 그날 종가로 샀다고(판 날은 같은 비율로 팔았다고) 가정
   // 종가는 GitHub Actions 가 alt-data 브랜치에 올리는 alt.json (봇과 무관). 수동 매수·매도도 보유 변화로 잡힘
+  let dtMode = 'live';   // 단타 화면 모드: live(실시간 봇 기록, 기본) / ref(백테스트·참고). 시장 탭을 바꿔도 그대로, 새로 고치면 실시간으로 돌아옴
   let dtJournal = null, dtOnlyBad = false, dtMarket = localStorage.getItem('ibb-dt-market');   // 공개 단타 journal (daytrade-journal.json)
   let alt = null, heroSym = null, livePx = {};   // livePx: 봇 PC /api/market 의 실시간 시세 {종목: {price, at}}
   function whatIf(sym) {
@@ -159,7 +160,7 @@
     const w = heroSym && whatIf(heroSym), wBase = w && whatIf(data.symbol);
     const wDay = w && DROP_SYMS.includes(heroSym) ? dayRate(heroSym) : null, wLv = w && w.rate < 0 ? dropLv(wDay) : 0;
     const tabs = syms.length && p.hasPosition ? `<div class="tabs mini" role="tablist" aria-label="비교 종목">${[null, ...syms].map(s =>
-      `<button type="button" role="tab" data-sym="${s || ''}" aria-selected="${s === heroSym}">${s || esc(data.symbol)}</button>`).join('')}</div>` : '';
+      `<button type="button" role="tab" data-sym="${s || ''}" aria-selected="${s === heroSym}">${s ? s + ' 가정' : esc(data.symbol) + ' 실거래'}</button>`).join('')}</div>` : '';
     const live = secret && (secret.account || []).find(it => String(it.symbol).toUpperCase() === String(data.symbol).toUpperCase());
     const h = secret && secret.holding;
     const rate = live ? num(live.plRate) : num(p.plRate);
@@ -177,7 +178,7 @@
       : toGo <= 0 ? `목표 +${esc(data.targetPct)}% 도달 · ¾ 익절 주문 나감` : `목표 +${esc(data.targetPct)}%까지 ${toGo.toFixed(2)}%p · ¾ 익절`;
     const gPct = toGo === null ? 0 : Math.max(0, Math.min(100, now / tgt * 100));
     el('stats').innerHTML = `
-      <div class="stat hero${acctWait && !w ? ' wait' : ''}"${acctWait && !w ? ' aria-busy="true"' : ''}><div class="hl"><div class="label">평가손익${w ? ` · ${heroSym} 가정` : ''}</div>${tabs}</div>
+      <div class="stat hero${w ? ' refnote' : ''}${acctWait && !w ? ' wait' : ''}"${acctWait && !w ? ' aria-busy="true"' : ''}><div class="hl"><div class="label">평가손익${w ? ` · ${heroSym} 가정 <span class="pill idle">가정 · 실제 거래 아님</span>` : ''}</div>${tabs}</div>
       ${w ? `<div class="value mono ${sign(w.rate)}${wLv ? ' drop" style="--lv:' + wLv : ''}">${pct(w.rate)}${dropBadge(wDay)}</div>
         <div class="amt mono ${sign(w.pl)}">${w.pl >= 0 ? '+' : ''}${usd(w.pl)}${fx ? ` · ${w.pl >= 0 ? '+' : '-'}₩${Math.round(Math.abs(w.pl * fx)).toLocaleString('ko-KR')}` : ''}</div>
         <div class="sub"><span class="mono">${w.qty.toFixed(1)}주 · 평단 ${usd(w.avg)}</span> · 같은 날·같은 금액 매수 가정 · ${w.at} 기준${wBase ? ` · 같은 기준 ${esc(data.symbol)} ${pct(wBase.rate)}` : ''}</div></div>` : `
