@@ -519,6 +519,7 @@ class DayTrader:
                 self._write_journal(date, review)
         try:
             self._whatif(date)
+            self.journal_path.with_name("whatif-live.json").unlink(missing_ok=True)  # 마감 뒤엔 확정 기록(위)이 대신: 어제 '장중' 표가 남지 않게
         except Exception as e:  # noqa: BLE001 — 복기용 기록이 마감 처리(reviewed 저장)를 막지 않게
             log.warning("샀다면 기록 실패: %s", e)
         try:  # 손절 복기용 정황 (기록만). 다 판 뒤라 청산을 늦추지 않는다

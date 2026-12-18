@@ -147,7 +147,7 @@
       <div class="table-wrap"><table><thead><tr><th>건너뛴 사유</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익 (R)</th></tr></thead><tbody>
       ${row('전체', WI.map(r => num(r.pnl_r)))}${Object.entries(wg).sort((a, b) => b[1].length - a[1].length).map(([k, rs]) => row(why(k), rs)).join('')}</tbody></table></div>` : '';
     const LW = !kr && J.whatifLive && Array.isArray(J.whatifLive.rows) ? J.whatifLive : null;   // 장중 '샀다면' (봇이 봉마다 갱신, journal 에는 안 들어감)
-    const lwNum = x => num(x.pnl_r), lwDone = LW ? LW.rows.filter(x => x.exit_reason === 'target' || x.exit_reason === 'stop') : [];
+    const lwDone = LW ? LW.rows.filter(x => x.exit_reason === 'target' || x.exit_reason === 'stop') : [];
     const live = LW && LW.rows.length ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">지금까지 샀다면 <small class="muted">장중 · ${esc(md(LW.date))} · 마지막 계산 ${esc(new Date(LW.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} · 끝난 ${lwDone.length}건(목표 ${lwDone.filter(x => x.exit_reason === 'target').length} · 손절 ${lwDone.filter(x => x.exit_reason === 'stop').length}) · 미결 ${LW.rows.length - lwDone.length}건은 지금 가격 기준 · 마감 뒤 위 표로 확정 · 실제 거래 아님</small></h3>
       <div class="table-wrap"><table><thead><tr><th>종목</th><th>돌파 시각</th><th class="num">거래량 배수</th><th>상태</th><th class="num">지금까지 (R)</th></tr></thead><tbody>
       ${LW.rows.map(x => `<tr><td>${esc(x.symbol)}</td><td class="mono">${esc(tm(LW.date, x.entry_time) || '?')}</td><td class="num mono">${x.volX ? esc(Number(x.volX).toFixed(2)) + '배' : '–'}</td><td>${x.exit_reason === 'target' ? '목표 도달' : x.exit_reason === 'stop' ? '손절' : '미결'}</td><td class="num mono ${sign(x.pnl_r)}">${esc(x.pnl_r)}R</td></tr>`).join('')}</tbody></table></div>` : '';
