@@ -1,0 +1,179 @@
+"""Claude 사용량 위젯 + 대시보드 올리기. 로컬 로그만 읽는 ccusage 로 계산하므로 Claude 토큰을 쓰지 않는다.
+
+  py tools/claude_usage.py            항상 위에 뜨는 작은 창 (1분마다 갱신) + 대시보드용 usage.json 올리기
+  py tools/claude_usage.py --once     한 번 계산해 JSON 만 출력 (올리지 않음)
+  py tools/claude_usage.py --no-window  창 없이 올리기만
+
+올리는 값은 토큰 수·비용·남은 시간뿐 (계정·경로·모델명 없음). 봇 코드·설정은 읽기만 한다 (config.toml 의 [dashboard]).
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import tomllib
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+BRANCH, FILE = "usage-data", "usage.json"
+INTERVAL = 60
+
+
+def ccusage(*args: str):
+    npx = shutil.which("npx") or "npx"
+    r = subprocess.run([npx, "ccusage", *args, "--json"], capture_output=True, text=True, encoding="utf-8", timeout=90)
+    if r.returncode:
+        raise RuntimeError((r.stderr or "ccusage 실패").strip()[:200])
+    return json.loads(r.stdout)
+
+
+def _past_max(blocks: dict) -> int | None:
+    """지난 5시간 블록 중 가장 많이 쓴 토큰 = 한도 추정치 (진짜 한도는 계정마다 달라 알 수 없음)."""
+    done = [b["totalTokens"] for b in blocks.get("blocks", []) if not b.get("isActive") and not b.get("isGap") and b.get("totalTokens")]
+    return max(done) if done else None
+
+
+def summarize(active: dict, daily: dict, limit: int | None, now: datetime | None = None) -> dict:
+    now = now or datetime.now(timezone.utc)
+    out: dict = {"at": now.isoformat(timespec="seconds"), "active": False, "today": {"tokens": 0, "costUSD": 0.0}}
+    for d in daily.get("daily", [])[-1:]:  # --since 오늘이므로 있으면 오늘 하나
+        t = d.get("totalTokens")
+        if t is None:
+            t = sum(d.get(k, 0) for k in ("inputTokens", "outputTokens", "cacheCreationTokens", "cacheReadTokens"))
+        out["today"] = {"tokens": t, "costUSD": round(d.get("totalCost", d.get("costUSD", 0.0)), 2)}
+    blocks = [b for b in active.get("blocks", []) if b.get("isActive")]
+    if not blocks:
+        return out
+    b = blocks[0]
+    end = datetime.fromisoformat(b["endTime"].replace("Z", "+00:00"))
+    tc, br = b.get("tokenCounts", {}), b.get("burnRate") or {}
+    out.update(
+        active=True,
+        start=b["startTime"], end=b["endTime"],
+        remainingMin=max(0, int((end - now).total_seconds() // 60)),
+        tokens=b["totalTokens"], costUSD=round(b["costUSD"], 2),
+        io={"input": tc.get("inputTokens", 0), "output": tc.get("outputTokens", 0),
+            "cacheWrite": tc.get("cacheCreationInputTokens", 0), "cacheRead": tc.get("cacheReadInputTokens", 0)},
+        burn={"tokensPerMin": round(br.get("tokensPerMinute", 0)), "costPerHour": round(br.get("costPerHour", 0), 2)},
+        projection={"tokens": (b.get("projection") or {}).get("totalTokens"), "costUSD": (b.get("projection") or {}).get("totalCost")},
+        limitTokens=limit, limitPct=round(b["totalTokens"] / limit * 100) if limit else None,
+    )
+    return out
+
+
+def collect(state: dict) -> dict:
+    now = datetime.now()
+    if now.timestamp() - state.get("limit_at", 0) > 1800:  # 지난 블록 최대치는 느리게 변하므로 30분마다
+        state["limit"], state["limit_at"] = _past_max(ccusage("blocks")), now.timestamp()
+    return summarize(ccusage("blocks", "--active"), ccusage("daily", "--since", now.strftime("%Y%m%d")), state.get("limit"))
+
+
+def publisher():
+    """config.toml [dashboard] 의 토큰·저장소를 읽기만 한다. 토큰이 없으면 None (올리기 끔)."""
+    cfg = {}
+    p = ROOT / "config.toml"
+    if p.exists():
+        cfg = tomllib.loads(p.read_text(encoding="utf-8")).get("dashboard", {})
+    token = cfg.get("github_token") or os.environ.get("TECL_DASHBOARD_TOKEN", "")
+    if not token:
+        return None
+    sys.path.insert(0, str(ROOT))
+    from laoer.dashboard import GitHubPublisher
+
+    return GitHubPublisher(token, cfg.get("repo", "choy1379/infinite-buy-bot"), BRANCH, FILE)
+
+
+def fmt_tok(n) -> str:
+    n = n or 0
+    return f"{n / 1e6:.1f}M" if n >= 1e6 else f"{n / 1e3:.0f}K" if n >= 1e3 else str(n)
+
+
+def fmt_min(m) -> str:
+    return f"{m // 60}시간 {m % 60:02d}분"
+
+
+def lines(u: dict) -> list[str]:
+    t = u["today"]
+    if not u["active"]:
+        return ["진행 중인 5시간 블록 없음", f"오늘 합계  {fmt_tok(t['tokens'])}  ${t['costUSD']:.2f}"]
+    pct = f"  (한도 약 {u['limitPct']}%)" if u.get("limitPct") is not None else ""
+    return [f"5시간 블록  {fmt_tok(u['tokens'])}  ${u['costUSD']:.2f}{pct}",
+            f"남은 시간  {fmt_min(u['remainingMin'])}",
+            f"소모 속도  {fmt_tok(u['burn']['tokensPerMin'])}/분  ${u['burn']['costPerHour']:.2f}/시간",
+            f"오늘 합계  {fmt_tok(t['tokens'])}  ${t['costUSD']:.2f}"]
+
+
+def step(state: dict, pub) -> tuple[dict | None, str]:
+    """한 번 계산 + 올리기. 실패해도 창은 계속 (오류는 한 줄로)."""
+    try:
+        u = collect(state)
+    except Exception as e:
+        return None, f"ccusage 오류: {e}"[:80]
+    if pub:
+        try:
+            pub.put(json.dumps(u, ensure_ascii=False).encode("utf-8"), "usage")
+        except Exception as e:
+            return u, f"대시보드 올리기 실패: {e}"[:80]
+    return u, ""
+
+
+def window(pub):
+    import tkinter as tk
+
+    root = tk.Tk()
+    root.title("Claude 사용량")
+    root.attributes("-topmost", True)
+    root.configure(bg="#14161a")
+    root.geometry("+40+40")
+    lab = tk.Label(root, text="불러오는 중…", justify="left", anchor="w", font=("Malgun Gothic", 10), fg="#e6e8eb", bg="#14161a", padx=12, pady=8)
+    lab.pack(fill="x")
+    note = tk.Label(root, text="한도 %는 지난 블록 최대치로 낸 추정치", font=("Malgun Gothic", 7), fg="#7d8590", bg="#14161a", padx=12)
+    note.pack(fill="x", pady=(0, 6))
+    state: dict = {}
+    busy = threading.Lock()
+
+    def work():
+        if not busy.acquire(blocking=False):
+            return
+        try:
+            u, err = step(state, pub)
+            text = "\n".join(lines(u)) if u else "계산 못함"
+            root.after(0, lambda: (lab.config(text=text), note.config(text=err or "한도 %는 지난 블록 최대치로 낸 추정치", fg="#f85149" if err else "#7d8590")))
+        finally:
+            busy.release()
+
+    def tick():
+        threading.Thread(target=work, daemon=True).start()
+        root.after(INTERVAL * 1000, tick)
+
+    tick()
+    root.mainloop()
+
+
+def main():
+    if "--once" in sys.argv:
+        print(json.dumps(collect({}), ensure_ascii=False, indent=1))
+        return
+    try:
+        lock = socket.socket()
+        lock.bind(("127.0.0.1", 47653))  # 한 번에 하나만 (창이 두 개 뜨고 두 번 올리는 것 방지)
+    except OSError:
+        sys.exit("이미 실행 중입니다")
+    pub = publisher()
+    if "--no-window" in sys.argv:
+        import time
+
+        state: dict = {}
+        while True:
+            step(state, pub)
+            time.sleep(INTERVAL)
+    window(pub)
+
+
+if __name__ == "__main__":
+    main()

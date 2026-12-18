@@ -20,6 +20,10 @@
         const mr = await fetch(`${source('morning-data', 'morning.json')}?t=${Date.now()}`, { cache: 'no-store' });
         if (mr.ok) morning = await mr.json();
       } catch (e) {}
+      try {   // Claude 사용량: 없어도 나머지 화면은 그대로 (카드는 숨김)
+        const ur = await fetch(`${source('usage-data', 'usage.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        if (ur.ok) usage = await ur.json();
+      } catch (e) {}
       try {   // 비교 종가는 없어도 나머지 화면은 그대로
         const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store' });
         if (ar.ok) { alt = await ar.json(); pollPerp(); }

@@ -24,7 +24,7 @@
 
   function render() {
     if (!data) return;
-    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); renderPaper();
+    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); renderPaper(); renderUsage();
     updateLed(); tickClock();
   }
 
