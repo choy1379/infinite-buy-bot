@@ -32,6 +32,29 @@ def ccusage(*args: str):
     return json.loads(r.stdout)
 
 
+def plan_limits() -> list[dict]:
+    """claude.ai 설정 '사용량' 화면과 같은 실제 %. Claude Code 로그인 토큰으로 사용량 조회만 한다 (모델 호출 아님, 토큰 안 씀).
+    토큰은 이 PC 안에서만 쓰고 퍼센트·이름·초기화 시각만 남긴다. 비공식 주소라 막히면 빈 목록 (shortcut: 만료된 토큰은 갱신 안 함, Claude Code 가 갱신)."""
+    import urllib.request
+
+    tok = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))["claudeAiOauth"]["accessToken"]
+    req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage",
+                                 headers={"Authorization": f"Bearer {tok}", "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-code/2.0"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return parse_limits(json.loads(r.read()))
+
+
+def parse_limits(d: dict) -> list[dict]:
+    names = {"session": "현재 세션", "weekly_all": "주간 · 모든 모델"}
+    out = []
+    for x in d.get("limits", []):
+        k = x.get("kind")
+        name = names.get(k) or (f"주간 · {x['scope']['model']['display_name']}" if k == "weekly_scoped" and x.get("scope") and x["scope"].get("model") else None)
+        if name and x.get("percent") is not None:
+            out.append({"name": name, "pct": x["percent"], "resetsAt": x.get("resets_at")})
+    return out
+
+
 def _past_max(blocks: dict) -> int | None:
     """지난 5시간 블록 중 가장 많이 쓴 토큰 = 한도 추정치 (진짜 한도는 계정마다 달라 알 수 없음)."""
     done = [b["totalTokens"] for b in blocks.get("blocks", []) if not b.get("isActive") and not b.get("isGap") and b.get("totalTokens")]
@@ -70,7 +93,12 @@ def collect(state: dict) -> dict:
     now = datetime.now()
     if now.timestamp() - state.get("limit_at", 0) > 1800:  # 지난 블록 최대치는 느리게 변하므로 30분마다
         state["limit"], state["limit_at"] = _past_max(ccusage("blocks")), now.timestamp()
-    return summarize(ccusage("blocks", "--active"), ccusage("daily", "--since", now.strftime("%Y%m%d")), state.get("limit"))
+    u = summarize(ccusage("blocks", "--active"), ccusage("daily", "--since", now.strftime("%Y%m%d")), state.get("limit"))
+    try:
+        u["limits"] = plan_limits()
+    except Exception:
+        u["limits"] = []  # 조회 실패해도 ccusage 숫자는 계속
+    return u
 
 
 def publisher():
@@ -122,6 +150,21 @@ def step(state: dict, pub) -> tuple[dict | None, str]:
     return u, ""
 
 
+def draw_bars(cv, limits: list[dict]):
+    cv.delete("all")
+    cv.config(height=max(1, len(limits) * 46))
+    for i, x in enumerate(limits):
+        y = i * 46
+        reset = ""
+        if x.get("resetsAt"):
+            reset = datetime.fromisoformat(x["resetsAt"]).astimezone().strftime("%m/%d %H:%M 초기화")
+        cv.create_text(0, y + 8, anchor="w", text=x["name"], fill="#e6e8eb", font=("Malgun Gothic", 9, "bold"))
+        cv.create_text(300, y + 8, anchor="e", text=f"{x['pct']}% 사용", fill="#e6e8eb", font=("Malgun Gothic", 9))
+        cv.create_rectangle(0, y + 20, 300, y + 28, fill="#262a31", width=0)
+        cv.create_rectangle(0, y + 20, 3 * min(100, x["pct"]), y + 28, fill="#f85149" if x["pct"] >= 90 else "#2f81f7", width=0)
+        cv.create_text(0, y + 38, anchor="w", text=reset, fill="#7d8590", font=("Malgun Gothic", 7))
+
+
 def window(pub):
     import tkinter as tk
 
@@ -130,9 +173,11 @@ def window(pub):
     root.attributes("-topmost", True)
     root.configure(bg="#14161a")
     root.geometry("+40+40")
+    bars = tk.Canvas(root, width=300, height=1, bg="#14161a", highlightthickness=0)
+    bars.pack(fill="x", padx=12, pady=(8, 0))
     lab = tk.Label(root, text="불러오는 중…", justify="left", anchor="w", font=("Malgun Gothic", 10), fg="#e6e8eb", bg="#14161a", padx=12, pady=8)
     lab.pack(fill="x")
-    note = tk.Label(root, text="한도 %는 지난 블록 최대치로 낸 추정치", font=("Malgun Gothic", 7), fg="#7d8590", bg="#14161a", padx=12)
+    note = tk.Label(root, text="위 막대는 실제 사용률 · 아래 한도 %는 추정치", font=("Malgun Gothic", 7), fg="#7d8590", bg="#14161a", padx=12)
     note.pack(fill="x", pady=(0, 6))
     state: dict = {}
     busy = threading.Lock()
@@ -143,7 +188,7 @@ def window(pub):
         try:
             u, err = step(state, pub)
             text = "\n".join(lines(u)) if u else "계산 못함"
-            root.after(0, lambda: (lab.config(text=text), note.config(text=err or "한도 %는 지난 블록 최대치로 낸 추정치", fg="#f85149" if err else "#7d8590")))
+            root.after(0, lambda: (draw_bars(bars, (u or {}).get("limits", [])), lab.config(text=text), note.config(text=err or "위 막대는 실제 사용률 · 아래 한도 %는 추정치", fg="#f85149" if err else "#7d8590")))
         finally:
             busy.release()
 
