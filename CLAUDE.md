@@ -7,6 +7,11 @@
 - `vendor/` 원본은 고치지 않는다. 어댑터(`laoer/{daytrade,krtrade}/skill.py`)와 봇 쪽에서 바꾼다.
 - 작업 하나 끝나면 새 세션, 세션이 길어지면 `/compact`.
 
+# 백테스트 규칙
+
+- 백테스트가 끝나면 결과 txt 를 `C:\mode\market-data\results\` 에 두고(`dt-5m/` 에 두지 않음) `results/INDEX.md` 에 한 줄 추가(파일, 날짜, 질문, 결론 한 줄, 거래 수, 손익) 한 뒤 push. 다른 AI 토론은 INDEX.md 부터 읽고 필요한 파일만 연다.
+- 푸시는 market-data `git add results scripts README.md` 후 커밋·push. `scripts/push.py`(dt-5m-update 끝에서 실행, `results` 포함)와 같은 흐름이라 충돌 없음.
+
 # 대시보드 파일 지도
 
 `index.html` 은 생성물(35만 자). 읽지도 고치지도 말고 `docs/dashboard/` 조각만 고친 뒤 `py docs/dashboard/build.py` (CI 가 일치 검사).
