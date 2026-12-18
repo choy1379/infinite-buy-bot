@@ -176,7 +176,9 @@ def window(pub):
     root.title(f"Claude 사용량 · {plan.capitalize()}" if plan else "Claude 사용량")
     root.attributes("-topmost", True)
     root.configure(bg="#14161a")
-    root.geometry("+40+40")
+    X, Y = 3442, 530  # 서버 PC 모니터 배치에서 고른 자리. 모니터가 바뀌어 화면 밖이면 왼쪽 위로
+    ok = root.winfo_vrootx() <= X < root.winfo_vrootx() + root.winfo_vrootwidth() - 100 and 0 <= Y < root.winfo_vrootheight() - 100
+    root.geometry(f"+{X}+{Y}" if ok else "+40+40")
     bars = tk.Canvas(root, width=300, height=1, bg="#14161a", highlightthickness=0)
     bars.pack(fill="x", padx=12, pady=(8, 0))
     lab = tk.Label(root, text="불러오는 중…", justify="left", anchor="w", font=("Malgun Gothic", 10), fg="#e6e8eb", bg="#14161a", padx=12, pady=8)
