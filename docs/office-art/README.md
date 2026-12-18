@@ -164,3 +164,17 @@ node tools/office.mjs <pa 폴더> .                                             
 | 빈 책상 (기존 `desk.png` 에서 머그·서류·화분만 지움, 152×128 → 150 으로 자름) | `inpaint_image_pro_flash` | job `015659e0` |
 | 소품 27종 (32px 후보 64개 중. 스타일 참조 `desk.png` 화분 부분, 묻어온 테두리 픽셀은 지우고 합성) | `create_1_direction_object` | object `cc476f16` |
 | 트레이더 가운데 위 3번째 모니터 (책상 그림을 위로 26px 늘림) | `create_image_pro_flash` | job `54dc45b9` |
+
+### 리서처 새 캐릭터 (`topdown/v2/agent-girl.png`, 기본 화면)
+
+2026-12-18 PixelLab MCP 로 생성 ([PixelLab 이용약관](https://pixellab.ai/termsofservice)), 약 55 generations (눈 감은 후보 10 은 버림). 사용자 원본 디자인(글로 된 설명), 기존 `risk-rm.png` 의 서 있기 칸을 화풍 참조로 씀. 시트 규격은 위 v2 와 같고 0.92배로 줄여 다른 담당 키에 맞춤.
+**이전 리서처로 돌아가기:** `docs/dashboard/40-office-topdown.js` 의 `TD_CAST` 에서 `'agent-girl'` 을 `'researcher'` 로 바꾸고 `py docs/dashboard/build.py` (`researcher.png` 는 그대로 둠).
+
+| 부분 | 만든 도구 | PixelLab id |
+|---|---|---|
+| 정면 그림 (후보 #0, 눈 뜬 버전) | `create_image_pro` | job `c1cbcd05` |
+| 팔 내린 정면 | `edit_image_pro_flash` | job `e79134df` |
+| 0~3행 걷기 | `create_character` v3 + `walking-6-frames` | character `f5a93d6f` |
+| 4행 타이핑 (뒷모습) | `create_image_pro` #0 → `animate_image` (5프레임) | job `8a21a08f`, `dba29c35` |
+| 5행 의자 앞·옆, 소파 | `edit_image_pro_flash` → `rotate_image` (위는 타이핑 마지막 프레임), 소파는 의자 지움 | job `bd6a0a45`, `777e7cb9`, `1843cad8` |
+| 5행 서 있기 | 브이 포즈 정면 그림 (후보 #0 그대로) | job `c1cbcd05` |
