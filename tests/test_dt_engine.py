@@ -1686,3 +1686,80 @@ class BookNoteTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def bar5(h, l, c, v=1000):
+    return {"h": h, "l": l, "c": c, "v": v}
+
+
+# 범위 고가 99·저가 98 (or-mid 98.50). 9:45 봉 첫 돌파(거래량 2배) → 9:50·9:55 봉은 범위 위 → 10:00 봉이 99 까지 내려왔다 100 마감
+RETEST_BARS = {0: bar5(99, 98, 98.5), 1: bar5(98.8, 98.2, 98.6), 2: bar5(98.9, 98.3, 98.7), 3: bar5(100.1, 98.9, 100, 2000),
+               4: bar5(100.5, 99.5, 100.2), 5: bar5(100.3, 99.2, 99.6), 6: bar5(100.1, 98.9, 100.0)}
+RETEST_CFG = 'entry_mode="retest"\nretest_target="0.5R"\nretest_min_volume_x=1.5\nretest_until="12:00"\n'
+
+
+class RetestEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림 (그 시험들을 두 번 돌리지 않게)
+    setUp, make, at = EngineTest.setUp, EngineTest.make, EngineTest.at
+
+    def test_waits_for_retest_then_enters(self):
+        eng = self.make(extra=RETEST_CFG)
+        self.skill.today_bars = lambda sym: dict(RETEST_BARS)
+        seen = []
+        orig = self.skill.exit_plan
+        self.skill.exit_plan = lambda h, *a, **k: (seen.append((h.close, h.known_vx)), orig(h, *a, **k))[1]
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(9, 50))]
+        self.at(et(9, 30))
+        self.at(et(9, 50, 5))  # 첫 돌파 봉: 사지 않고 기록만
+        self.assertEqual(self.broker.entered, [])
+        self.assertIn("되돌림 기다림", eng.state["day"]["skipped"][-1]["reason"])
+        self.at(et(9, 55, 5))
+        self.at(et(10, 0, 5))
+        self.assertEqual(self.broker.entered, [])
+        self.at(et(10, 5, 5))  # 10:00 봉이 되돌림 확인 봉
+        self.assertEqual(self.broker.entered, [("NVDA", 10, D("100.20"), DAY, 1)])
+        self.assertEqual(eng.params()["target"], "0.5R")
+        b = pos1(eng).basis
+        self.assertEqual((b["entryMode"], b["bar"]), ("retest", "10:00"))
+        self.assertEqual(seen, [(D("100.0"), 2.0)])  # 되돌림 봉 종가, 거래량은 첫 돌파 봉 배수로 넘김
+        self.assertEqual(eng.state["day"]["retest_done"], ["NVDA"])
+
+    def test_low_breakout_volume_never_enters(self):
+        self.make(extra=RETEST_CFG)
+        bars = dict(RETEST_BARS)
+        bars[3] = bar5(100.1, 98.9, 100, 1200)  # 1.2배 < 1.5배
+        self.skill.today_bars = lambda sym: bars
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(9, 50))]
+        for t in (et(9, 30), et(9, 50, 5), et(9, 55, 5), et(10, 0, 5), et(10, 5, 5)):
+            self.at(t)
+        self.assertEqual(self.broker.entered, [])
+
+    def test_no_scan_after_retest_until(self):
+        self.make(extra=RETEST_CFG)
+        self.skill.today_bars = lambda sym: {}
+        self.skill.hits = []
+        self.at(et(9, 30))
+        self.at(et(11, 55, 5))
+        n = self.skill.orb_calls
+        self.at(et(12, 0, 5))
+        self.at(et(12, 5, 5))
+        self.assertEqual(self.skill.orb_calls, n)
+
+    def test_guard_reverts_to_first_rule(self):
+        eng = self.make(extra=RETEST_CFG)
+        self.assertTrue(eng.retest_on())
+        eng.state["retest_stats"] = {"n": 19, "wins": 10, "pnl": "-50"}
+        eng._retest_guard(D("-20"))  # 20건 10승 50% → 유지
+        self.assertTrue(eng.retest_on())
+        eng._retest_guard(D("-20"))  # 21건 10승 48% → 복귀
+        self.assertFalse(eng.retest_on())
+        self.assertEqual(eng.params(), {"stop": "or-mid", "target": "2R", "min_volume_x": 0})
+        self.assertTrue(any("자동 복귀" in t for t in self.cap.titles()))
+
+    def test_guard_loss_limit(self):
+        eng = self.make(extra=RETEST_CFG)
+        eng._retest_guard(D("-300"))
+        self.assertTrue(eng.retest_on())  # 딱 $300 은 아직 (초과일 때만)
+        eng._retest_guard(D("-0.01"))
+        self.assertFalse(eng.retest_on())

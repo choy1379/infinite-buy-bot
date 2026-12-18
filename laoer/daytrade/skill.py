@@ -40,7 +40,7 @@ import os
 import subprocess
 import sys
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 VENDOR = Path(__file__).resolve().parents[2] / "vendor" / "day-trader-skill"
@@ -106,6 +106,43 @@ class Hit:
     close: Decimal
     range_high: Decimal
     range_low: Decimal
+    known_vx: float | None = None  # 되돌림 진입: 거래량은 첫 돌파 봉으로 이미 봤다 (exit_plan 이 다시 안 봄)
+
+
+def or_mid(oh, ol) -> Decimal:
+    """스킬 trader-exit 의 or-mid 손절가: 범위 고가·저가를 센트로 반올림해 평균, 센트 내림."""
+    c = Decimal("0.01")
+    return ((Decimal(str(oh)).quantize(c, ROUND_HALF_UP) + Decimal(str(ol)).quantize(c, ROUND_HALF_UP)) / 2).quantize(c, ROUND_FLOOR)
+
+
+def retest_check(D: dict, j: int, n_range: int = 3) -> tuple[str, int | None, float | None]:
+    """되돌림 진입 판정 (스킬 이탈). D = 오늘 5분봉 {slot: {h,l,c,v}}, j = 방금 끝난 봉 slot.
+    첫 돌파 봉 k(범위 고가 위 종가 첫 봉) 뒤, 저가 <= 범위 고가 이고 종가 > 범위 고가인 첫 봉이 j 면 "enter".
+    그 사이(j 포함) 저가가 or-mid 이하면, 또는 그런 봉이 j 전에 이미 있었으면(늦은 진입) "done". 아직이면 "wait".
+    -> (판정, k, 첫 돌파 봉 거래량 ÷ 범위 봉 평균)."""
+    if any(i not in D for i in range(n_range)):
+        return "done", None, None
+    oh = max(D[i]["h"] for i in range(n_range))
+    ol = min(D[i]["l"] for i in range(n_range))
+    k = next((i for i in sorted(D) if n_range <= i <= j and D[i]["c"] > oh), None)
+    if k is None:
+        return "wait", None, None
+    avg = sum(D[i]["v"] for i in range(n_range)) / n_range
+    vx = D[k]["v"] / avg if avg else None
+    if j == k:
+        return "wait", k, vx
+    if j not in D:  # 방금 봉이 아직 안 들어옴: 이번 봉은 판단 안 함 (다음 봉에서 지난 봉으로 보고 '늦음' 처리)
+        return "wait", k, vx
+    mid = or_mid(oh, ol)
+    for i in range(k + 1, j + 1):
+        b = D.get(i)
+        if b is None:
+            continue
+        if Decimal(str(b["l"])) <= mid:
+            return "done", k, vx
+        if b["l"] <= oh and b["c"] > oh:
+            return ("enter" if i == j else "done"), k, vx
+    return "wait", k, vx
 
 
 @dataclass(frozen=True)
@@ -327,7 +364,9 @@ class Skill:
         end = to_ny(hit.bar_end).replace(tzinfo=None)
         bar = int((end - _dt.datetime.combine(end.date(), OPEN)).total_seconds() // 300) - 1
         self.rejected_volume_x = self.rejected_reason = None
-        if rvol_days:
+        if hit.known_vx is not None:  # 되돌림 진입: 거래량 조건은 엔진이 첫 돌파 봉으로 이미 확인
+            volume_x = hit.known_vx
+        elif rvol_days:
             if min_volume_x and self._bar_volume_x(hit, bar) is None:  # open 모드와 같게: 첫 돌파 봉인지 스킬 entry check 로 확인
                 self.rejected_reason = "첫 돌파 봉 아님 또는 확인 불가"
                 return None
@@ -386,6 +425,17 @@ class Skill:
             return D[today][bar]["v"] / (sum(past) / len(past)) if len(past) >= 0.8 * days else None
         except Exception:  # noqa: BLE001
             return None
+
+    def today_bars(self, symbol: str) -> dict:
+        """오늘 끝난 정규장 5분봉 {slot: bar} (야후, 스킬 timemachine 파서). 실패하면 SkillError."""
+        try:
+            tm = _timemachine()
+            off = self.offline.get("timemachine")
+            chart = tm.read_offline(off, symbol) if off else tm.fetch_chart(symbol)
+            D = tm.split_sessions(tm.parse_bars(tm.chart_result(chart, symbol), _utc_naive(self._now()))[1])
+        except Exception as e:  # noqa: BLE001
+            raise SkillError(f"{symbol} 5분봉 실패: {e}"[:300]) from e
+        return D.get(to_ny(self._now()).date().isoformat(), {})
 
     def _bar_volume_x(self, hit: Hit, bar: int) -> float | None:
         """돌파 봉 거래량 배수 (journal 용, 판단에는 안 씀). 실패하거나 첫 돌파 봉이 아니면 None."""

@@ -3,6 +3,7 @@
 - 그 시장 스킬이 최우선 (봇 코드·`docs/` 와 다르면 스킬). 다른 시장 규칙을 섞지 않는다.
   - 미국장 (TECL 봇·미장 단타 `laoer/daytrade`): `vendor/day-trader-skill`
   - 국장 (`laoer/krtrade`): `vendor/day-trader-skill-kr`
+  - 예외 (2026-12-19 사용자 결정): 미장 단타의 진입·익절·진입 마감은 `entry_mode = "retest"` 규칙(되돌림 진입, 첫 돌파 봉 거래량 1.5배, 0.5R, 12:00)이 스킬보다 우선. 손절·위험 한도·마감 정리는 스킬 그대로. 근거: market-data `analysis-winrate-2026-12-19.txt`
 - `vendor/` 원본은 고치지 않는다. 어댑터(`laoer/{daytrade,krtrade}/skill.py`)와 봇 쪽에서 바꾼다.
 - 작업 하나 끝나면 새 세션, 세션이 길어지면 `/compact`.
 

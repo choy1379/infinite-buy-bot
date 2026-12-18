@@ -80,6 +80,7 @@ class AIConfig:
 STOP_MENU = ("or-mid", "or-low", "atr:1")
 TARGET_MENU = ("1.5R", "2R", "2.5R", "3R")
 MIN_VOLUME_MENU = (0, 1, 1.5, 2)
+RETEST_TARGET_MENU = ("0.5R", "0.75R", "1R", "1.5R", "2R")
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,13 @@ class DaytradeConfig:
     paper_fee_pct: Decimal = Decimal("0.1")  # 모의 수수료 (한쪽 %, 매수·매도 각각)
     volume_basis: str = "open"  # 거래량 배수 기준: "open"=개장 15분 봉 평균(스킬 기본), "rvol"=지난 rvol_days 세션 같은 시각 5분봉 평균 (스킬 이탈)
     rvol_days: int = 20
+    # 되돌림 진입 (스킬 이탈, 2026-12-19 사용자 결정: 미장 단타 진입·익절은 이 규칙이 스킬보다 우선, 위험 한도는 스킬 그대로).
+    # "first"=스킬 그대로(첫 돌파 봉). "retest"=첫 돌파 봉 거래량이 retest_min_volume_x 이상인 종목이 범위 고가까지 내려왔다
+    # 다시 위로 마감한 첫 봉에서 진입, 목표 retest_target, 진입 retest_until 까지. 손절·위험 한도는 위 설정 그대로.
+    entry_mode: str = "first"
+    retest_target: str = "0.5R"
+    retest_min_volume_x: float = 1.5
+    retest_until: str = "12:00"
 
     def limits(self):
         from .daytrade.skill import Limits  # 지연 import: 순환 방지
@@ -202,6 +210,18 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
     rvd = _int(dt.get("rvol_days", 20), "rvol_days")
     if not 5 <= rvd <= 40:
         raise ConfigError(f"[daytrade] rvol_days 는 5~40 이어야 합니다: {rvd!r}")
+    mode = dt.get("entry_mode", "first")
+    if mode not in ("first", "retest"):
+        raise ConfigError(f"[daytrade] entry_mode 는 first 또는 retest 여야 합니다: {mode!r}")
+    rtg = str(dt.get("retest_target", "0.5R"))
+    if rtg not in RETEST_TARGET_MENU:
+        raise ConfigError(f"[daytrade] retest_target 은 {', '.join(RETEST_TARGET_MENU)} 중 하나여야 합니다: {rtg!r}")
+    rmv = dt.get("retest_min_volume_x", 1.5)
+    if isinstance(rmv, bool) or rmv not in MIN_VOLUME_MENU:
+        raise ConfigError(f"[daytrade] retest_min_volume_x 는 0, 1, 1.5, 2 중 하나여야 합니다: {rmv!r}")
+    rut = str(dt.get("retest_until", "12:00"))
+    if not re.fullmatch(r"\d\d:\d\d", rut) or not "09:50" <= rut <= "15:30":
+        raise ConfigError(f"[daytrade] retest_until 은 09:50~15:30 사이 HH:MM 이어야 합니다: {rut!r}")
     ai = dt.get("ai", {})
     if not isinstance(ai, dict):
         raise ConfigError(f"[daytrade] ai 는 표([daytrade.ai])여야 합니다: {ai!r}")
@@ -232,6 +252,10 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         fast_watch_n=_int(dt.get("fast_watch_n", 5), "fast_watch_n"),
         volume_basis=basis,
         rvol_days=rvd,
+        entry_mode=mode,
+        retest_target=rtg,
+        retest_min_volume_x=rmv,
+        retest_until=rut,
         paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:

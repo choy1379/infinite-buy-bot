@@ -222,6 +222,14 @@ class TestRealScriptsOffline(Base):
         self.assertEqual((p.date, p.entry_time), ("2026-10-19", "10:15 AM"))
         self.assertGreater(p.volume_x, 0)  # 거래량 조건을 안 써도 journal 용 배수는 읽는다
 
+    def test_exit_plan_retest_known_volume_half_r(self):
+        # 되돌림 진입: 거래량 확인은 엔진이 끝냄 → entry check 없이 스킬 exit 가 0.5R 목표로 계획 (min 1.5배여도 거절 안 함)
+        hit = Hit("TSLA", datetime(2026, 10, 19, 10, 40, tzinfo=ET4), Decimal("364.18"), Decimal("362.18"),
+                  Decimal("354.47"), known_vx=1.8)
+        p = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 40), offline={"entry": Path("/nonexistent")}).exit_plan(
+            hit, "or-mid", "0.5R", 1.5)
+        self.assertEqual((p.stop, p.target, p.volume_x), (Decimal("358.32"), Decimal("367.11"), 1.8))
+
     def test_exit_plan_min_volume_moves_trigger_returns_none(self):
         # with --min-volume-x 1 the 10:10 bar is too thin; the trigger moves to 10:35 (SKILL.md reel)
         hit = Hit("TSLA", datetime(2026, 10, 19, 10, 15, tzinfo=ET4), Decimal("364.18"), Decimal("362.18"),
@@ -350,3 +358,37 @@ class TestWhatIf(Base):
         self.assertEqual(w["exit_reason"], "flat")
         w = sk.whatif("XYZ", "2026-12-15", "09:55", "or-mid", 2.0, Decimal("0.2"))
         self.assertEqual((w["exit_reason"], w["pnl_r"], w["mae_r"]), ("stop", "-1.00", "-1.00"))
+
+
+class RetestCheckTest(unittest.TestCase):
+    """되돌림 진입 판정 (스킬 이탈, 순수 함수)."""
+
+    def bars(self, *rest):
+        b = lambda h, l, c, v=1000: {"h": h, "l": l, "c": c, "v": v}
+        D = {0: b(99, 98, 98.5), 1: b(98.8, 98.2, 98.6), 2: b(98.9, 98.3, 98.7)}  # 범위 99/98, or-mid 98.50
+        for i, x in enumerate(rest, 3):
+            D[i] = b(*x)
+        return D
+
+    def test_enter_on_first_hold(self):
+        from laoer.daytrade.skill import retest_check
+        D = self.bars((100.1, 98.9, 100, 2000), (100.5, 99.5, 100.2), (100.1, 98.9, 100.0))
+        self.assertEqual(retest_check(D, 4)[0], "wait")
+        self.assertEqual(retest_check(D, 5), ("enter", 3, 2.0))
+        self.assertEqual(retest_check(D, 3)[0], "wait")  # 첫 돌파 봉 자체는 아님
+
+    def test_mid_touch_invalidates(self):
+        from laoer.daytrade.skill import retest_check
+        D = self.bars((100.1, 98.9, 100), (100.0, 98.5, 99.5), (100.1, 98.9, 100.0))
+        self.assertEqual(retest_check(D, 5)[0], "done")  # 4번 봉 저가 98.50 = or-mid
+
+    def test_missed_retest_is_late(self):
+        from laoer.daytrade.skill import retest_check
+        D = self.bars((100.1, 98.9, 100), (100.1, 98.9, 100.0), (100.3, 99.5, 100.2))
+        self.assertEqual(retest_check(D, 5)[0], "done")  # 되돌림은 4번 봉이었다: 5번에서 사면 늦은 진입
+
+    def test_bar_not_in_yet_waits(self):
+        from laoer.daytrade.skill import retest_check
+        D = self.bars((100.1, 98.9, 100), (100.5, 99.5, 100.2))
+        self.assertEqual(retest_check(D, 5)[0], "wait")
+        self.assertEqual(retest_check(self.bars(), 4)[0], "wait")  # 아직 돌파 없음

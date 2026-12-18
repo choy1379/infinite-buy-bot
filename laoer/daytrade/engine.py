@@ -27,6 +27,7 @@ import os
 import re
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, fields, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -43,7 +44,7 @@ from . import messages as M
 from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, _fill, client_id, triggered_orders
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
-from .skill import Skill, SkillError, to_ny
+from .skill import Hit, Skill, SkillError, retest_check, to_ny
 from . import journal as J
 from .. import aigate
 from .tuning import propose_week, record_change
@@ -52,6 +53,8 @@ log = logging.getLogger(__name__)
 
 ZERO = Decimal(0)
 CENT = Decimal("0.01")
+# 되돌림 진입 자동 복귀 (2026-12-19 사용자 결정): 누적 손실이 이보다 크거나, N건 이상에서 승률이 이보다 낮으면 원래 규칙으로
+RETEST_GUARD_N, RETEST_GUARD_WIN, RETEST_GUARD_LOSS = 20, 0.5, Decimal(300)
 BAR = timedelta(minutes=5)
 BAR_GRACE = timedelta(seconds=5)       # 봉이 닫히고 야후에 실릴 때까지
 SCAN_LATE = timedelta(seconds=60)      # 봉이 닫히고 이보다 늦게 깨면 그 봉은 건너뛴다 (늦은 진입은 다른 거래)
@@ -102,6 +105,8 @@ def entry_basis(h, plan, toss: tuple[Decimal, Decimal] | None, params: dict) -> 
          "stopRule": str(params.get("stop")), "target": str(params.get("target")),
          "minVolX": str(params.get("min_volume_x")),
          "volX": None if plan is None or plan.volume_x is None else str(plan.volume_x)}
+    if params.get("entry_mode"):
+        b["entryMode"] = params["entry_mode"]
     if toss:
         b["tossOrHigh"], b["tossClose"] = str(toss[0]), str(toss[1])
     return b
@@ -324,9 +329,24 @@ class DayTrader:
 
     # ------------------------------------------------------------------ 설정·현금
 
+    def retest_on(self) -> bool:
+        """되돌림 진입이 켜져 있나 (config entry_mode=retest, 자동 복귀 안 됨)."""
+        return self.dt.entry_mode == "retest" and not self.state.get("retest_off")
+
     def params(self) -> dict:
         # 매매 규칙은 config.toml 만 따른다 (주간 단계는 제안만 하고 ledger.params 에 적용하지 않음)
+        if self.retest_on():  # 손절은 그대로, 목표·거래량(첫 돌파 봉 기준)만 되돌림 설정
+            return {"stop": self.dt.stop, "target": self.dt.retest_target,
+                    "min_volume_x": self.dt.retest_min_volume_x, "entry_mode": "retest"}
         return {"stop": self.dt.stop, "target": self.dt.target, "min_volume_x": self.dt.min_volume_x}
+
+    def _window(self, s) -> Window:
+        """그날 창. 되돌림 진입이면 진입 마감을 retest_until 로 당긴다 (조기 폐장일은 더 이른 쪽)."""
+        w = window(s)
+        if not self.retest_on():
+            return w
+        hh, mm = map(int, self.dt.retest_until.split(":"))
+        return replace(w, entry_end=min(w.entry_end, w.open.replace(hour=hh, minute=mm)))
 
     def _limits(self):
         return replace(self.dt.limits(), max_loss_per_trade=self.ledger.loss_limit(self.dt.max_loss_per_trade))
@@ -440,7 +460,7 @@ class DayTrader:
             return MAX_WAIT
         if now < s.start - PREP_BEFORE_OPEN:
             return _secs(s.start - PREP_BEFORE_OPEN, now)
-        w = window(s)
+        w = self._window(s)
         if (self.state.get("day") or {}).get("date") != w.date:
             self._new_day(w)
         prepped = self._prep_watchlist(w, now)
@@ -718,7 +738,13 @@ class DayTrader:
         late_sec = (self.clock() - bar_end).total_seconds()
         late = self.clock() - bar_end > SCAN_LATE
         cands = []
-        for h in (h for h in hits if h.bar_end == bar_end):
+        fresh = [h for h in hits if h.bar_end == bar_end]
+        if self.retest_on():  # 첫 돌파 봉은 사지 않고 기록만('샀다면' 비교용), 앞서 돌파한 종목의 되돌림 봉이 후보
+            for h in fresh:
+                if h.symbol.upper() not in blocked:
+                    self._skip_hit(h, "되돌림 기다림 (첫 돌파 봉은 진입 안 함)")
+            fresh = [] if late or full else self._retests(hits, w, bar_end, blocked)
+        for h in fresh:
             if h.symbol.upper() in blocked:  # 공개 journal 에는 안 나간다 (사용자 보유 종목이 드러나지 않게)
                 self._skip_hit(h, J.HELD + " (이미 보유 중이라 진입 안 함)")
             elif late:  # 스캔이 늦게 끝났다: 그 봉의 진입은 이미 다른 거래
@@ -756,6 +782,44 @@ class DayTrader:
             return self._set_watch(bar_end, "pending")
         held = {p.symbol.upper() for p in self.positions}  # 방금 산 종목도 빼고 (보유 카드에 따로 나옴)
         self._watch_status(w, bar_end, [s for s in wl if s.upper() not in blocked | held])
+
+    def _retests(self, hits, w: Window, bar_end: datetime, blocked: set[str]) -> list:
+        """되돌림 진입 후보 (스킬 이탈). 앞 봉들에서 첫 돌파한 종목 중 첫 돌파 봉 거래량이 retest_min_volume_x 이상이고
+        방금 끝난 봉이 첫 되돌림 확인 봉인 것. 종목마다 하루 한 번만 판단(무효·늦음·거래량 미달·후보가 되면 끝)."""
+        day = self.state["day"]
+        done = day.setdefault("retest_done", [])
+        took = {str(e.get("symbol")).upper() for e in day["entries"]}
+        pend = [h for h in hits if h.bar_end < bar_end and h.symbol.upper() not in set(done) | took | blocked]
+        if not pend:
+            return []
+        j = int((bar_end - BAR - w.open) / BAR)
+
+        def get(sym):
+            try:
+                return self.skill.today_bars(sym)
+            except SkillError as e:
+                log.info("되돌림 확인 실패 %s", e)
+                return None
+
+        def fetch():
+            with ThreadPoolExecutor(8) as ex:
+                return list(ex.map(get, [h.symbol for h in pend]))
+        out = []
+        for h, D in zip(pend, self._guarded(fetch)):
+            if not D:
+                continue
+            verdict, k, vx = retest_check(D, j)
+            sym = h.symbol.upper()
+            low_vol = k is not None and (vx is None or vx < float(self.dt.retest_min_volume_x))
+            if verdict == "wait" and not low_vol:
+                continue
+            done.append(sym)
+            if verdict == "enter" and not low_vol:
+                out.append(Hit(sym, bar_end, Decimal(str(round(D[j]["c"], 2))), h.range_high, h.range_low,
+                               known_vx=round(vx, 2)))
+        self.save()
+        log.info("%s 봉 되돌림 확인 %d종목 → 후보 %s", bar_end.strftime("%H:%M"), len(pend), [h.symbol for h in out])
+        return out
 
     def _set_watch(self, bar_end: datetime, note: str | None, items: list | None = None) -> None:
         """단타 탭 '감시 현황' (공개, 금액 없음): 마지막 확인 시각·봉, 못 본 이유(note), 종목별 남은 조건."""
@@ -1396,11 +1460,28 @@ class DayTrader:
         except Exception:  # noqa: BLE001 — 기록 실패가 장부·알림을 막지 않게
             log.exception("journal 기록 실패")
         self.positions = [p for p in self.positions if p is not pos]
+        if (pos.basis or {}).get("entryMode") == "retest":
+            self._retest_guard(pnl)
         self.save()
         self.awake(self.busy())
         self._send(M.exit_msg(pos.symbol, reason, pnl, self.ledger.equity(), pos.qty, price, self.paper, fees=fees))
         for n in notes:
             self._send(Message(n, [], "warn"))
+
+    def _retest_guard(self, pnl: Decimal) -> None:
+        """되돌림 진입 거래가 끝날 때마다: 누적 손실 > $300 이거나 20건 이상에서 승률 < 50% 면 원래 규칙으로 자동 복귀."""
+        st = self.state.setdefault("retest_stats", {"n": 0, "wins": 0, "pnl": "0"})
+        st["n"] += 1
+        st["wins"] += int(pnl > 0)
+        st["pnl"] = str(Decimal(st["pnl"]) + pnl)
+        total = Decimal(st["pnl"])
+        why = f"되돌림 진입 누적 손실 ${-total} (한도 ${RETEST_GUARD_LOSS})" if total < -RETEST_GUARD_LOSS else \
+            f"되돌림 진입 {st['n']}건 승률 {st['wins'] / st['n'] * 100:.0f}% (기준 {RETEST_GUARD_WIN * 100:.0f}%)" \
+            if st["n"] >= RETEST_GUARD_N and st["wins"] / st["n"] < RETEST_GUARD_WIN else None
+        if why and not self.state.get("retest_off"):
+            self.state["retest_off"] = {"at": _iso(self.clock()), "why": why, **st}
+            self._send(Message(f"[단타] {why} → 원래 규칙(첫 돌파·{self.dt.target}·거래량 {self.dt.min_volume_x}배·15:30)으로 "
+                               "자동 복귀. 다시 켜려면 상태 파일의 retest_off 를 지우고 재시작", [], "warn"))
 
     # ------------------------------------------------------------------ 재시작
 

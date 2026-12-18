@@ -134,3 +134,14 @@ class DtConfigTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RetestConfigTest(unittest.TestCase):
+    def test_retest_options(self):
+        dt = load("[daytrade]\n").daytrade
+        self.assertEqual((dt.entry_mode, dt.retest_target, dt.retest_min_volume_x, dt.retest_until),
+                         ("first", "0.5R", 1.5, "12:00"))  # 기본값 = 스킬 그대로(첫 돌파)
+        dt = load('[daytrade]\nentry_mode="retest"\nretest_target="1R"\nretest_min_volume_x=1.0\nretest_until="10:30"\n').daytrade
+        self.assertEqual((dt.entry_mode, dt.retest_target, dt.retest_min_volume_x, dt.retest_until), ("retest", "1R", 1.0, "10:30"))
+        for bad in ('entry_mode="x"', 'retest_target="3R"', "retest_min_volume_x=1.2", 'retest_until="16:00"', 'retest_until="9:5"'):
+            self.assertIsNone(load("[daytrade]\n" + bad + "\n").daytrade)
