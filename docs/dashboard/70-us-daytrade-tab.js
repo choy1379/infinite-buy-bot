@@ -273,11 +273,13 @@
     const wvol = it => { const v = num(it.volX), n = num(it.needVolX); if (!Number.isFinite(v)) return '';
       return `<span class="mono">${esc(it.volX)}배</span>${Number.isFinite(n) && n > 0 ? ` <small class="den">/ ${esc(it.needVolX)}배</small>
         <div style="height:6px;min-width:60px;border-radius:3px;background:var(--soft)"><div style="width:${(Math.min(1, v / n) * 100).toFixed(0)}%;height:100%;border-radius:3px;background:${v >= n ? 'var(--ok)' : 'var(--accent)'}"></div></div>` : ' <small class="muted">(기준 없음)</small>'}`; };
-    const wlive = ((W && W.items) || []).slice().sort((a, b) => (a.spent - b.spent) || ((num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)));
-    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small></h2>
+    // 1분 갱신 (표시 전용): 상위 후보 몇 종목의 가격 위치·거래량 배수만 1분마다 덮어씀. 진입 판단은 닫힌 5분봉 그대로
+    const FW = W && W.fast, fmap = new Map(((FW && FW.items) || []).map(x => [x.symbol, x]));
+    const wlive = ((W && W.items) || []).map(it => fmap.has(it.symbol) ? { ...it, ...fmap.get(it.symbol), fast: true } : it).sort((a, b) => (a.spent - b.spent) || ((num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)));
+    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small>${FW ? ` <small class="pill ok" title="사는 가격에 가까운 상위 종목만 1분마다 가격 위치·거래량 배수를 갱신해요 (표시만, 진입 판단은 5분봉)">1분 갱신 · 마지막 ${esc(new Date(FW.atIso).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' }))}</small>` : ''}</h2>
       <div id="dt-pulse" style="margin:0 0 8px;font-size:0.85rem">${dtPulseHtml()}</div>${!W
       ? `<p class="muted" style="margin:0">아직 확인 전이에요 (한국 ${esc(kt(L.date || new Date().toISOString().slice(0, 10), '09:50'))}부터 5분 봉마다)</p>`
-      : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${wlive.length ? `${wTable('us', wlive, it => it.spent || it.error, it => `<tr${it.spent ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
+      : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${wlive.length ? `${wTable('us', wlive, it => it.spent || it.error, it => `<tr${it.spent ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong>${it.fast ? ' <small class="muted" title="1분 갱신">⟳</small>' : ''}</td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
             <td>${it.error ? '' : wvol(it)}</td><td class="why" style="font-size:0.85rem"><div>${wneed(it)}</div><div style="margin-top:3px">${wchips(it)}</div></td></tr>`)}` : ''}${W.items.length
           ? '<p class="muted" style="margin:6px 0 0;font-size:0.78rem">사는 가격 = 장 시작 뒤 15분 동안의 고점 (타점·레인지 고가). 토스 1분 가격으로 낸 근사치이고, 실제로 살지는 5분마다 종목 찾기·토스 가격 재확인·위험 점검으로 정해요.</p>'
           : (W.note ? '' : '<p class="muted" style="margin:0">지켜볼 종목 없음</p>')}`}</section>`;

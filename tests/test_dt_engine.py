@@ -1419,6 +1419,35 @@ class FinalFixTest(unittest.TestCase):
         self.at(et(10, 10, 5))
         self.assertEqual(self.eng.state["day"]["watch"]["items"], [])
 
+    def test_fast_refresh_top_only_skips_when_held_or_429(self):
+        import json
+        eng = self.make(extra="fast_watch_n=1\n")
+        self.toss.candles = day_candles(or_high="100", close="99.5")
+        self.at(et(9, 30))
+        self.at(et(10, 0, 5))
+        path = eng.journal_path.with_name("watch-fast.json")
+        self.clock.t = et(10, 1, 20)
+        self.toss.candles = day_candles(or_high="100", close="100.4")
+        n0 = len(self.toss.calls)
+        self.assertEqual(eng.fast_refresh(), 1)  # 상위 1종목만 호출
+        self.assertEqual(len(self.toss.calls) - n0, 1)
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((doc["date"], [i["symbol"] for i in doc["items"]], doc["items"][0]["pctOver"]), (DAY, ["NVDA"], "0.40"))
+        self.assertNotIn("0.40", json.dumps(eng.state["day"]["watch"]))  # 상태(5분 스캔 결과)는 안 건드림
+        path.unlink()
+        self.toss.candles = TossError(429, "x", "slow")  # 429: 이번 분 건너뜀, 파일 안 씀
+        self.assertEqual(eng.fast_refresh(), 0)
+        self.assertFalse(path.exists())
+        self.toss.candles = None
+        eng._scanning = True  # 5분 스캔 중
+        self.assertEqual(eng.fast_refresh(), 0)
+        eng._scanning = False
+        eng.positions.append(object())  # 보유 중: 토스 안 부름
+        n0 = len(self.toss.calls)
+        self.assertEqual(eng.fast_refresh(), 0)
+        self.assertEqual(len(self.toss.calls), n0)
+        eng.positions.pop()
+
     def test_watch_status_covers_whole_watchlist_within_budget(self):
         from types import SimpleNamespace
         from unittest import mock

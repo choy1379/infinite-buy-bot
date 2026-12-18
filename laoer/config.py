@@ -103,6 +103,7 @@ class DaytradeConfig:
     entry_slip_pct: Decimal = Decimal("0.2")
     entry_timeout_sec: int = 120
     watch_sec: int = 5
+    fast_watch_n: int = 5  # 감시 현황 상위 N종목만 1분마다 가격·거래량 배수 갱신 (표시만, 0 = 끔)
     paper_fee_pct: Decimal = Decimal("0.1")  # 모의 수수료 (한쪽 %, 매수·매도 각각)
 
     def limits(self):
@@ -220,6 +221,7 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         entry_slip_pct=_dec(dt.get("entry_slip_pct", "0.2"), "entry_slip_pct"),
         entry_timeout_sec=_int(dt.get("entry_timeout_sec", 120), "entry_timeout_sec"),
         watch_sec=_int(dt.get("watch_sec", 5), "watch_sec"),
+        fast_watch_n=_int(dt.get("fast_watch_n", 5), "fast_watch_n"),
         paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:

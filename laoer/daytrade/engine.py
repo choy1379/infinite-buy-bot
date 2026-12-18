@@ -68,6 +68,7 @@ MAX_WAIT = 1800.0
 WATCHLIST_MAX = 60                     # 봉마다 스캔할 감시 목록 (거래대금 상위). 364종목은 스캔이 60초를 넘겨 매 봉을 버렸다
 WATCH_MAX = WATCHLIST_MAX              # 감시 현황 카드 종목 수 = 감시 목록 전체 (종목마다 토스 1분봉 1회, 진입 판단 뒤에만, WATCH_BUDGET 안에서)
 WATCH_BARS = 24                        # 감시 현황 작은 그래프: 최근 5분봉 2시간치 (레인지 고가 대비 %)
+FAST_SEC = 60                          # 감시 현황 상위 종목 가격·배수 갱신 간격 (표시만)
 WATCH_BUDGET = timedelta(seconds=60)   # 봉 종료 뒤 이 시간이 지나면 감시 현황 계산을 멈춘다 (다음 봉 스캔 보호)
 TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
@@ -183,6 +184,7 @@ class DayTrader:
         self.journal_path = self.journal_dir.parent / "journal.jsonl"  # 거래·탈락 후보 한 줄씩 (덧붙이기만)
         self._hit = None  # 지금 처리 중인 후보 (탈락 기록에 근거를 붙이려고)
         self._scan: dict = {}
+        self._fast_w, self._scanning = None, False
         self._error_sent: dict[str, datetime] = {}
         self._cal: list = []
         self._cal_at: datetime | None = None
@@ -480,7 +482,11 @@ class DayTrader:
             self.state["day"]["last_bar"] = _iso(bar_end)
             self.save()
             if now - bar_end <= SCAN_LATE:
-                self._scan_bar(w, bar_end)
+                self._fast_w, self._scanning = w, True  # 5분 스캔 중엔 1분 갱신이 토스를 안 부른다
+                try:
+                    self._scan_bar(w, bar_end)
+                finally:
+                    self._scanning = False
                 self._live_whatif_async()
             else:
                 log.info("%s 봉은 %d초 늦어 건너뜀", bar_end.strftime("%H:%M"), (now - bar_end).total_seconds())
@@ -599,6 +605,44 @@ class DayTrader:
         tmp.write_text(json.dumps({"date": date, "at": _iso(self.clock()), "rows": out}, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, path)
         return len(out)
+
+    def fast_refresh(self) -> int:
+        """감시 현황 상위 fast_watch_n 종목(사는 가격에 가장 가까운 순, 이미 돌파한 종목 제외)만 1분봉으로 가격·거래량 배수를
+        다시 계산해 watch-fast.json 에 덮어쓴다. 표시 전용: 진입·주문·상태 저장은 안 건드린다. 보유·미확인 진입·5분 스캔 중엔
+        토스를 안 부르고, 429 등 실패하면 이번 분은 그대로 건너뛴다."""
+        n, W, w, now = self.dt.fast_watch_n, (self.state.get("day") or {}).get("watch"), self._fast_w, self.clock()
+        if n <= 0 or not W or w is None or self.positions or self.unsettled() or self._scanning or now >= _t(W["until"]):
+            return 0
+        top = sorted((it for it in W.get("items") or [] if not it.get("error") and not it.get("spent")),
+                     key=lambda it: Decimal(it["pctOver"]), reverse=True)[:n]
+        mvx, bar_end, out = self.params().get("min_volume_x"), now.replace(second=0, microsecond=0), []
+        for it in top:
+            if self.positions or self._scanning:  # 도는 사이 포지션이 생겼거나 스캔이 시작되면 그만
+                return 0
+            try:
+                f = watch_item(it["symbol"], self.toss.candles_1m(it["symbol"], since=w.open), w, bar_end, mvx)
+            except TossError as e:
+                log.info("1분 갱신 %s 실패, 이번 분 건너뜀: %s", it["symbol"], e)
+                return 0
+            except (KeyError, TypeError, ValueError, ArithmeticError):
+                continue
+            if not f.get("error"):
+                out.append({k: f[k] for k in ("symbol", "pctOver", "volX", "breakout", "volumeOk")})
+        path = self.journal_path.with_name("watch-fast.json")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps({"date": self.state["day"]["date"], "at": _iso(self.clock()), "items": out},
+                                  ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+        return len(out)
+
+    def _fast_loop(self) -> None:
+        while True:
+            time.sleep(FAST_SEC - time.time() % FAST_SEC + 3)  # 매 분 3초 뒤: 막 닫힌 1분봉이 올라온 뒤
+            try:
+                self.fast_refresh()
+            except Exception:  # noqa: BLE001 — 표시용
+                log.exception("1분 갱신 실패")
 
     def _write_journal(self, date: str, text: str) -> None:
         self.journal_dir.mkdir(parents=True, exist_ok=True)
@@ -1452,6 +1496,8 @@ class DayTrader:
         self.refuse_if_other_mode()  # StartRefused: 다른 모드에 살아 있는 포지션 — 감시를 숨기지 않게 시작 안 함
         self._stage(self.reconcile)
         self._stage(self.announce_start)
+        if self.dt.fast_watch_n > 0:
+            threading.Thread(target=self._fast_loop, daemon=True, name="dt-fast").start()
         try:
             while True:
                 self.awake(True)

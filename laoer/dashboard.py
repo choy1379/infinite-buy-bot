@@ -251,7 +251,20 @@ def daytrade_public(state_dir, dt) -> dict | None:
                            "spent": bool(it.get("spent")), "bars": pcts(it.get("bars"))}
                           for it in (w.get("items") or []) if isinstance(it, dict)]}
 
+    def fast():  # 1분 갱신 (표시 전용): 오늘 것만, 종목·% 와 배수만
+        try:
+            f = json.loads((Path(state_dir) / "daytrade" / "watch-fast.json").read_text(encoding="utf-8"))
+            if f["date"] != day.get("date"):
+                return None
+            return {"atIso": datetime.fromisoformat(f["at"]).isoformat(timespec="seconds"),
+                    "items": [{k: it.get(k) for k in ("symbol", "pctOver", "volX", "breakout", "volumeOk")} for it in f["items"]]}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return None
+
     rows = dt_journal.public(dt_journal.read(Path(state_dir) / "daytrade" / "journal.jsonl"))
+    wv = watch(day.get("watch"))
+    if wv and (fv := fast()):
+        wv["fast"] = fv
     return {
         "paper": v["paper"], "status": v["status"], "date": v["date"],
         "entries": v["entries"], "maxTrades": v["maxTrades"],
@@ -266,7 +279,7 @@ def daytrade_public(state_dir, dt) -> dict | None:
                      **({"vol": x} if (x := vol_why(s.get("reason"))) else {})}
                     for s in (day.get("skipped") or [])[-40:]],
         # 감시 현황 (5분 봉마다 엔진이 남김): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
-        "watch": watch(day.get("watch")),
+        "watch": wv,
         # 날짜별 복기 (journal 로 규칙 기반 계산, 금액·수량 없음): journal 이 덧붙기만 하니 날마다 쌓인다
         "recaps": dt_journal.recaps(rows, paper=bool(dt.dry_run)),
         "ai": aigate.public(Path(state_dir) / "daytrade"),  # 토론룸: 사기 직전 AI 토론
