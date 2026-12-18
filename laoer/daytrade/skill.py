@@ -328,6 +328,9 @@ class Skill:
         bar = int((end - _dt.datetime.combine(end.date(), OPEN)).total_seconds() // 300) - 1
         self.rejected_volume_x = self.rejected_reason = None
         if rvol_days:
+            if min_volume_x and self._bar_volume_x(hit, bar) is None:  # open 모드와 같게: 첫 돌파 봉인지 스킬 entry check 로 확인
+                self.rejected_reason = "첫 돌파 봉 아님 또는 확인 불가"
+                return None
             volume_x = self._rvol(hit, bar, rvol_days)
             if min_volume_x and (volume_x is None or volume_x < float(min_volume_x)):  # 값이 없으면 안전하게 건너뜀
                 self.rejected_reason = "RVOL 계산 불가" if volume_x is None else None

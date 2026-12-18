@@ -110,12 +110,16 @@ class TestAdapterWithFakeRunner(Base):
         tm = types.SimpleNamespace(fetch_chart=lambda s: {}, chart_result=lambda *a: {}, parse_bars=lambda *a: (0, [], 0),
                                    split_sessions=lambda b: days)
         sk = Skill(self.wd, runner=FakeRunner("", 1))
+        sk._bar_volume_x = lambda *a: 1.0  # 첫 돌파 봉 확인 통과
         with mock.patch("laoer.daytrade.skill._timemachine", return_value=tm):
             self.assertEqual(sk._rvol(hit, bar, 5), 2.5)
             self.assertIsNone(sk._rvol(hit, bar, 10))  # 5세션뿐 -> 10세션의 80% 미만
             self.assertIsNone(sk._rvol(hit, bar + 1, 5))  # 그 시각 봉 없음
             self.assertIsNone(sk.exit_plan(hit, "or-mid", "2R", 3.0, rvol_days=5))  # 2.5 < 3
             self.assertEqual(sk.rejected_volume_x, 2.5)
+            sk._bar_volume_x = lambda *a: None  # 첫 돌파 봉이 아니면 RVOL 이 높아도 거절
+            self.assertIsNone(sk.exit_plan(hit, "or-mid", "2R", 1.0, rvol_days=5))
+            self.assertIn("첫 돌파", sk.rejected_reason)
 
     def test_risk_check_block_reasons(self):
         out = {"results": [{"index": 1, "symbol": "TSLA", "verdict": "BLOCK", "reasons": [
