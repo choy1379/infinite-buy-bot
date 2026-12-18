@@ -1763,3 +1763,23 @@ class RetestEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림 (�
         self.assertTrue(eng.retest_on())  # 딱 $300 은 아직 (초과일 때만)
         eng._retest_guard(D("-0.01"))
         self.assertFalse(eng.retest_on())
+
+    def test_retest_checked_before_scan_and_retries_late_bar(self):
+        self.make(extra=RETEST_CFG)
+        calls = []
+
+        def bars(sym):  # 10:05 첫 확인 땐 10:00 봉이 아직 없음 → 3초 뒤 다시 받으면 있음
+            calls.append((self.clock.t, self.skill.orb_calls))
+            D = dict(RETEST_BARS)
+            if self.clock.t == et(10, 5, 5):
+                D.pop(6)
+            return D
+        self.skill.today_bars = bars
+        self.toss.prices["NVDA"] = D("100.5")
+        self.skill.hits = [hit("NVDA", et(9, 50))]
+        for t in (et(9, 30), et(9, 50, 5), et(9, 55, 5), et(10, 0, 5)):
+            self.at(t)
+        n = self.skill.orb_calls
+        self.at(et(10, 5, 5))
+        self.assertEqual(self.broker.entered, [("NVDA", 10, D("100.20"), DAY, 1)])
+        self.assertEqual([c for c in calls if c[0] >= et(10, 5, 5)], [(et(10, 5, 5), n), (et(10, 5, 8), n)])  # 스캔 전에, 한 번 더

@@ -55,6 +55,7 @@ ZERO = Decimal(0)
 CENT = Decimal("0.01")
 # 되돌림 진입 자동 복귀 (2026-12-19 사용자 결정): 누적 손실이 이보다 크거나, N건 이상에서 승률이 이보다 낮으면 원래 규칙으로
 RETEST_GUARD_N, RETEST_GUARD_WIN, RETEST_GUARD_LOSS = 20, 0.5, Decimal(300)
+RETEST_RETRY, RETEST_WAIT = 4, timedelta(seconds=25)  # 방금 봉이 야후에 없을 때 3초 간격 다시 받기 (봉 마감 뒤 25초까지)
 BAR = timedelta(minutes=5)
 BAR_GRACE = timedelta(seconds=5)       # 봉이 닫히고 야후에 실릴 때까지
 SCAN_LATE = timedelta(seconds=60)      # 봉이 닫히고 이보다 늦게 깨면 그 봉은 건너뛴다 (늦은 진입은 다른 거래)
@@ -729,6 +730,8 @@ class DayTrader:
             log.info("감시 목록이 비어 스캔 건너뜀")
             return self._set_watch(bar_end, "no_watchlist")
         blocked = self.blocked()
+        if self.retest_on():
+            return self._scan_retest(w, bar_end, wl, blocked, full)
         t0 = time.monotonic()
         self._watch_due()
         hits = self._guarded(self.skill.orb_hits, wl)  # 스캔(보통 20~60초) 동안에도 든 포지션 감시
@@ -738,13 +741,7 @@ class DayTrader:
         late_sec = (self.clock() - bar_end).total_seconds()
         late = self.clock() - bar_end > SCAN_LATE
         cands = []
-        fresh = [h for h in hits if h.bar_end == bar_end]
-        if self.retest_on():  # 첫 돌파 봉은 사지 않고 기록만('샀다면' 비교용), 앞서 돌파한 종목의 되돌림 봉이 후보
-            for h in fresh:
-                if h.symbol.upper() not in blocked:
-                    self._skip_hit(h, "되돌림 기다림 (첫 돌파 봉은 진입 안 함)")
-            fresh = [] if late or full else self._retests(hits, w, bar_end, blocked)
-        for h in fresh:
+        for h in (h for h in hits if h.bar_end == bar_end):
             if h.symbol.upper() in blocked:  # 공개 journal 에는 안 나간다 (사용자 보유 종목이 드러나지 않게)
                 self._skip_hit(h, J.HELD + " (이미 보유 중이라 진입 안 함)")
             elif late:  # 스캔이 늦게 끝났다: 그 봉의 진입은 이미 다른 거래
@@ -783,17 +780,51 @@ class DayTrader:
         held = {p.symbol.upper() for p in self.positions}  # 방금 산 종목도 빼고 (보유 카드에 따로 나옴)
         self._watch_status(w, bar_end, [s for s in wl if s.upper() not in blocked | held])
 
-    def _retests(self, hits, w: Window, bar_end: datetime, blocked: set[str]) -> list:
-        """되돌림 진입 후보 (스킬 이탈). 앞 봉들에서 첫 돌파한 종목 중 첫 돌파 봉 거래량이 retest_min_volume_x 이상이고
-        방금 끝난 봉이 첫 되돌림 확인 봉인 것. 종목마다 하루 한 번만 판단(무효·늦음·거래량 미달·후보가 되면 끝)."""
+    def _scan_retest(self, w: Window, bar_end: datetime, wl: list[str], blocked: set[str], full: bool) -> None:
+        """되돌림 진입 봉 처리 (스킬 이탈). 진입이 늦지 않게 먼저 앞 봉들에서 모아 둔 대기 종목의 되돌림을 확인해 사고,
+        그다음 orb 스캔으로 새 첫 돌파 종목을 대기 목록에 더한다 (첫 돌파 봉은 사지 않고 기록만: '샀다면' 비교용)."""
         day = self.state["day"]
-        done = day.setdefault("retest_done", [])
+        if not full:
+            for h in self._retests(w, bar_end, blocked):
+                now = self.clock()
+                why = "후보 처리 시간 초과" if now >= w.entry_end or now - bar_end > CANDIDATE_LATE else \
+                    f"하루 진입 수 한도 ({self.dt.max_trades_per_day}건 다 씀)" \
+                    if len(day["entries"]) >= self.dt.max_trades_per_day else \
+                    "진입 멈춤 (손실 한도 또는 정리 안 된 주문)" \
+                    if self.unsettled() or not self.ledger.can_enter() or day.get("entry_blocked") else None
+                if why:
+                    self._skip_hit(h, why)
+                    continue
+                self._watch_due()
+                self._try(h, w)
+                log.info("%s 되돌림 처리 끝: 봉 마감 뒤 %.0f초", h.symbol, (self.clock() - bar_end).total_seconds())
+        t0 = time.monotonic()
+        self._watch_due()
+        hits = self._guarded(self.skill.orb_hits, wl)
+        self._scan["scanSec"] = round(time.monotonic() - t0, 1)
+        pend, done = day.setdefault("retest_pend", {}), set(day.setdefault("retest_done", []))
+        for h in hits:
+            sym = h.symbol.upper()
+            if h.bar_end == bar_end and sym not in blocked:
+                self._skip_hit(h, "되돌림 기다림 (첫 돌파 봉은 진입 안 함)")
+            if h.bar_end <= bar_end and sym not in done:
+                pend.setdefault(sym, [str(h.range_high), str(h.range_low)])
+        self.save()
+        log.info("%s 봉(되돌림): hit %d, 대기 %d", bar_end.strftime("%H:%M"), len(hits), len(pend))
+        if self.unsettled():
+            return self._set_watch(bar_end, "pending")
+        if full:
+            return self._set_watch(bar_end, "max_trades")
+        held = {p.symbol.upper() for p in self.positions}
+        self._watch_status(w, bar_end, [s for s in wl if s.upper() not in blocked | held])
+
+    def _retests(self, w: Window, bar_end: datetime, blocked: set[str]) -> list:
+        """대기 종목(앞 봉에서 첫 돌파) 중 첫 돌파 봉 거래량이 retest_min_volume_x 이상이고 방금 끝난 봉이 첫 되돌림 확인 봉인 것.
+        종목마다 하루 한 번만 판단(무효·늦음·거래량 미달·후보가 되면 대기에서 뺌). 방금 봉이 야후에 아직 없으면 몇 초 뒤 다시."""
+        day = self.state["day"]
+        pend, done = day.setdefault("retest_pend", {}), day.setdefault("retest_done", [])
         took = {str(e.get("symbol")).upper() for e in day["entries"]}
-        skip = set(done) | took | blocked
-        pend = [h for h in hits if h.bar_end < bar_end and h.symbol.upper() not in skip
-                and not skip.add(h.symbol.upper())]  # 같은 종목 두 번 안 보게 (스캐너는 종목당 한 줄이지만 방어)
-        if not pend:
-            return []
+        syms = [s for s in pend if s not in took | blocked]
         j = int((bar_end - BAR - w.open) / BAR)
 
         def get(sym):
@@ -803,24 +834,32 @@ class DayTrader:
                 log.info("되돌림 확인 실패 %s", e)
                 return None
 
-        def fetch():
+        def fetch(names):
             with ThreadPoolExecutor(8) as ex:
-                return list(ex.map(get, [h.symbol for h in pend]))
+                return dict(zip(names, ex.map(get, names)))
+        got = self._guarded(fetch, syms) if syms else {}
+        for _ in range(RETEST_RETRY):  # 봉 마감 직후라 야후에 방금 봉이 아직 없을 수 있다
+            late = [s for s, D in got.items() if D and j not in D]
+            if not late or self.clock() - bar_end > RETEST_WAIT:
+                break
+            self.sleep(3)
+            got.update(self._guarded(fetch, late))
         out = []
-        for h, D in zip(pend, self._guarded(fetch)):
+        for sym, D in got.items():
             if not D:
                 continue
             verdict, k, vx = retest_check(D, j)
-            sym = h.symbol.upper()
             low_vol = k is not None and (vx is None or vx < float(self.dt.retest_min_volume_x))
             if verdict == "wait" and not low_vol:
                 continue
             done.append(sym)
+            hi, lo = pend.pop(sym)
             if verdict == "enter" and not low_vol:
-                out.append(Hit(sym, bar_end, Decimal(str(round(D[j]["c"], 2))), h.range_high, h.range_low,
+                out.append(Hit(sym, bar_end, Decimal(str(round(D[j]["c"], 2))), Decimal(hi), Decimal(lo),
                                known_vx=round(vx, 2)))
         self.save()
-        log.info("%s 봉 되돌림 확인 %d종목 → 후보 %s", bar_end.strftime("%H:%M"), len(pend), [h.symbol for h in out])
+        log.info("%s 봉 되돌림 확인 %d종목 → 후보 %s (봉 마감 뒤 %.0f초)", bar_end.strftime("%H:%M"), len(syms),
+                 [h.symbol for h in out], (self.clock() - bar_end).total_seconds())
         return out
 
     def _set_watch(self, bar_end: datetime, note: str | None, items: list | None = None) -> None:
