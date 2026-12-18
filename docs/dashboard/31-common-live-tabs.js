@@ -58,7 +58,11 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && password) pollAccount(); });
 
   // ---- 시장 탭: 선물 시세(봇 PC의 /api/market) + TradingView 미국 주식 히트맵
-  const TABS = ['daytrade', 'bot', 'market'];
+  const TABS = ['daytrade', 'bot', 'market', 'room'];
+  // ---- 회의실 탭: 관리자 전용. #room 으로 한 번 들어오면 이 브라우저에 기억해 탭을 보여 줌 (공개 화면엔 기본 숨김)
+  const ROOM_URL = 'https://desktop-9fg7n7h.tail2383cb.ts.net:8443/';
+  if (location.hash === '#room') localStorage.setItem('mrAdmin', '1');
+  if (localStorage.getItem('mrAdmin') === '1') el('tabbtn-room').hidden = false;
   const MKT_MS = 10000;
   let mktTimer = null, heatLoaded = false;
   const marketOpen = () => !el('tab-market').hidden;
@@ -72,6 +76,7 @@
       history.replaceState(null, '', `#${name}`);
     }
     if (name === 'market') loadHeat();
+    if (name === 'room' && !el('room-frame').getAttribute('src')) el('room-frame').src = ROOM_URL;
     pollMarket();
     pollDaytrade();
   }
