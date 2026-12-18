@@ -187,7 +187,8 @@
     const conds = it => [['돌파', !!it.hitAt]].concat(it.hitAt ? [['신호 15분 안', it.age <= 15]] : [], [['진입 시간', !out]]);
     const chips = it => conds(it).map(([k, ok]) => `<span class="pill ck ${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${esc(k)}</span>`).join(' ');
     const need = it => [out ? '진입 시간 밖' : '', !it.hitAt ? (num(it.pctOver) > 0 ? '' : wgap(it, true))
-      : it.age > 15 ? `${esc(it.hitAt)}에 이미 돌파함 (15분 지나 대상 아님)` : `${esc(it.hitAt)} 돌파 (공시·위험 점검 등 결과는 건너뛴 후보 참고)`].filter(Boolean).join(' · ');
+      : it.age > 15 ? `${esc(it.hitAt)}에 이미 돌파함 (15분 지나 대상 아님)` : `${esc(it.hitAt)} 돌파${it.why ? '' : ' (공시·위험 점검 등 결과는 건너뛴 후보 참고)'}`,
+      it.why ? `건너뜀: ${esc(krWhy(it.why) ? `${krWhy(it.why)} (${it.why})` : it.why)}` : ''].filter(Boolean).join(' · ');
     return `${wTable('kr', W.items, it => it.hitAt && it.age > 15, it => `<tr${it.hitAt && it.age > 15 ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong></td><td>${wbar(it, true)}</td><td>${wspark(it)}</td>
         <td>${Number.isFinite(num(it.volX)) ? `<span class="mono">${esc(it.volX)}배</span> <small class="muted">(참고)</small>` : ''}</td><td class="why" style="font-size:0.85rem"><div>${need(it)}</div><div style="margin-top:3px">${chips(it)}</div></td></tr>`)}
       <p class="muted" style="margin:6px 0 0;font-size:0.78rem">사는 가격 = 장 시작 뒤 첫 15분 동안의 고점. 거래량 배수는 마지막 5분봉 ÷ 첫 15분의 5분 평균이에요. 사려면 돌파한 5분봉의 거래량이 이 평균의 1.5배(설정값) 이상이어야 해요. 실제로 살지는 타임머신·DART 공시·위험 점검까지 거쳐 정해요.</p>`;

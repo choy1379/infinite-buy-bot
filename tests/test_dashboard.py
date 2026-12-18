@@ -510,3 +510,5 @@ class KrWatchPublicTest(unittest.TestCase):
         self.assertEqual(out, {"atIso": "2026-12-17T09:50:00+09:00", "until": "2026-12-17T14:50:00+09:00", "scanSec": 95, "items": [
             {"symbol": "294570", "pctOver": "0.42", "volX": "2.10", "hitAt": "09:45", "age": 5, "bars": ["-1.20", "0.42"]}]})
         self.assertIsNone(_krtrade_watch(w, "2026-12-18"))  # 지난 거래일 것은 안 올림
+        w["items"] = w["items"][:1]
+        self.assertEqual(_krtrade_watch(w, "2026-12-17", {"294570": "타임머신 손절 쪽"})["items"][0]["why"], "타임머신 손절 쪽")  # 건너뛴 사유

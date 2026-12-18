@@ -277,7 +277,7 @@ def daytrade_public(state_dir, dt) -> dict | None:
     }
 
 
-def _krtrade_watch(w, day) -> dict | None:
+def _krtrade_watch(w, day, why=None) -> dict | None:
     """국장 감시 현황 공개본: 허용한 키·값만 (가격·수량 없음, % 와 배수·시각만). 지난 거래일 것은 안 올림."""
     if not isinstance(w, dict) or not str(w.get("at") or "").startswith(f"{day}T"):
         return None
@@ -303,7 +303,8 @@ def _krtrade_watch(w, day) -> dict | None:
         ok = re.fullmatch(r"\d\d:\d\d", hit) and isinstance(it.get("age"), int)
         items.append({"symbol": it["symbol"], "pctOver": num(it.get("pctOver")), "volX": num(it.get("volX")),
                       "hitAt": hit if ok else None, "age": it["age"] if ok else None,
-                      "bars": [p for p in map(num, (it.get("bars") or [])[-24:]) if p is not None]})
+                      "bars": [p for p in map(num, (it.get("bars") or [])[-24:]) if p is not None],
+                      **({"why": why[it["symbol"]]} if (why or {}).get(it["symbol"]) else {})})  # 건너뛴 사유: 공개 journal 의 분류 사유 그대로
     sec = w.get("scanSec")
     return {"atIso": iso(w.get("at")), "until": iso(w.get("until")),
             "scanSec": sec if isinstance(sec, int) and 0 <= sec < 86400 else None, "items": items}
@@ -321,7 +322,8 @@ def krtrade_public(state_dir, kt) -> dict | None:
         eng = {}
     rows = dt_journal.public(dt_journal.read(d / "journal.jsonl"))
     day = eng.get("day")
-    watch = _krtrade_watch(eng.get("watch"), day)
+    skip_why = {r.get("symbol"): r.get("reject_reason") for r in rows if r.get("kind") == "candidate" and r.get("date") == day}
+    watch = _krtrade_watch(eng.get("watch"), day, skip_why)
     shown = {r.get("symbol") for r in rows[-200:]} | {p.get("symbol") for p in eng.get("positions") or []} \
         | {i["symbol"] for i in (watch or {}).get("items", [])}
     names = {s: n for s, n in (eng.get("names") or {}).items() if s in shown and isinstance(n, str)}

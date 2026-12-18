@@ -170,7 +170,7 @@ class KrSkill:
             raise SkillError(f"lab 결과 없음: {text.strip()[-200:]}")
         return json.loads(text[i:])
 
-    def watch_rows(self, since: float, limit: int = 10) -> tuple[list[dict], dict]:
+    def watch_rows(self, since: float, limit: int = 60) -> tuple[list[dict], dict]:  # 60 = 감시 목록 전체 (미장과 같은 상한, 표시 전용)
         """화면 '감시 현황'용 (표시 전용, % 와 배수만): (종목 행, 종목명). 방금 스캔(since 이후)이 받아 둔
         1분봉 캐시를 스킬 함수(세션·5분봉·시가 범위 돌파)로 다시 본다. 토스 호출 없음."""
         from krcommon import bars as kbars, data
