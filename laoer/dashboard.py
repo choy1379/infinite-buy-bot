@@ -340,7 +340,8 @@ def krtrade_public(state_dir, kt) -> dict | None:
         "closed": [{"symbol": c.get("symbol"), "reason": c.get("reason"), "r": c.get("pnl_r"),
                     **{k: c[k] for k in dt_journal.CTX if c.get(k) is not None}} for c in eng.get("closed") or []],
         "skipped": [{"symbol": r.get("symbol"), "time": r.get("entry_time"), "reason": r.get("reject_reason"),
-                     **({"risk": r["risk_why"]} if r.get("risk_why") else {})}
+                     **({"risk": r["risk_why"]} if r.get("risk_why") else {}),
+                     "ageMin": r.get("age_min"), "rrNet": r.get("rr_net")}
                     for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
         "recaps": dt_journal.recaps(rows, paper=True, limit=10),
         "ai": aigate.public(d),

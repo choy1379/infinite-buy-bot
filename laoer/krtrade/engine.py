@@ -293,12 +293,18 @@ class KrTrader:
             return
         self.st["logged"].append(key)
         plan = c.get("plan") or {}
+        rr = (c.get("size") or {}).get("reward_risk_net")  # 스킬 판정과 같은 순서: 비용 뺀 손익비, 0 도 그대로 (None 일 때만 plan)
+        if rr is None:
+            rr = plan.get("reward_risk_net")
         journal.append(self.journal_path, {
             "kind": "candidate", "paper": True, "date": self.st["day"], "symbol": c.get("symbol"), "setup": "orb",
             "entry_time": c.get("signal_time"), "entry_evidence": self._evidence(c),
             "timemachine_odds": (c.get("sim") or {}).get("verdict"), "timemachine_stats": self._tm_stats(c),
             "stop_rule": plan.get("stop_label"),
-            "target_r": plan.get("target_r"), "approved": False, "reject_reason": reason[:300]})
+            "target_r": plan.get("target_r"), "approved": False, "reject_reason": reason[:300],
+            "age_min": c["age"] if isinstance(c.get("age"), int) else None,  # 거절 시점 신호 경과 분 (모르면 None, 0 아님)
+            "rr_net": rr if isinstance(rr, (int, float)) and not isinstance(rr, bool) else None},
+            fields=journal.FIELDS + ("age_min", "rr_net"))  # append 는 FIELDS 밖 키를 버린다: 국장 거절 줄에만 넓힘 (미장 CSV 칸 불변)
 
     def _evidence(self, c: dict) -> dict | None:
         """진입 근거 중 % 값만 (공개본에 가격이 나가지 않게)."""

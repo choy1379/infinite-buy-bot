@@ -175,6 +175,22 @@ class KrEngineTest(unittest.TestCase):
             self.assertTrue(any(x.startswith(want) for x in reasons), want)
         self.assertEqual(self.eng.st["positions"], [])
 
+    def test_rejection_records_age_and_net_rr_or_none(self):
+        self.run_scan(cand(symbol="111111", age=30, size={"qty": 50, "reward_risk_net": 1.62}))
+        self.run_scan(cand(symbol="222222", age=None, plan={"target_r": 2.0}, size={}))
+        a, b = self.rows()
+        self.assertEqual((a["age_min"], a["rr_net"]), (30, 1.62))
+        self.assertEqual((b["age_min"], b["rr_net"]), (None, None))  # 모르면 0 이 아니라 None
+        pub = {x["symbol"]: x for x in J.public(self.rows())}
+        self.assertEqual(pub["111111"]["rr_net"], 1.62)
+
+    def test_rejection_keeps_zero_size_rr_net(self):
+        self.run_scan(cand(symbol="333333", plan={"reward_risk_net": 1.9}, size={"reward_risk_net": 0}))
+        self.run_scan(cand(symbol="444444", plan={"reward_risk_net": 1.9}, size={}))
+        a, b = self.rows()
+        self.assertEqual(a["rr_net"], 0)    # size 0 은 plan 값으로 넘어가지 않는다
+        self.assertEqual(b["rr_net"], 1.9)  # size 에 없을 때만 plan
+
     def test_timemachine_numbers_are_journaled_without_prices(self):
         d = Path(self.tmp.name) / "trader-kr/today/005930"
         d.mkdir(parents=True)
