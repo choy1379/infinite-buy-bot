@@ -227,8 +227,10 @@ class FakeSkill:
     def timemachine(self, plan):
         return "trade it"
 
-    def whatif(self, symbol, date, bar, stop_rule, target_r, slip):
+    def whatif(self, symbol, date, bar, stop_rule, target_r, slip, live=None):
         self.whatifs = getattr(self, "whatifs", []) + [(symbol, date, bar, stop_rule, target_r, slip)]
+        if live is not None:
+            return {"exit_reason": "open", "exit_time": "10:40", "pnl_r": "0.40", "mae_r": "-0.30", "mfe_r": "0.80"}
         if symbol == "BAD":
             raise SkillError("timemachine: Yahoo 429")
         return {"exit_reason": "target", "exit_time": "10:40", "pnl_r": "2.00", "mae_r": "-0.30", "mfe_r": "2.00"}
@@ -358,6 +360,7 @@ class EngineTest(unittest.TestCase):
         from laoer.notify import Notifier
         eng = DayTrader(cfg, self.toss, Notifier([self.cap]), self.skill, self.ai, ledger, broker,
                         self.clock, self.clock.sleep, awake=self.awake.append)
+        eng.live_whatif_on = False
         self.eng = eng
         return eng
 
@@ -451,6 +454,20 @@ class EngineTest(unittest.TestCase):
         self.assertEqual([s[0] for s in self.skill.whatifs], ["BAD", "AMD"])  # 보유 종목은 재현도 안 함
         self.assertEqual([r["symbol"] for r in J.read(self.eng.journal_path) if r["kind"] == "whatif"], ["AMD"])
         self.assertEqual(J.stats(J.read(self.eng.journal_path))["n"], 0)  # 실제 거래 통계엔 안 섞임
+
+    def test_live_whatif_writes_separate_file_not_journal(self):
+        self.make()
+        import json
+        from laoer.daytrade import journal as J
+        p = self.eng.params()
+        for sym, why in (("AAPL", J.HELD + " (이미 보유 중이라 진입 안 함)"), ("AMD", "거래량 미달: 0.40배 < 1.5배")):
+            J.append(self.eng.journal_path, J.candidate_row(date=DAY, symbol=sym, entry_time="10:00", basis=None,
+                                                            reason=why, params=p, paper=self.eng.paper))
+        self.eng.state["day"] = {"date": DAY}
+        self.assertEqual(self.eng.live_whatif(), 1)
+        doc = json.loads(self.eng.journal_path.with_name("whatif-live.json").read_text(encoding="utf-8"))
+        self.assertEqual([(r["symbol"], r["exit_reason"], r["pnl_r"]) for r in doc["rows"]], [("AMD", "open", "0.40")])  # 보유 종목 제외
+        self.assertFalse([r for r in J.read(self.eng.journal_path) if r["kind"] == "whatif"])  # 학습용 journal 엔 안 들어감
 
     def test_blocked_symbols(self):
         self.make()

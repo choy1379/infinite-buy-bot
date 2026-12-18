@@ -377,30 +377,37 @@ class Skill:
     # -------------------------------------------------- what if (장 마감 뒤 복기용)
 
     def whatif(self, symbol: str, date: str, bar: str, stop_rule: str, target_r: float, slip_pct: Decimal,
-               until: str = REPLAY_UNTIL) -> dict | None:
+               until: str = REPLAY_UNTIL, live: dict | None = None) -> dict | None:
         """건너뛴 후보를 그 봉(bar = 뉴욕 봉 시작 HH:MM) 종가 + slip_pct% 지정가에 샀다면 (모의처럼 바로 체결).
         그날 실제 5분봉으로 trader-timemachine history 재현과 같은 규칙: 손절·목표가 한 봉에 같이 닿으면 손절,
-        아니면 until 에 정리. 목표 = 진입가 + R × 위험 (trader-exit). 학습 표본용이며 판단·주문에는 안 쓴다.
+        아니면 until 에 정리. live(dict, 호출한 쪽이 봉마다 새로 주는 차트 보관함)를 주면 장중용: 지금까지 끝난 봉까지만 보고
+        손절·목표에 안 닿았으면 exit_reason 'open'(미결), 별도 보관함이라 마감 복기의 차트 보관함과 안 섞인다. 목표 = 진입가 + R × 위험 (trader-exit). 학습 표본용이며 판단·주문에는 안 쓴다.
         atr 손절·가격 목표는 재현 규칙이 없어 None. 데이터가 없거나 장이 덜 끝났어도 None."""
         rule = str(stop_rule or "").strip().lower().replace("-", "_")
         if rule not in ("or_mid", "or_low") or not target_r or target_r <= 0:
             return None
         tm = _timemachine()
-        if self._charts.get("date") != date:  # 한 번 마감 복기에서 종목마다 야후 한 번
-            self._charts = {"date": date}
-        if symbol not in self._charts:
+        charts = self._charts if live is None else live
+        if live is None and charts.get("date") != date:  # 한 번 마감 복기에서 종목마다 야후 한 번
+            charts = self._charts = {"date": date}
+        if symbol not in charts:
             off = self.offline.get("timemachine")
-            self._charts[symbol] = None  # 실패도 기억: 같은 종목 다음 후보마다 야후를 다시 기다리지 않게
-            self._charts[symbol] = tm.read_offline(off, symbol) if off else tm.fetch_chart(symbol)
-        if self._charts[symbol] is None:
+            charts[symbol] = None  # 실패도 기억: 같은 종목 다음 후보마다 야후를 다시 기다리지 않게
+            charts[symbol] = tm.read_offline(off, symbol) if off else tm.fetch_chart(symbol)
+        if charts[symbol] is None:
             return None
-        _, bars, _ = tm.parse_bars(tm.chart_result(self._charts[symbol], symbol), _utc_naive(self._now()))
+        _, bars, _ = tm.parse_bars(tm.chart_result(charts[symbol], symbol), _utc_naive(self._now()))
         D = tm.split_sessions(bars).get(date) or {}
         hh, mm = (int(x) for x in bar.split(":"))
         k = (hh * 60 + mm - (OPEN.hour * 60 + OPEN.minute)) // 5
         uh, um = (int(x) for x in until.split(":"))
         last = (uh * 60 + um - (OPEN.hour * 60 + OPEN.minute)) // 5 - 1  # until 에 끝나는 봉
         n = OR_MINUTES // 5
+        if live is not None:  # 지금까지 빠짐없이 끝난 마지막 봉
+            have = 0
+            while have in D and have <= last:
+                have += 1
+            last = have - 1
         if not (n <= k < last) or any(i not in D for i in range(last + 1)):
             return None
         oh, ol = tm.opening_range(D, n)
@@ -424,7 +431,7 @@ class Skill:
         px = stop if out == "stop" else target if out == "target" else Decimal(str(D[last]["c"]))
         end = OPEN.hour * 60 + OPEN.minute + 5 * (at + 1)
         r2 = lambda x: f"{(x - entry) / risk:.2f}"
-        return {"exit_reason": out or "flat", "exit_time": f"{end // 60:02d}:{end % 60:02d}",
+        return {"exit_reason": out or ("open" if live is not None else "flat"), "exit_time": f"{end // 60:02d}:{end % 60:02d}",
                 "pnl_r": r2(px), "mae_r": r2(lo), "mfe_r": r2(hi)}
 
     def stop_context(self, row: dict) -> dict:

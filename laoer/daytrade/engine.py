@@ -481,6 +481,7 @@ class DayTrader:
             self.save()
             if now - bar_end <= SCAN_LATE:
                 self._scan_bar(w, bar_end)
+                self._live_whatif_async()
             else:
                 log.info("%s 봉은 %d초 늦어 건너뜀", bar_end.strftime("%H:%M"), (now - bar_end).total_seconds())
         # 스캔(AI 판단 포함)이 오래 걸렸을 수 있으니 시계를 다시 읽는다 — 다음 봉을 늦게 깨 건너뛰지 않게
@@ -552,6 +553,51 @@ class DayTrader:
         if n:
             log.info("건너뛴 후보 %d건 '샀다면' 기록", n)
         return n
+
+    live_whatif_on = True  # 시험은 끔: 스레드가 임시 폴더를 붙들지 않게
+
+    def _live_whatif_async(self) -> None:
+        """장중 '샀다면' (표시용): 별도 스레드에서 돌려 매매·손절 감시를 안 막는다. 이전 계산이 안 끝났으면 이번 봉은 건너뜀."""
+        if getattr(self, "_lw_busy", False) or not self.live_whatif_on:
+            return
+        self._lw_busy = True
+
+        def run():
+            try:
+                self.live_whatif()
+            except Exception:  # noqa: BLE001 — 표시용
+                log.exception("장중 샀다면 계산 실패")
+            finally:
+                self._lw_busy = False
+        threading.Thread(target=run, daemon=True, name="live-whatif").start()
+
+    def live_whatif(self) -> int:
+        """오늘 건너뛴 후보를 지금까지 끝난 5분봉으로 '샀다면' 계산해 state/daytrade/whatif-live.json 에 덮어쓴다.
+        journal(kind whatif, 학습·주간 제안에 쓰임)에는 안 쓴다: 마감 뒤 확정 값만 거기 간다. 보유 종목(HELD)은 뺀다."""
+        date = self.state["day"]["date"]
+        seen, out, charts = set(), [], {}
+        for r in J.read(self.journal_path):
+            key = (r.get("symbol"), r.get("entry_time"))
+            if r.get("kind") != "candidate" or r.get("date") != date or r.get("paper", self.paper) != self.paper \
+                    or key in seen or not r.get("entry_time") or str(r.get("reject_reason") or "").startswith(J.HELD):
+                continue
+            seen.add(key)
+            try:
+                w = self.skill.whatif(r["symbol"], date, r["entry_time"], r.get("stop_rule") or "",
+                                      float(r.get("target_r") or 0), self.dt.entry_slip_pct, live=charts)
+            except Exception as e:  # noqa: BLE001
+                log.warning("장중 샀다면 실패 %s %s: %s", r["symbol"], r["entry_time"], e)
+                continue
+            if w:
+                vx = (r.get("entry_evidence") or {}).get("volX") or (m[1] if (m := re.search(r"on ([\d.]+)x", str(r.get("reject_reason") or ""))) else None)
+                out.append({"symbol": r["symbol"], "entry_time": r["entry_time"], "volX": vx,
+                            "reject_reason": J.public_text(r.get("reject_reason")), **{k: w.get(k) for k in
+                            ("exit_reason", "exit_time", "pnl_r", "mae_r", "mfe_r")}})
+        path = self.journal_path.with_name("whatif-live.json")
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps({"date": date, "at": _iso(self.clock()), "rows": out}, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+        return len(out)
 
     def _write_journal(self, date: str, text: str) -> None:
         self.journal_dir.mkdir(parents=True, exist_ok=True)

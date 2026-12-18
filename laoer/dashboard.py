@@ -395,6 +395,13 @@ def journal_files(state_dir, dt) -> dict[str, bytes]:
     rows = dt_journal.public(dt_journal.read(Path(state_dir) / "daytrade" / "journal.jsonl"))
     doc = {"version": 1, "paper": bool(dt.dry_run), "fields": [f for f in dt_journal.FIELDS if f not in dt_journal.PRIVATE] + list(dt_journal.CTX),
            "rows": rows}
+    try:  # 장중 '샀다면' (엔진이 봉마다 덮어씀, 공개해도 되는 값만: 종목·시각·배수·R)
+        live = json.loads((Path(state_dir) / "daytrade" / "whatif-live.json").read_text(encoding="utf-8"))
+        doc["whatifLive"] = {"date": live["date"], "at": live["at"], "rows": [
+            {k: x.get(k) for k in ("symbol", "entry_time", "volX", "reject_reason", "exit_reason", "exit_time", "pnl_r", "mae_r", "mfe_r")}
+            for x in live["rows"]]}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     return {JOURNAL_JSON: json.dumps(doc, ensure_ascii=False).encode("utf-8"),
             JOURNAL_CSV: ("\ufeff" + dt_journal.to_csv(rows)).encode("utf-8")}  # BOM: 엑셀에서 한글이 안 깨지게
 
