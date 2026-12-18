@@ -169,7 +169,11 @@ def window(pub):
     import tkinter as tk
 
     root = tk.Tk()
-    root.title("Claude 사용량")
+    try:  # 요금제 이름은 이 창 제목에만 (대시보드·올리는 데이터에는 안 넣음)
+        plan = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))["claudeAiOauth"].get("subscriptionType")
+    except Exception:
+        plan = None
+    root.title(f"Claude 사용량 · {plan.capitalize()}" if plan else "Claude 사용량")
     root.attributes("-topmost", True)
     root.configure(bg="#14161a")
     root.geometry("+40+40")
