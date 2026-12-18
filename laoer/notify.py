@@ -14,6 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import __version__
+from laoer.fsutil import replace_file
 
 log = logging.getLogger(__name__)
 
@@ -151,7 +152,7 @@ class KakaoTokenStore:
             os.chmod(tmp, 0o600)
         except OSError:
             pass
-        os.replace(tmp, self.path)
+        replace_file(tmp, self.path)
 
 
 def _token_record(d: dict, now: float, prev: dict | None = None) -> dict:

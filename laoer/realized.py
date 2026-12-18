@@ -18,6 +18,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
+from laoer.fsutil import replace_file
 
 log = logging.getLogger(__name__)
 
@@ -60,7 +61,7 @@ class RealizedLog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)
+        replace_file(tmp, self.path)
 
     def view(self) -> dict:
         """대시보드(잠금 칸)용: 최근순 목록 + 통화별 합계."""

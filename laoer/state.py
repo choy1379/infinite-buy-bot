@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from laoer.fsutil import replace_file
 
 KEEP_DAYS = 120
 
@@ -61,5 +62,5 @@ class State:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)
+        replace_file(tmp, self.path)
         self._stamp = self._file_stamp()

@@ -42,6 +42,7 @@ import sys
 from dataclasses import dataclass
 from decimal import ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from pathlib import Path
+from laoer.fsutil import replace_file
 
 VENDOR = Path(__file__).resolve().parents[2] / "vendor" / "day-trader-skill"
 SCRIPTS = {
@@ -300,7 +301,7 @@ class Skill:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-        os.replace(tmp, path)
+        replace_file(tmp, path)
         return path
 
     def _write_config(self, limits: Limits, budget: Decimal | None = None) -> None:

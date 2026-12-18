@@ -26,6 +26,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from . import __version__
+from laoer.fsutil import replace_file
 
 log = logging.getLogger(__name__)
 
@@ -159,7 +160,7 @@ class TossClient:
             os.chmod(tmp, 0o600)
         except OSError:
             pass
-        os.replace(tmp, self.token_path)
+        replace_file(tmp, self.token_path)
 
     def _issue_token(self) -> str:
         log.info("토스증권 access token 발급")

@@ -25,6 +25,7 @@ from pathlib import Path
 from .. import aigate
 from ..daytrade import journal
 from ..daytrade.tuning import skip_proposals
+from ..fsutil import replace_file
 from ..notify import Message
 from . import skill as sk
 
@@ -103,14 +104,7 @@ class KrTrader:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self.state_path.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.st, ensure_ascii=False, indent=1), encoding="utf-8")
-        for i in range(5):  # Windows: 대시보드·배포가 읽는 순간이면 잠깐 막힌다
-            try:
-                tmp.replace(self.state_path)
-                return
-            except PermissionError:
-                if i == 4:
-                    raise
-                time.sleep(0.2)
+        replace_file(tmp, self.state_path)
 
     def _send(self, msg: Message) -> None:
         try:

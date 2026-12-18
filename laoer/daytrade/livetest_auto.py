@@ -23,6 +23,7 @@ from laoer.notify import Message
 from .broker import DtBroker, Position, _fees, _fill, _legs, _tick_down
 from .livetest import SYMBOL
 from .skill import to_ny
+from laoer.fsutil import replace_file
 
 log = logging.getLogger("laoer.livetest")
 TASK = "tecl-live-test"
@@ -168,7 +169,7 @@ def set_dry_run(path: Path, value: bool) -> None:
         raise Stop("config.toml 의 dry_run 을 안전하게 바꾸지 못함")
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_bytes(new.encode("utf-8"))
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def state_problem(state_dir: Path) -> str | None:

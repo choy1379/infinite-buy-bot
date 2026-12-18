@@ -48,6 +48,7 @@ from .skill import Hit, Skill, SkillError, retest_check, to_ny
 from . import journal as J
 from .. import aigate
 from .tuning import propose_week, record_change
+from laoer.fsutil import replace_file
 
 log = logging.getLogger(__name__)
 
@@ -273,7 +274,7 @@ class DayTrader:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_name(self.path.name + ".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, self.path)
+        replace_file(tmp, self.path)
 
     # ------------------------------------------------------------------ 알림
 
@@ -630,7 +631,7 @@ class DayTrader:
         path = self.journal_path.with_name("whatif-live.json")
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps({"date": date, "at": _iso(self.clock()), "rows": out}, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        replace_file(tmp, path)
         return len(out)
 
     def fast_refresh(self) -> int:
@@ -660,7 +661,7 @@ class DayTrader:
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps({"date": self.state["day"]["date"], "at": _iso(self.clock()), "items": out},
                                   ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, path)
+        replace_file(tmp, path)
         return len(out)
 
     def _fast_loop(self) -> None:
@@ -676,7 +677,7 @@ class DayTrader:
         path = self.journal_dir / f"{date}.md"
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(f"# 단타 복기 {date}\n\n{text}\n", encoding="utf-8")
-        os.replace(tmp, path)
+        replace_file(tmp, path)
 
     def _maybe_week(self) -> None:
         k = self.clock().astimezone(KST)
