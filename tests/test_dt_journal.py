@@ -32,6 +32,31 @@ class JournalTest(unittest.TestCase):
         self.assertIn("마감 정리 시각을 넘겨", r["rule_violation"])
         self.assertIn("1회 손실 한도 초과", r["rule_violation"])
 
+    def test_fill_measurement_fields_private_prices(self):
+        t = {"date": "2026-12-16", "symbol": "NVDA", "entry": "100.20", "exit": "103", "stop": "98.70", "reason": "target",
+             "basis": BASIS, "fill": {"order_at": "10:05:03", "fill_at": "10:05:04", "limit": "100.20", "next_open": "100.10",
+                                      "measured": True}}
+        r = J.trade_row(t, ny_time=hm)
+        self.assertEqual((r["signal_bar"], r["order_time"], r["fill_time"], r["fill_measured"]), ("10:05", "10:05:03", "10:05:04", True))
+        self.assertEqual((r["signal_close"], r["order_limit"], r["next_open"], r["planned_risk"]), ("100.00", "100.20", "100.10", "1.50"))
+        self.assertEqual((r["slip_signal_bps"], r["slip_next_open_bps"]), ("20.00", "9.99"))  # 기준 이름으로 나눔
+        self.assertEqual((r["r_impact_signal"], r["r_impact_next_open"]), ("0.13", "0.07"))   # (체결-기준)/계획 위험
+        self.assertEqual(r["slippage"], "0.20")  # 기존 필드 의미 그대로
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "j.jsonl"
+            J.append(p, r)
+            pub = J.public(J.read(p))[0]
+        for k in J.PRIVATE:
+            self.assertNotIn(k, pub)
+        self.assertEqual((pub["slip_signal_bps"], pub["r_impact_next_open"], pub["order_time"]), ("20.00", "0.07", "10:05:03"))
+        blob = json.dumps(pub)
+        for leak in ("100.00", "100.20", "100.10", "1.50"):
+            self.assertNotIn(f'"{leak}"', blob)
+        old = J.trade_row({"date": "2026-12-16", "symbol": "A", "entry": "10", "exit": "11", "stop": "9", "reason": "target"}, ny_time=hm)
+        self.assertIsNone(old["slip_next_open_bps"])  # 옛 거래·기록 없음: 빈 값
+        paper = J.trade_row({**t, "fill": {**t["fill"], "measured": False}}, ny_time=hm)
+        self.assertFalse(paper["fill_measured"])  # 모의 0.20% 는 측정값이 아님
+
     def test_adopted_trade_without_basis(self):
         t = {"date": "2026-12-16", "symbol": "AMD", "entry": "150", "exit": "151", "stop": "149", "reason": "target"}
         r = J.trade_row(t, ny_time=hm)
@@ -170,8 +195,8 @@ class StopContextTest(unittest.TestCase):
             self.assertEqual({k: pub[0][k] for k in J.CTX}, got)
             self.assertNotIn("ctx_news", pub[1])
             lines = J.to_csv(pub).splitlines()
-            self.assertTrue(lines[0].endswith("reject_reason,ctx_index,ctx_index_pct,ctx_exit_vol_x,ctx_news"))
-            self.assertTrue(lines[1].endswith(",QQQ,-0.42,2.10,없음"))
+            self.assertTrue("reject_reason,ctx_index,ctx_index_pct,ctx_exit_vol_x,ctx_news,signal_bar,order_time" in lines[0])
+            self.assertIn(",QQQ,-0.42,2.10,없음", lines[1])
 
     def test_fetch_failure_leaves_blanks(self):
         import tempfile

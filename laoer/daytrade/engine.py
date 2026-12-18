@@ -975,7 +975,8 @@ class DayTrader:
             self._skip(sym, "미체결 취소")
             return "stop"
         self.state["pending_entry"] = None
-        pos = self._arm(self._open(replace(pos, stop=plan.stop, target=plan.target, basis=basis), w.flat_by))
+        fill = {**(pos.fill or {}), "limit": str(plan.entry), "bar_end": _iso(self._hit.bar_end) if self._hit else None}
+        pos = self._arm(self._open(replace(pos, stop=plan.stop, target=plan.target, basis=basis, fill=fill), w.flat_by))
         self._send(M.entry_msg(sym, pos.qty, pos.entry, plan.stop, plan.target,
                                (pos.entry - plan.stop) * pos.qty, reason, self.paper, basis))
         return "next"  # 같은 봉의 다음 후보도 스킬 risk 를 거쳐 들어갈 수 있다 (동시 보유 제한 없음)
@@ -1297,6 +1298,7 @@ class DayTrader:
                  "basis": pos.basis, "lo": pos.lo, "hi": pos.hi}
         notes = self.ledger.record_exit(trade, pnl)
         try:
+            trade["fill"] = self._fill_note(pos)
             fb = pos.flat_by
             J.append(self.journal_path, J.trade_row(
                 trade, ny_time=lambda t: to_ny(_t(t)).strftime("%H:%M") if t else None,
@@ -1309,6 +1311,24 @@ class DayTrader:
         self._send(M.exit_msg(pos.symbol, reason, pnl, self.ledger.equity(), pos.qty, price, self.paper, fees=fees))
         for n in notes:
             self._send(Message(n, [], "warn"))
+
+    def _fill_note(self, pos: Position) -> dict | None:
+        """journal 용 체결 실측: 시각은 뉴욕 HH:MM:SS, 다음 봉 시가는 토스 1분봉에서 (못 구하면 None). 실패해도 청산·기록을 막지 않음."""
+        f = pos.fill
+        if not f:
+            return None
+        try:
+            hms = lambda t: to_ny(_t(t)).strftime("%H:%M:%S") if t else None  # noqa: E731
+            out = {**f, "order_at": hms(f.get("order_at")), "fill_at": hms(f.get("fill_at")), "next_open": None}
+            if f.get("bar_end"):
+                be = _t(f["bar_end"])
+                bars = [c for c in self.toss.candles_1m(pos.symbol, since=be) if _t(c["timestamp"]) >= be]
+                if bars:
+                    out["next_open"] = str(min(bars, key=lambda c: _t(c["timestamp"]))["openPrice"])
+            return out
+        except Exception as e:  # noqa: BLE001 — 기록용
+            log.warning("체결 기록 보강 실패 %s: %s", pos.symbol, e)
+            return {k: v for k, v in f.items() if k not in ("order_at", "fill_at")} | {"next_open": None}
 
     # ------------------------------------------------------------------ 재시작
 

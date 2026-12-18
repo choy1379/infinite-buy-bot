@@ -85,6 +85,7 @@ class Position:
     basis: dict | None = None     # 진입 근거 (판단에 쓴 값, 거래 기록·알림·대시보드용). 재시작으로 이어받은 건 없음
     flat_by: str | None = None    # 이 포지션을 다 팔 시각 (ISO). 여러 종목을 같이 들어서 포지션마다
     oco_id: str | None = None     # 토스에 걸린 목표·손절 조건주문 (실거래)
+    fill: dict | None = None      # 체결 실측 기록용: order_at·fill_at(ISO)·measured(실거래만 True). 매매엔 안 씀
 
 
 def client_id(date: str, symbol: str, n: int, leg: str) -> str:
@@ -176,6 +177,7 @@ class DtBroker(_Base):
     def enter(self, symbol: str, qty: int, limit: Decimal, timeout_sec: int, date: str, n: int) -> Position | None:
         """지정가 매수. 다 안 차면 취소 후 체결분으로 Position (0주면 None). stop/target 은 0 — 호출자가 채운다.
         주문 거절(TossError)은 그대로 올라간다. 접수 뒤 상태를 확정 못 하면 BrokerError(order_id=...)."""
+        order_at = self.clock().isoformat()
         oid = self.toss.place_order(symbol=symbol, side="BUY", tif="DAY", qty=qty, price=limit,
                                     client_order_id=client_id(date, symbol, n, "buy"))
         start = self.clock()
@@ -201,8 +203,9 @@ class DtBroker(_Base):
         filled, amount = _fill(od)
         if filled <= 0:
             return None
-        return Position(symbol, filled, amount / filled, ZERO, ZERO, None, self.clock().isoformat(), oid, n, date=date,
-                        fees=_fees(od))
+        now = self.clock().isoformat()  # shortcut: 토스 체결 시각 대신 enter 가 끝난 시각 (부분 체결 뒤 시간 초과면 최대 timeout 만큼 늦음)
+        return Position(symbol, filled, amount / filled, ZERO, ZERO, None, now, oid, n, date=date,
+                        fees=_fees(od), fill={"order_at": order_at, "fill_at": now, "measured": True})
 
     def arm_target(self, pos: Position) -> Position:
         if hasattr(self.toss, "place_oco"):
@@ -449,7 +452,9 @@ class PaperBroker(_Base):
     """모의. 주문을 내지 않는다. 진입은 지정가에 즉시 체결, 청산은 토스 현재가로."""
 
     def enter(self, symbol: str, qty: int, limit: Decimal, timeout_sec: int, date: str, n: int) -> Position | None:
-        return Position(symbol, qty, Decimal(limit), ZERO, ZERO, None, self.clock().isoformat(), None, n, date=date)
+        now = self.clock().isoformat()  # 모의는 지정가를 그대로 체결로 돌려줘 미끄러짐이 측정값이 아님 (measured False)
+        return Position(symbol, qty, Decimal(limit), ZERO, ZERO, None, now, None, n, date=date,
+                        fill={"order_at": now, "fill_at": now, "measured": False})
 
     def arm_target(self, pos: Position) -> Position:
         return pos

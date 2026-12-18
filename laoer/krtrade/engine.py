@@ -197,8 +197,16 @@ class KrTrader:
         self.st["trades"] = (self.st.get("trades") or [])[-29:] + [{
             "date": now.date().isoformat(), "symbol": pos["symbol"], "qty": qty, "entry": entry, "exit": fill,
             "pnl": pnl, "reason": reason}]
+        b = pos.get("basis") or {}  # 체결 실측 칸: 국장은 모의뿐이라 체결 = 현재가 기준 가정값 (fill_measured False), 다음 봉 시가는 안 채움
+        try:  # 기록용: 실패해도 청산·다른 종목 감시를 막지 않게
+            fillf = journal.fill_fields(
+                {"basis": {"bar": b.get("signal_time")}, "fill": {"order_at": pos["entry_time"], "fill_at": pos["entry_time"],
+                                                                  "limit": str(entry), "measured": False}},
+                Decimal(entry), Decimal(str(pos["stop"])), Decimal(str(b["signal_price"])) if b.get("signal_price") else None)
+        except Exception:  # noqa: BLE001
+            fillf = {}
         journal.append(self.journal_path, {
-            "kind": "trade", "paper": True, "date": pos["date"], "symbol": pos["symbol"], "setup": "orb",
+            **fillf, "kind": "trade", "paper": True, "date": pos["date"], "symbol": pos["symbol"], "setup": "orb",
             "entry_time": pos["entry_time"], "entry_evidence": pos.get("evidence"), "timemachine_odds": pos.get("odds"), "timemachine_stats": pos.get("tm"),
             "stop_rule": pos.get("stop_rule"), "target_r": pos.get("target_r"), "approved": True,
             "fill_price": str(entry), "slippage": pos.get("slippage"), "exit_time": now.strftime("%H:%M"),

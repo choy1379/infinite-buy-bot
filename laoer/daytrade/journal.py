@@ -15,10 +15,14 @@ from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-FIELDS = ("kind", "paper", "date", "symbol", "setup", "entry_time", "entry_evidence", "timemachine_odds", "timemachine_stats", "stop_rule",
+_BASE = ("kind", "paper", "date", "symbol", "setup", "entry_time", "entry_evidence", "timemachine_odds", "timemachine_stats", "stop_rule",
           "target_r", "approved", "fill_price", "slippage", "exit_time", "exit_reason", "pnl_r", "mae_r", "mfe_r",
           "rule_violation", "reject_reason")
-PRIVATE = ("fill_price",)
+# 체결 실측 (검증용, 매매엔 안 씀). 모의(fill_measured False)의 미끄러짐은 지정가 그대로라 측정값이 아니다. CSV 에선 기존 칸 뒤(CTX 다음)에 붙는다
+FILL = ("signal_bar", "signal_close", "order_limit", "order_time", "fill_time", "next_open", "planned_risk", "fill_measured",
+        "slip_signal_bps", "slip_next_open_bps", "r_impact_signal", "r_impact_next_open")
+FIELDS = _BASE + FILL
+PRIVATE = ("fill_price", "signal_close", "order_limit", "next_open", "planned_risk")  # 가격 원값: 공개본엔 bps·R·시각만
 # 손절 거래의 청산 정황 (장 마감 뒤 kind=context 줄로 덧붙고, 공개본·CSV 에서 그 거래 줄 뒤쪽 칸으로 합쳐진다). %·배수·있음/없음만
 CTX = ("ctx_index", "ctx_index_pct", "ctx_exit_vol_x", "ctx_news")
 EVIDENCE = ("bar", "pctOver", "tossPctOver", "volX", "minVolX")
@@ -113,6 +117,20 @@ def target_r(rule) -> float | None:
         return None
 
 
+def fill_fields(trade: dict, entry, stop, signal) -> dict:
+    """체결 실측 칸. trade["fill"] = {order_at, fill_at, limit, next_open, measured} (없으면 전부 빈 값, 옛 거래 그대로).
+    미끄러짐은 신호 종가·다음 봉 시가 기준을 이름으로 나눠 bps, R 영향 = 체결가 차이 / 계획 위험(주문 지정가 - 손절)."""
+    f = trade.get("fill") or {}
+    limit, nxt = _d(f.get("limit")), _d(f.get("next_open"))
+    risk = limit - stop if limit is not None and stop is not None else None
+    bps = lambda ref: _q((entry / ref - 1) * 10000) if entry is not None and ref else None  # noqa: E731
+    rr = lambda ref: _q((entry - ref) / risk) if entry is not None and ref and risk and risk > 0 else None  # noqa: E731
+    return {"signal_bar": (trade.get("basis") or {}).get("bar"), "signal_close": _q(signal), "order_limit": _q(limit),
+            "order_time": f.get("order_at"), "fill_time": f.get("fill_at"), "next_open": _q(nxt), "planned_risk": _q(risk),
+            "fill_measured": f.get("measured"), "slip_signal_bps": bps(signal), "slip_next_open_bps": bps(nxt),
+            "r_impact_signal": rr(signal), "r_impact_next_open": rr(nxt)}
+
+
 def trade_row(trade: dict, *, ny_time, setup: str = "orb", flat_by: datetime | None = None,
               max_loss: Decimal | None = None, pnl: Decimal | None = None) -> dict:
     """끝난 거래 한 줄. trade 는 장부 기록(entry/exit/stop/basis/lo/hi/opened/closed ...), ny_time(iso)->'HH:MM'."""
@@ -137,7 +155,7 @@ def trade_row(trade: dict, *, ny_time, setup: str = "orb", flat_by: datetime | N
         pass
     if max_loss is not None and pnl is not None and pnl < -max_loss:
         bad.append("1회 손실 한도 초과")
-    return {"kind": "trade", "paper": trade.get("paper"), "date": trade.get("date"), "symbol": trade.get("symbol"), "setup": setup,
+    return {**fill_fields(trade, entry, stop, signal), "kind": "trade", "paper": trade.get("paper"), "date": trade.get("date"), "symbol": trade.get("symbol"), "setup": setup,
             "entry_time": ny_time(trade.get("opened")), "entry_evidence": evidence(trade.get("basis")),
             "timemachine_odds": (str(b.get("odds") or "").splitlines() or [None])[0], "stop_rule": b.get("stopRule"),
             "target_r": target_r(b.get("target")), "approved": True, "fill_price": _q(entry),
@@ -276,7 +294,7 @@ def public(rows: list[dict]) -> list[dict]:
 
 
 def to_csv(rows: list[dict]) -> str:
-    cols = [k for k in FIELDS if k not in PRIVATE] + list(CTX)
+    cols = [k for k in _BASE if k not in PRIVATE] + list(CTX) + [k for k in FILL if k not in PRIVATE]
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(cols)
