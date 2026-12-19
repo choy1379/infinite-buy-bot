@@ -3398,7 +3398,9 @@
   const INF_KEY = 'inf-open';
   const infOpen = () => { try { return localStorage.getItem(INF_KEY) !== '0'; } catch (e) { return true; } };
   document.addEventListener('toggle', e => { if (e.target.id === 'infFold') try { localStorage.setItem(INF_KEY, e.target.open ? '1' : '0'); } catch (x) {} }, true);
-  function infraHtml() {   // data-sig 가 늘 같아 dtPaint 가 다시 안 그림(캔버스 유지). 글·그림은 renderInfra 가 채움
+  const INF_SHOW = false;   // 2026-12-19 일단 숨김 (켜려면 true)
+  function infraHtml() {
+    if (!INF_SHOW) return '';   // data-sig 가 늘 같아 dtPaint 가 다시 안 그림(캔버스 유지). 글·그림은 renderInfra 가 채움
     if (!infra && !infTimer) setTimeout(loadInfra, 0);
     return `<section class="card" id="dt-infra" data-sig="infra" aria-label="인프라룸, AI 회의실 상태"><details id="infFold"${infOpen() ? ' open' : ''}>
       <summary class="db-sum"><h2 style="margin:0;display:inline">인프라룸 · 회의실 상태</h2> <small class="muted" id="inf-sum">불러오는 중</small></summary>
