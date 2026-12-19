@@ -1,17 +1,19 @@
   /* 인프라룸: AI 회의실이 돌아가는 모습 (번호·단계·숫자만) */
   .inf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .inf-scene { display: grid; gap: 8px; font-size: 0.82rem; }
-  .if-row { display: flex; gap: 6px; align-items: stretch; flex-wrap: wrap; } .if-row > .ifc { flex: 1 1 140px; } .if-row.r5 > .ifc { flex: 1 1 120px; }
-  .if-row.r2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); } .if-col { display: grid; gap: 6px; align-content: start; }
-  .ifa { align-self: center; color: var(--muted, #7d8590); font-weight: 700; }
-  .if-zone { display: grid; gap: 6px; padding: 8px; border: 2px dashed #9b7fe0; border-radius: 10px; } .if-zone > small { color: var(--muted, #7d8590); }
-  .ifc { padding: 7px 9px; border-radius: 9px; border: 1.5px solid; background: #f4f6f9; border-color: #cdd3da; color: #14171c; }
-  .ifc h4 { margin: 0 0 3px; font-size: 0.9rem; } .ifc p { margin: 0; font-size: 0.76rem; color: #3a4350; line-height: 1.45; }
-  .ifc.blue { background: #eef1ff; border-color: #b8c2ee; } .ifc.purple { background: #7c3aed; border-color: #6d28d9; color: #fff; } .ifc.purple p { color: #efe7ff; }
-  .ifc.teal { background: #effcf8; border-color: #9edfce; } .ifc.orange { background: #fff6ec; border-color: #f3c99a; }
-  .ifn { display: inline-block; width: 1.3em; height: 1.3em; line-height: 1.3em; margin-right: 5px; border-radius: 50%; background: #0f8f7c; color: #fff; text-align: center; font-size: 0.75rem; }
-  .ifl { margin-left: 6px; padding: 1px 7px; border-radius: 9px; font-size: 0.68rem; font-weight: 700; color: #fff; background: #7d8590; white-space: nowrap; }
-  .ifl.green { background: #2ea043; } .ifl.yellow { background: #d99a0b; } .ifl.red { background: #d8443a; } .ifl.off { background: #7d8590; }
+  .if-row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; } .if-row > .ifc { flex: 1 1 150px; } .if-row.r5 > .ifc { flex: 1 1 130px; }
+  .if-row.r2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); } .if-col { display: grid; gap: 8px; align-content: start; }
+  .ifa { align-self: center; color: var(--tab-on); font-weight: 700; text-shadow: 0 0 0 var(--frame), 1px 1px 0 var(--frame); }
+  .if-zone { display: grid; gap: 8px; padding: 8px; background: var(--soft); box-shadow: 0 0 0 2px var(--frame); } .if-zone > small { color: var(--muted); }
+  .ifc { display: flex; gap: 8px; align-items: center; padding: 7px 9px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 2px var(--frame), inset -2px -2px 0 rgb(0 0 0 / .12); }
+  .ifc .ift { min-width: 0; flex: 1; } .ifc h4 { margin: 0 0 3px; font-size: 0.9rem; } .ifc p { margin: 0; font-size: 0.76rem; color: var(--muted); line-height: 1.45; }
+  .ifc.purple { background: #5b3fb3; color: #fff8e7; } .ifc.purple p { color: #e3d9ff; }
+  .ifc.teal { border-left: 6px solid #2aa58f; } .ifc.orange { border-left: 6px solid #e8872b; } .ifc.blue { border-left: 6px solid var(--accent); } .ifc.gray { border-left: 6px solid #7d8590; }
+  .ifi { width: 64px; height: auto; flex: none; image-rendering: pixelated; } .ifi.act { animation: ifbob 1s steps(2) infinite; } @keyframes ifbob { 50% { transform: translateY(-3px); } }
+  @media (prefers-reduced-motion: reduce) { .ifi.act { animation: none; } }
+  .ifn { display: inline-block; width: 1.3em; height: 1.3em; line-height: 1.3em; margin-right: 5px; background: #2aa58f; color: #fff; text-align: center; font-size: 0.75rem; }
+  .ifl { margin-left: 6px; padding: 1px 6px; font-size: 0.68rem; font-weight: 700; color: #fff; background: #7d8590; white-space: nowrap; box-shadow: 0 0 0 1px var(--frame); }
+  .ifl.green { background: #2ea043; } .ifl.yellow { background: #d99a0b; color: #1f2a44; } .ifl.red { background: #d8443a; } .ifl.off { background: #7d8590; }
   .inf-side h3 { margin: 0 0 6px; font-size: 1rem; }
   .inf-q { padding: 6px 0; border-top: 1px solid var(--frame); }
   .inf-q b { font-family: ui-monospace, monospace; }
@@ -21,3 +23,4 @@
   .inf-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 6px; margin-top: 8px; }
   .inf-nums div { padding: 6px; box-shadow: 0 0 0 2px var(--frame); text-align: center; } .inf-nums b { display: block; font-size: 1.3rem; font-family: ui-monospace, monospace; } .inf-nums small { color: var(--muted, #7d8590); }
   .inf-nums div.bad b { color: #f85149; }
+  .if-row.r5 .ifc.has { flex-direction: column; align-items: flex-start; gap: 2px; } .if-row.r5 .ifi { width: 48px; }
