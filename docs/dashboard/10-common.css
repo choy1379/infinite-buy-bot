@@ -401,3 +401,6 @@
   .skip-tag.etc { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .skip-tbl td:last-child { font-size: 0.85rem; }
   .skip-tbl tr:nth-child(even) td { background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
+.easy .erow{margin:10px 0;padding-top:6px;border-top:1px solid var(--line)}.easy .el{font-weight:700;margin-bottom:3px}
+.ebar{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:0.85rem}.ebar b{font-weight:600;min-width:0;overflow-wrap:anywhere}.ebv{display:block;height:14px;border-radius:3px;background:currentColor;opacity:.85;flex:none;max-width:38%}.ebv.win{color:#8f9aa6}
+.fold-tables{padding:10px 12px}.fold-tables>summary{cursor:pointer;font-weight:700;list-style:none}.fold-tables>summary::before{content:'▸ '}.fold-tables[open]>summary::before{content:'▾ '}.fold-tables>.card{margin-top:10px}

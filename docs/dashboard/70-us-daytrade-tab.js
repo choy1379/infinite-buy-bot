@@ -321,7 +321,20 @@
       <div class="table-wrap"><table>${vhead(false)}<tbody>${VT.buckets.map(b => vrow(esc(b.label), b)).join('')}</tbody></table></div>
       <h3 style="margin:10px 0 4px;font-size:0.9rem">거래량 기준 후보 <small class="muted">(min_volume_x)</small></h3>
       <div class="table-wrap"><table>${vhead(true)}<tbody>${VT.thresholds.map(c => vrow(`${esc(c.x)}배 이상`, c, c.verdict + (c.thin ? ` (${c.thin.join(', ')})` : ''))).join('')}</tbody></table></div>${paperVolume(PR, vhead, vrow)}${backtestVolume()}</section>`;
-    const usRefHtml = `${refBanner(false)}${volCard || `<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume()}</section>`}${weeklyCard(L)}${journalCard()}`;
+    // 쉬운 요약: 말 풀이 + 막대그래프 (표는 아래 '자세한 표'에 그대로 있음)
+    const ebar = (w, cls, txt) => `<div class="ebar"><span class="ebv ${cls}" style="width:${Math.max(2, Math.min(100, w))}%"></span><b>${txt}</b></div>`;
+    const easyCard = !VT || !VT.buckets ? '' : (() => {
+      const B = VT.buckets, mx = Math.max(0.01, ...B.map(b => Math.abs(num(b.avgR) || 0)));
+      const ok = B.filter(b => b.n > 0), best = ok.slice().sort((x, y) => num(y.avgR) - num(x.avgR))[0];
+      const thin = best && best.n < (VT.minSamples || 30);
+      return `<section class="card easy"><h2>쉬운 요약 <small class="muted">거래량이 얼마나 많을 때 잘 맞았나</small></h2>
+      <p style="margin:0 0 4px;font-size:0.95rem">지금 규칙: 처음 고점을 넘을 때 <b>거래량이 평소의 ${esc(VT.minVolX)}배 이상</b>이어야 삽니다.</p>
+      <p style="margin:0 0 8px;font-size:0.95rem">${best ? `과거 기록에서는 <b>거래량 ${esc(best.label)}</b>일 때 평균 성적이 가장 좋았어요.${thin ? ' <span class="muted">(건수가 적어서 참고만 하세요)</span>' : ''}` : '아직 비교할 기록이 부족해요.'}</p>
+      ${B.map(b => `<div class="erow"><div class="el">거래량 ${esc(b.label)} <small class="muted">${b.n}건</small></div>${b.n ? `
+        ${ebar((b.win || 0) * 100, 'win', `이긴 비율 ${(b.win * 100).toFixed(0)}%`)}
+        ${ebar(Math.abs(num(b.avgR) || 0) / mx * 100, sign(b.avgR), `사면 평균 ${num(b.avgR) >= 0 ? '벌음' : '잃음'} ${rr(b.avgR)}`)}` : '<div class="muted" style="font-size:0.85rem">기록 없음</div>'}</div>`).join('')}
+      <p class="muted" style="margin:8px 0 0;font-size:0.8rem">막대가 길수록 값이 커요. 붉은색(+)은 번 쪽, 푸른색(−)은 잃은 쪽이에요. 같은 구간이 30건이 안 되면 우연일 수 있어요. 자세한 표는 아래 '자세한 표 보기'에 있어요.</p></section>`; })();
+    const usRefHtml = `${refBanner(false)}${easyCard}<details class="card fold-tables"><summary>자세한 표 보기 <small class="muted">거래량 기준 · 주간 제안 · 거래 기록</small></summary>${volCard || `<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume()}</section>`}${weeklyCard(L)}${journalCard()}</details>`;
     if (!v) {
       if (!L) {
         box.innerHTML = secret ? '<div class="empty"><strong>단타 정보 없음</strong>봇이 아직 단타 장부를 올리지 않았어요</div>'
