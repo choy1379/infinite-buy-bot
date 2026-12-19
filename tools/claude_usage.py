@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 import tomllib
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +39,12 @@ def plan_limits() -> list[dict]:
     토큰은 이 PC 안에서만 쓰고 퍼센트·이름·초기화 시각만 남긴다. 비공식 주소라 막히면 빈 목록 (shortcut: 만료된 토큰은 갱신 안 함, Claude Code 가 갱신)."""
     import urllib.request
 
-    tok = json.loads((Path.home() / ".claude" / ".credentials.json").read_text(encoding="utf-8"))["claudeAiOauth"]["accessToken"]
+    cred = Path.home() / ".claude" / ".credentials.json"
+    if json.loads(cred.read_text(encoding="utf-8"))["claudeAiOauth"]["expiresAt"] < time.time() * 1000:
+        # 토큰이 만료되면 조회가 429 로 막혀 막대가 사라짐. Claude Code 를 한 번 돌리면 토큰이 갱신된다 (haiku 한 마디, 하루 몇 번 이하)
+        subprocess.run([shutil.which("claude") or "claude", "-p", "ok", "--model", "haiku"], capture_output=True, timeout=90, cwd=Path.home(),
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    tok = json.loads(cred.read_text(encoding="utf-8"))["claudeAiOauth"]["accessToken"]
     req = urllib.request.Request("https://api.anthropic.com/api/oauth/usage",
                                  headers={"Authorization": f"Bearer {tok}", "anthropic-beta": "oauth-2025-04-20", "User-Agent": "claude-code/2.0"})
     with urllib.request.urlopen(req, timeout=20) as r:
@@ -95,10 +101,13 @@ def collect(state: dict) -> dict:
     if now.timestamp() - state.get("limit_at", 0) > 1800:  # 지난 블록 최대치는 느리게 변하므로 30분마다
         state["limit"], state["limit_at"] = _past_max(ccusage("blocks")), now.timestamp()
     u = summarize(ccusage("blocks", "--active"), ccusage("daily", "--since", now.strftime("%Y%m%d")), state.get("limit"))
-    try:
-        u["limits"] = plan_limits()
-    except Exception:
-        u["limits"] = []  # 조회 실패해도 ccusage 숫자는 계속
+    if now.timestamp() - state.get("plan_at", 0) > 300:  # 1분마다 물으면 429(너무 잦음)로 막혀 막대가 사라졌음 → 5분마다, 실패해도 마지막 값 유지
+        state["plan_at"] = now.timestamp()
+        try:
+            state["plan"] = plan_limits()
+        except Exception:
+            pass  # 조회 실패해도 ccusage 숫자·이전 막대는 계속
+    u["limits"] = state.get("plan", [])
     return u
 
 
