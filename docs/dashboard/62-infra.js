@@ -1,4 +1,4 @@
-  // ---- 인프라룸: 서버 PC 의 tools/meeting_infra.py 가 30초마다 infra-data 브랜치에 올린 상태(번호·단계·숫자만, 질문 글 없음)를 그림.
+  // ---- 인프라룸 (토론룸 바로 밑 접이식 방): 서버 PC 의 tools/meeting_infra.py 가 30초마다 infra-data 브랜치에 올린 상태(번호·단계·숫자만, 질문 글 없음)를 그림.
   //      그림은 office-art/infra/ (PixelLab). 랙 불빛: 초록 정상·노랑 작업 중·빨강 멈춤
   const INF_STEPS = ['접수', '토론', '결론', '승인', '처리', '완료'];
   const INF_KIND = { debate: '토론', duet: '작업', muse: '감사', etc: '' };
@@ -47,6 +47,17 @@
         if (n !== 'rack') { const [txt, active, bad] = who[n]; sp(`b-${n}`, x + w / 2, y + 6, stale ? '멈춤' : txt, stale || bad ? 'bad' : active ? 'say' : ''); } });
     }
   }
+  const INF_KEY = 'inf-open';
+  const infOpen = () => { try { return localStorage.getItem(INF_KEY) !== '0'; } catch (e) { return true; } };
+  document.addEventListener('toggle', e => { if (e.target.id === 'infFold') try { localStorage.setItem(INF_KEY, e.target.open ? '1' : '0'); } catch (x) {} }, true);
+  function infraHtml() {   // data-sig 가 늘 같아 dtPaint 가 다시 안 그림(캔버스 유지). 글·그림은 renderInfra 가 채움
+    if (!infra && !infTimer) setTimeout(loadInfra, 0);
+    return `<section class="card" id="dt-infra" data-sig="infra" aria-label="인프라룸, AI 회의실 상태"><details id="infFold"${infOpen() ? ' open' : ''}>
+      <summary class="db-sum"><h2 style="margin:0;display:inline">인프라룸 · 회의실 상태</h2> <small class="muted" id="inf-sum">불러오는 중</small></summary>
+      <p class="src">AI 회의실(서버 PC)이 지금 어떻게 돌아가는지 · 질문 제목·내용은 안 나오고 번호·단계·숫자만 보여요</p>
+      <div class="inf"><div class="inf-scene"><canvas id="infc" width="320" height="256" role="img" aria-label="인프라룸: 서버 랙과 토론 Claude, Muse, 회의실_대기, Duet"></canvas><div class="inf-tags" id="inf-tags" aria-hidden="true"></div></div><div class="inf-side" id="inf-side"></div></div>
+    </details></section>`;
+  }
   function infSide() {
     const I = infra, side = el('inf-side'); if (!side) return;
     if (!I) { side.innerHTML = '<p class="muted">상태를 아직 못 받았어요 (서버 PC 의 meeting_infra.py 가 꺼져 있을 수 있어요).</p>'; return; }
@@ -59,7 +70,13 @@
       <h3 style="margin-top:12px">오늘</h3><div class="inf-nums">${num('Muse 대기', T.museWaiting)}${num('승인 대기', T.approvals)}${num('토론 끝', T.debatesDone)}${num('처리 끝', T.handoffsDone)}${num('실패', T.failed, 1)}</div>
       <p class="src">서버 PC 기준 · 갱신 ${esc(ago(I.at))}</p>`;
   }
-  function renderInfra() { if (!infIm) infLoad(); infSide(); infDraw(performance.now()); }
+  function renderInfra() {
+    if (!el('infc')) return;
+    if (!infIm) infLoad();
+    const sm = el('inf-sum'), T = infra && infra.today, n = v => Number(v) || 0;
+    if (sm) sm.textContent = !infra ? '상태 못 받음' : infStale() ? '갱신 멈춤' : `승인 대기 ${n(infra.duet && infra.duet.approvals)} · 실패 ${n(T && T.failed)} · 눌러서 접기/펼치기`;
+    infSide(); infDraw(performance.now());
+  }
   function demoInfra() {
     return { at: new Date().toISOString(), rack: 'yellow', claude: { state: 'debate', round: 2, max: 3, writing: true }, muse: { state: 'waiting', waiting: 1 }, watcher: { watching: true }, duet: { approvals: 2, handoffs: 1 },
       tasks: [{ id: 81, kind: 'debate', step: 1, round: 2, bad: false, live: true }, { id: 80, kind: 'duet', step: 4, bad: true, live: true }, { id: 79, kind: 'debate', step: 3, bad: false, live: true }, { id: 77, kind: 'duet', step: 5, bad: false, live: false }],
@@ -67,10 +84,11 @@
   }
   async function loadInfra() {
     clearTimeout(infTimer);
-    if (el('tab-infra').hidden || document.hidden) return;
+    if (!el('infc') || document.hidden) { infTimer = setTimeout(loadInfra, 30000); return; }
     if (DEMO) { infra = infra || demoInfra(); if (!usage) usage = { limits: [{ name: '현재 세션', pct: 42 }] }; }
     else try { const r = await fetch(`${source('infra-data', 'infra.json')}?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) infra = await r.json(); } catch (e) {}
     renderInfra();
     infTimer = setTimeout(loadInfra, 30000);
   }
-  setInterval(() => { if (!el('tab-infra').hidden && !document.hidden) infDraw(performance.now()); }, 250);
+
+  setInterval(() => { if (el('infc') && !document.hidden) infDraw(performance.now()); }, 250);

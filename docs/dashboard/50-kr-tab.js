@@ -243,7 +243,7 @@
         </tbody></table></div>` : '';
     if (dtMode === 'ref') return `${refBanner(true)}${weeklyCard(K, true)}<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume(true)}</section>
       ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
-    return `${krOfficeHtml(K)}${debateHtml(null, null, K)}
+    return `${krOfficeHtml(K)}${debateHtml(null, null, K)}${infraHtml()}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill idle">모의</span></div>
         <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>${money4}
