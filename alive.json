@@ -1,0 +1,1 @@
+{"aliveAt": "2026-12-19T18:33:45.083269+00:00", "symbol": "TECL", "tunnel": {"alg": "pbkdf2-sha256/hmac-ctr", "iter": 200000, "salt": "ocDLTBqDJIo6fu8808WI9g==", "nonce": "5G9RajzAL5IlCFC+e5n/VQ==", "ct": "VXP4eddDKTSXnZxKbVe0j7kV6SXAgs+pY39BJ3raz8vIjLw6F/af8ys=", "mac": "OlEuPl5slzZT0SlpAqKH1f9s+/5CZKY7rE1NPFUiCYk="}, "daytrade": true, "krtrade": true}
