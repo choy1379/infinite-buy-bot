@@ -629,6 +629,22 @@
   }
   .db-done .db-line, .db-done .db-verdict, .db-done .db-g i { animation: none !important; }   /* 한 번 다 나온 안건 */
 
+  /* 인프라룸: AI 회의실이 돌아가는 모습 (번호·단계·숫자만) */
+  .inf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  @media (min-width: 760px) { .inf { grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); } }
+  .inf-scene { position: relative; overflow: hidden; background: #2b3350; align-self: start; box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); margin: 4px; }
+  .inf-scene canvas { display: block; width: 100%; image-rendering: pixelated; }
+  .inf-tags span { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font: 11px/1.2 ui-monospace, monospace; padding: 2px 5px; color: #fff8e7; background: rgb(11 15 30 / .92); }
+  .inf-tags span.say { background: #f2b533; color: #1f2a44; } .inf-tags span.bad { background: #d8443a; } .inf-tags span.nm { background: rgb(11 15 30 / .6); font-size: 10px; transform: translate(-50%, 0); }
+  .inf-side h3 { margin: 0 0 6px; font-size: 1rem; }
+  .inf-q { padding: 6px 0; border-top: 1px solid var(--frame); }
+  .inf-q b { font-family: ui-monospace, monospace; }
+  .inf-bar { display: flex; gap: 2px; margin: 4px 0 2px; }
+  .inf-bar i { flex: 1; height: 8px; background: #3a4150; } .inf-bar i.on { background: #3fb950; } .inf-bar i.cur { background: #f2b533; } .inf-bar i.bad { background: #f85149; } .inf-bar i.skip { opacity: .35; }
+  .inf-lab { display: flex; gap: 2px; font-size: 0.68rem; color: var(--muted, #7d8590); } .inf-lab span { flex: 1; text-align: center; }
+  .inf-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 6px; margin-top: 8px; }
+  .inf-nums div { padding: 6px; box-shadow: 0 0 0 2px var(--frame); text-align: center; } .inf-nums b { display: block; font-size: 1.3rem; font-family: ui-monospace, monospace; } .inf-nums small { color: var(--muted, #7d8590); }
+  .inf-nums div.bad b { color: #f85149; }
   /* 아침 신문: 미국장 아침 요약 (GitHub Actions 가 morning-data 브랜치에 올리는 morning.json) */
   .paper { background: #f4ecd8; color: #2a241a; }
   .paper .mast { text-align: center; border-bottom: 4px double #2a241a; padding-bottom: 6px; margin-bottom: 10px; }
@@ -672,6 +688,7 @@
     <button type="button" role="tab" id="tabbtn-bot" aria-controls="tab-bot" aria-selected="true">무한매수</button>
     <button type="button" role="tab" id="tabbtn-market" aria-controls="tab-market" aria-selected="false">시장</button>
     <button type="button" role="tab" id="tabbtn-room" aria-controls="tab-room" aria-selected="false" hidden>회의실</button>
+    <button type="button" role="tab" id="tabbtn-infra" aria-controls="tab-infra" aria-selected="false">인프라</button>
   </div>
   <div class="perp mono" id="perp" aria-live="off" hidden></div>
   </div>
@@ -743,6 +760,11 @@
   <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
     <div id="dt" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"></div>
     <p class="src">단타 봇 장부 · 장부·보유·감시 현황이 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침 · 시각은 한국</p>
+  </div>
+
+  <div class="panel" id="tab-infra" role="tabpanel" aria-labelledby="tabbtn-infra" hidden>
+    <section class="card"><h2>인프라룸</h2><p class="src">AI 회의실(서버 PC)이 지금 어떻게 돌아가는지 · 질문 제목·내용은 안 나오고 번호·단계·숫자만 보여요</p>
+      <div class="inf"><div class="inf-scene"><canvas id="infc" width="320" height="256"></canvas><div class="inf-tags" id="inf-tags"></div></div><div class="inf-side" id="inf-side"></div></div></section>
   </div>
 
   <div class="panel" id="tab-room" role="tabpanel" aria-labelledby="tabbtn-room" hidden>
@@ -1485,7 +1507,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && password) pollAccount(); });
 
   // ---- 시장 탭: 선물 시세(봇 PC의 /api/market) + TradingView 미국 주식 히트맵
-  const TABS = ['daytrade', 'bot', 'market', 'room'];
+  const TABS = ['daytrade', 'bot', 'market', 'room', 'infra'];
   // ---- 회의실 탭: 관리자 전용. #room 으로 한 번 들어오면 이 브라우저에 기억해 탭을 보여 줌 (공개 화면엔 기본 숨김)
   const ROOM_URL = 'https://desktop-9fg7n7h.tail2383cb.ts.net:8443/';
   if (location.hash === '#room') localStorage.setItem('mrAdmin', '1');
@@ -1504,6 +1526,7 @@
     }
     if (name === 'market') loadHeat();
     if (name === 'room' && !el('room-frame').getAttribute('src')) el('room-frame').src = ROOM_URL;
+    if (name === 'infra') loadInfra();
     pollMarket();
     pollDaytrade();
   }
@@ -3330,6 +3353,82 @@
     </div></details></section>`;
   }
 
+  // ---- 인프라룸: 서버 PC 의 tools/meeting_infra.py 가 30초마다 infra-data 브랜치에 올린 상태(번호·단계·숫자만, 질문 글 없음)를 그림.
+  //      그림은 office-art/infra/ (PixelLab). 랙 불빛: 초록 정상·노랑 작업 중·빨강 멈춤
+  const INF_STEPS = ['접수', '토론', '결론', '승인', '처리', '완료'];
+  const INF_KIND = { debate: '토론', duet: '작업', muse: '감사', etc: '' };
+  const INF_W = 320, INF_H = 256, INF_STALE = 5 * 60000;
+  const INF_PLACE = { rack: [12, 0], claude: [92, 100], muse: [156, 100], wait: [40, 182], duet: [214, 24] };   // 논리 좌표 (그림 왼쪽 위)
+  const INF_LED = [[19, 22], [19, 32], [19, 42], [19, 52], [19, 62]];   // 랙 불빛 자리 (랙 그림 기준)
+  let infra = null, infIm = null, infOk = false, infTimer = null;
+  function infLoad() {
+    infIm = {};
+    let left = 5;
+    ['rack', 'claude', 'muse', 'wait', 'duet'].forEach(n => { const im = infIm[n] = new Image();
+      im.onload = () => { if (!--left) { infOk = true; infDraw(); } };
+      im.src = `${OF_ART}infra/${n}.png`; });
+  }
+  const infStale = () => !infra || Date.now() - Date.parse(infra.at) > INF_STALE;
+  function infWho() {   // 사람별 말풍선 글과 색 (stale 이면 모두 회색 '멈춤')
+    const I = infra || {}, n = v => Number(v) || 0;
+    const lim = (usage && usage.limits || []).find(x => x.name === '현재 세션');
+    const cl = I.claude || {}, mu = I.muse || {}, wa = I.watcher || {}, du = I.duet || {};
+    return {
+      claude: [cl.state === 'debate' ? `토론 ${n(cl.round)}/${n(cl.max) || 3}` : cl.writing ? '답 쓰는 중' : '대기', cl.state === 'debate' || cl.writing],
+      muse: [mu.state === 'writing' ? '답 쓰는 중' : n(mu.waiting) ? `대기 ${n(mu.waiting)}` : '쉬는 중', mu.state === 'writing'],
+      wait: [wa.watching ? `감시 중${lim ? ` · 한도 ${n(lim.pct)}%` : ''}` : '감시 멈춤', false, !wa.watching],
+      duet: [`승인 대기 ${n(du.approvals)}`, n(du.approvals) > 0 || n(du.handoffs) > 0],
+    };
+  }
+  function infDraw(t = 0) {
+    const cv = el('infc'); if (!cv || !infOk) return;
+    cv.width = INF_W; cv.height = INF_H;
+    const g = cv.getContext('2d'), px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, stale = infStale(), I = infra || {};
+    for (let y = 56, k = 0; y < INF_H; y += 10, k++) for (let x = -(k * 31 % 64), j = 0; x < INF_W; x += 64, j++) { px(x, y, 63, 9, ['#9a5c2b', '#8f5327', '#a2632f'][(k * 7 + j * 13) % 3]); px(x + 63, y, 1, 9, '#6e3f1c'); }
+    px(0, 0, INF_W, 52, '#2b3350'); px(0, 52, INF_W, 4, '#1b2038'); for (let x = 0; x < INF_W; x += 40) px(x, 0, 2, 52, '#252c46');
+    const bob = ofReduce() ? 0 : Math.floor(t / 600) % 2, [rx, ry] = INF_PLACE.rack;
+    g.drawImage(infIm.rack, rx, ry);
+    const lc = stale ? '#7d8590' : { green: '#3fb950', yellow: '#f2b533', red: '#f85149' }[I.rack] || '#7d8590';
+    INF_LED.forEach(([lx, ly], i) => { const on = I.rack !== 'yellow' || (Math.floor(t / 250) + i) % 3 !== 0; if (on) { px(rx + lx, ry + ly, 3, 3, lc); px(rx + lx + 4, ry + ly, 3, 3, I.rack === 'red' && i % 2 ? '#7d8590' : lc); } });
+    const who = infWho(), act = { claude: who.claude[1], muse: who.muse[1], wait: false, duet: who.duet[1] };
+    ['claude', 'muse', 'wait', 'duet'].forEach(n => g.drawImage(infIm[n], INF_PLACE[n][0], INF_PLACE[n][1] - (act[n] ? bob : 0)));
+    g.fillStyle = 'rgb(0 0 0 / .18)'; if (stale) g.fillRect(0, 0, INF_W, INF_H);
+    const box = el('inf-tags'), nm = { rack: 'AI 회의실', claude: '토론 Claude', muse: 'Muse', wait: '회의실_대기', duet: 'Duet' }, sz = { rack: [64, 82], claude: [64, 64], muse: [64, 64], wait: [80, 64], duet: [80, 64] };
+    if (box && box.dataset.k !== (stale ? 's' : 'o')) { box.dataset.k = stale ? 's' : 'o'; box.innerHTML = ''; }
+    if (box) {
+      const sp = (key, x, y, txt, cls) => { let s = box.querySelector(`[data-k="${key}"]`); if (!s) { s = document.createElement('span'); s.dataset.k = key; box.appendChild(s); }
+        s.textContent = txt; s.className = cls; s.style.left = `${x / INF_W * 100}%`; s.style.top = `${y / INF_H * 100}%`; };
+      Object.keys(nm).forEach(n => { const [x, y] = INF_PLACE[n], [w, h] = sz[n]; sp(`n-${n}`, x + w / 2, y + h - 2, nm[n], 'nm');
+        if (n !== 'rack') { const [txt, active, bad] = who[n]; sp(`b-${n}`, x + w / 2, y + 6, stale ? '멈춤' : txt, stale || bad ? 'bad' : active ? 'say' : ''); } });
+    }
+  }
+  function infSide() {
+    const I = infra, side = el('inf-side'); if (!side) return;
+    if (!I) { side.innerHTML = '<p class="muted">상태를 아직 못 받았어요 (서버 PC 의 meeting_infra.py 가 꺼져 있을 수 있어요).</p>'; return; }
+    const n = v => Number(v) || 0, T = I.today || {}, tk = I.tasks || [];
+    const bar = q => `<div class="inf-bar">${INF_STEPS.map((_, i) => `<i class="${i < q.step || q.step === 5 ? 'on' : i === q.step ? (q.bad ? 'bad' : 'cur') : ''}${q.kind !== 'debate' && i >= 1 && i <= 3 && i < q.step ? ' skip' : ''}"></i>`).join('')}</div>`;
+    const q = tk.map(x => `<div class="inf-q"><b>#${n(x.id)}</b> ${esc(x.step === 1 && x.round ? `토론 ${n(x.round)}/3` : `${INF_KIND[x.kind] ? `${INF_KIND[x.kind]} · ` : ''}${INF_STEPS[n(x.step)] || ''}`)}${x.bad ? ' <span class="pill bad">멈춤</span>' : ''}${x.live ? '' : ' <small class="muted">끝남</small>'}
+      ${bar(x)}<div class="inf-lab">${INF_STEPS.map(s => `<span>${s}</span>`).join('')}</div></div>`).join('') || '<p class="muted">진행 중인 질문이 없어요.</p>';
+    const num = (k, v, bad) => `<div class="${bad && n(v) ? 'bad' : ''}"><b>${n(v)}</b><small>${k}</small></div>`;
+    side.innerHTML = `<h3>진행 중인 질문 ${infStale() ? '<span class="pill bad">갱신 멈춤</span>' : ''}</h3>${q}
+      <h3 style="margin-top:12px">오늘</h3><div class="inf-nums">${num('Muse 대기', T.museWaiting)}${num('승인 대기', T.approvals)}${num('토론 끝', T.debatesDone)}${num('처리 끝', T.handoffsDone)}${num('실패', T.failed, 1)}</div>
+      <p class="src">서버 PC 기준 · 갱신 ${esc(ago(I.at))}</p>`;
+  }
+  function renderInfra() { if (!infIm) infLoad(); infSide(); infDraw(performance.now()); }
+  function demoInfra() {
+    return { at: new Date().toISOString(), rack: 'yellow', claude: { state: 'debate', round: 2, max: 3, writing: true }, muse: { state: 'waiting', waiting: 1 }, watcher: { watching: true }, duet: { approvals: 2, handoffs: 1 },
+      tasks: [{ id: 81, kind: 'debate', step: 1, round: 2, bad: false, live: true }, { id: 80, kind: 'duet', step: 4, bad: true, live: true }, { id: 79, kind: 'debate', step: 3, bad: false, live: true }, { id: 77, kind: 'duet', step: 5, bad: false, live: false }],
+      today: { museWaiting: 1, approvals: 2, debatesDone: 3, handoffsDone: 5, failed: 1 } };
+  }
+  async function loadInfra() {
+    clearTimeout(infTimer);
+    if (el('tab-infra').hidden || document.hidden) return;
+    if (DEMO) { infra = infra || demoInfra(); if (!usage) usage = { limits: [{ name: '현재 세션', pct: 42 }] }; }
+    else try { const r = await fetch(`${source('infra-data', 'infra.json')}?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) infra = await r.json(); } catch (e) {}
+    renderInfra();
+    infTimer = setTimeout(loadInfra, 30000);
+  }
+  setInterval(() => { if (!el('tab-infra').hidden && !document.hidden) infDraw(performance.now()); }, 250);
   // ---- 백테스트·참고 탭 '2년 반 쉬운 요약': 고정 결과 (market-data results/easy-summary-2026-12-19.json, 계산 스크립트 scripts/easy-summary-2026-12-19.py)
   // 읽기 전용 통계라 실시간 데이터·봇 설정과 섞지 않는다. 해마다 새 계좌 $7,200, 1회 주문 최대 $4,000, 수수료 한쪽 0.1%, 자동 복귀·정지 끔
   const LONGBT = {"retest":{"years":[{"year":"2024","n":216,"win":53.7,"pnl":-1573,"be":76.6},{"year":"2025","n":261,"win":61.7,"pnl":-1570,"be":77.0},{"year":"2026","n":207,"win":59.9,"pnl":-1654,"be":78.0}],"total":{"n":684,"win":58.6,"pnl":-4798,"be":77.0},"curve":[["2024-03-28",-33],["2024-04-19",-126],["2024-05-02",-84],["2024-05-10",-52],["2024-05-29",-94],["2024-06-13",-247],["2024-06-26",-307],["2024-07-09",-469],["2024-07-22",-503],["2024-08-08",-782],["2024-08-19",-809],["2024-08-28",-983],["2024-09-10",-1065],["2024-09-19",-1174],["2024-10-02",-1364],["2024-10-15",-1408],["2024-10-25",-1486],["2024-11-05",-1521],["2024-11-15",-1534],["2024-11-29",-1516],["2024-12-18",-1567],["2025-01-03",-1661],["2025-01-29",-1750],["2025-02-10",-1777],["2025-02-27",-1877],["2025-03-12",-2003],["2025-03-26",-2042],["2025-04-08",-1968],["2025-04-23",-2040],["2025-05-07",-2101],["2025-05-27",-2261],["2025-06-13",-2244],["2025-06-30",-2310],["2025-07-14",-2349],["2025-07-23",-2476],["2025-08-12",-2616],["2025-08-20",-2711],["2025-08-28",-2621],["2025-09-17",-2648],["2025-09-30",-2742],["2025-10-20",-2795],["2025-11-06",-2924],["2025-11-18",-2975],["2025-12-02",-2984],["2025-12-16",-3102],["2025-12-30",-3084],["2026-01-12",-3196],["2026-01-23",-3340],["2026-02-13",-3394],["2026-03-11",-3488],["2026-03-30",-3601],["2026-04-21",-3640],["2026-05-19",-3628],["2026-06-11",-3755],["2026-06-25",-3837],["2026-07-08",-3904],["2026-07-16",-4022],["2026-07-28",-4136],["2026-08-12",-4410],["2026-08-25",-4462],["2026-09-10",-4543],["2026-09-29",-4633],["2026-10-19",-4681],["2026-10-29",-4733],["2026-11-13",-4716],["2026-12-01",-4738],["2026-12-09",-4824],["2026-12-17",-4798]]},"skill":{"years":[{"year":"2024","n":511,"win":37.2,"pnl":-2229,"be":46.0},{"year":"2025","n":682,"win":34.9,"pnl":-3884,"be":46.9},{"year":"2026","n":638,"win":38.7,"pnl":-2871,"be":46.8}],"total":{"n":1831,"win":36.9,"pnl":-8984,"be":46.5},"curve":[["2024-03-28",-66],["2024-04-16",-444],["2024-05-01",-645],["2024-05-16",-784],["2024-06-03",-604],["2024-06-18",-774],["2024-07-05",-1052],["2024-07-22",-921],["2024-08-07",-1262],["2024-08-22",-1643],["2024-09-09",-1953],["2024-09-24",-1870],["2024-10-09",-1820],["2024-10-24",-2085],["2024-11-08",-1993],["2024-11-25",-2215],["2024-12-11",-2193],["2024-12-30",-2198],["2025-01-16",-2457],["2025-02-03",-2722],["2025-02-20",-2559],["2025-03-07",-3095],["2025-03-24",-3421],["2025-04-08",-3581],["2025-04-24",-3948],["2025-05-09",-4266],["2025-05-27",-4199],["2025-06-11",-4187],["2025-06-27",-4130],["2025-07-15",-4442],["2025-07-30",-4695],["2025-08-14",-4907],["2025-08-29",-5057],["2025-09-16",-5020],["2025-10-01",-4908],["2025-10-16",-5039],["2025-10-31",-5436],["2025-11-17",-5885],["2025-12-03",-5873],["2025-12-18",-6056],["2026-01-06",-6060],["2026-01-22",-6218],["2026-02-06",-6587],["2026-02-24",-6838],["2026-03-11",-7056],["2026-03-27",-7510],["2026-04-16",-7402],["2026-05-01",-7512],["2026-05-19",-7201],["2026-06-04",-6814],["2026-06-23",-7030],["2026-07-09",-7200],["2026-07-24",-7418],["2026-08-11",-7544],["2026-08-26",-7497],["2026-09-11",-7729],["2026-09-28",-7936],["2026-10-13",-8001],["2026-10-29",-8345],["2026-11-13",-8563],["2026-12-01",-8777],["2026-12-16",-9056],["2026-12-18",-8984]]},"volx":[{"x":1.5,"n":684,"win":58.6,"pnl":-4798,"be":77.0,"years":[-1573,-1570,-1654]},{"x":1.8,"n":412,"win":59.5,"pnl":-2245,"be":74.6,"years":[-938,-698,-608]},{"x":2.0,"n":294,"win":58.8,"pnl":-1626,"be":74.6,"years":[-698,-443,-485]}],"days":"2024-03-28~2026-12-18","nsess":685};

@@ -21,6 +21,7 @@
     <button type="button" role="tab" id="tabbtn-bot" aria-controls="tab-bot" aria-selected="true">무한매수</button>
     <button type="button" role="tab" id="tabbtn-market" aria-controls="tab-market" aria-selected="false">시장</button>
     <button type="button" role="tab" id="tabbtn-room" aria-controls="tab-room" aria-selected="false" hidden>회의실</button>
+    <button type="button" role="tab" id="tabbtn-infra" aria-controls="tab-infra" aria-selected="false">인프라</button>
   </div>
   <div class="perp mono" id="perp" aria-live="off" hidden></div>
   </div>
@@ -92,6 +93,11 @@
   <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
     <div id="dt" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"></div>
     <p class="src">단타 봇 장부 · 장부·보유·감시 현황이 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침 · 시각은 한국</p>
+  </div>
+
+  <div class="panel" id="tab-infra" role="tabpanel" aria-labelledby="tabbtn-infra" hidden>
+    <section class="card"><h2>인프라룸</h2><p class="src">AI 회의실(서버 PC)이 지금 어떻게 돌아가는지 · 질문 제목·내용은 안 나오고 번호·단계·숫자만 보여요</p>
+      <div class="inf"><div class="inf-scene"><canvas id="infc" width="320" height="256"></canvas><div class="inf-tags" id="inf-tags"></div></div><div class="inf-side" id="inf-side"></div></div></section>
   </div>
 
   <div class="panel" id="tab-room" role="tabpanel" aria-labelledby="tabbtn-room" hidden>
