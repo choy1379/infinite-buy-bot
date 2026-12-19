@@ -52,6 +52,7 @@
     const num = (k, v, bad) => `<div class="${bad && n(v) ? 'bad' : ''}"><b>${n(v)}</b><small>${k}</small></div>`;
     side.innerHTML = `<h3>진행 중인 질문 ${infStale() ? '<span class="pill bad">갱신 멈춤</span>' : ''}</h3>${q}
       <h3 style="margin-top:12px">오늘</h3><div class="inf-nums">${num('Muse 대기', T.museWaiting)}${num('승인 대기', T.approvals)}${num('토론 끝', T.debatesDone)}${num('처리 끝', T.handoffsDone)}${num('실패', T.failed, 1)}</div>
+      ${I.router ? `<p class="src">전달자 오늘 · Muse ${n(I.router.muse)} · 잡담 ${n(I.router.chat)} · 토론 ${n(I.router.debate)} · 처리 ${n(I.router.work)} · 오분류 표시 ${n(I.router.miss)}</p>` : ''}
       <p class="src">서버 PC 기준 · 갱신 ${esc(ago(I.at))}</p>`;
   }
   function renderInfra() {

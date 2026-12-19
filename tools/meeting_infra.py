@@ -68,7 +68,27 @@ def task_stage(t: dict, rounds: int, concluded: bool, appr_open: int, hand: list
     return {"id": t["id"], "kind": kind, "step": s, "round": rounds if s == 1 else None, "bad": bad}
 
 
-def build(db: sqlite3.Connection, hand: dict, now_ms: int, health_ok: bool, queue: int | None, watcher: bool) -> dict:
+def route_today(path: Path, day0: int) -> dict:
+    """data/route.jsonl(전달자 판단 기록)에서 오늘 갈래별 건수·오분류 표시 건수만 센다(글은 안 가져옴)."""
+    out = {"muse": 0, "chat": 0, "work": 0, "debate": 0, "miss": 0}
+    try:
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                r = json.loads(line)
+                if not isinstance(r, dict) or not isinstance(r.get("ts"), (int, float)) or r["ts"] < day0:
+                    continue
+                if r.get("ev") == "miss":
+                    out["miss"] += 1
+                elif r.get("route") in out:
+                    out[r["route"]] += 1
+            except (ValueError, TypeError):
+                continue
+    except OSError:
+        pass
+    return out
+
+
+def build(db: sqlite3.Connection, hand: dict, now_ms: int, health_ok: bool, queue: int | None, watcher: bool, route: dict | None = None) -> dict:
     db.row_factory = sqlite3.Row
     q = lambda sql, *a: [dict(r) for r in db.execute(sql, a)]
     day0 = int(datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
@@ -118,6 +138,7 @@ def build(db: sqlite3.Connection, hand: dict, now_ms: int, health_ok: bool, queu
         "tasks": items[:8],
         "today": {"museWaiting": muse_waiting, "approvals": sum(appr.values()), "debatesDone": ok_sub("path='debate'"),
                   "handoffsDone": ok_sub("owner='Duet'"), "failed": failed_today},
+        "router": route or {},
     }
 
 
@@ -146,7 +167,8 @@ def collect() -> dict:
     db = sqlite3.connect(f"file:{(MR / 'data' / 'room.db').as_posix()}?mode=ro", uri=True, timeout=5)
     try:
         ok, queue, watcher = probe()
-        return build(db, handoff_state(MR / "data" / "handoff.jsonl"), int(time.time() * 1000), ok, queue, watcher)
+        return build(db, handoff_state(MR / "data" / "handoff.jsonl"), int(time.time() * 1000), ok, queue, watcher,
+                     route_today(MR / "data" / "route.jsonl", int(datetime.now().replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)))
     finally:
         db.close()
 
