@@ -166,6 +166,13 @@ def main():
     if "--once" in sys.argv:
         print(json.dumps(collect(), ensure_ascii=False, indent=1))
         return
+    import socket
+
+    lock = socket.socket()
+    try:
+        lock.bind(("127.0.0.1", 47654))  # 한 번에 하나만 (중복 올리기 방지)
+    except OSError:
+        sys.exit("이미 실행 중입니다")
     pub = publisher()
     if not pub:
         sys.exit("config.toml [dashboard] 토큰이 없어 올릴 수 없습니다")
