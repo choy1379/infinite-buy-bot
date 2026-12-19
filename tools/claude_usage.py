@@ -184,7 +184,6 @@ def window(pub):
     except Exception:
         plan = None
     root.title(f"Claude 사용량 · {plan.capitalize()}" if plan else "Claude 사용량")
-    root.attributes("-topmost", True)
     root.configure(bg="#14161a")
     X, Y = 3442, 530  # 서버 PC 모니터 배치에서 고른 자리. 모니터가 바뀌어 화면 밖이면 왼쪽 위로
     ok = root.winfo_vrootx() <= X < root.winfo_vrootx() + root.winfo_vrootwidth() - 100 and 0 <= Y < root.winfo_vrootheight() - 100
