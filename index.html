@@ -631,20 +631,11 @@
 
   /* 인프라룸: AI 회의실이 돌아가는 모습 (번호·단계·숫자만) */
   .inf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .inf-scene { display: grid; gap: 8px; font-size: 0.82rem; }
-  .if-row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; } .if-row > .ifc { flex: 1 1 150px; } .if-row.r5 > .ifc { flex: 1 1 130px; }
-  .if-row.r2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); } .if-col { display: grid; gap: 8px; align-content: start; }
-  .ifa { align-self: center; color: var(--tab-on); font-weight: 700; text-shadow: 0 0 0 var(--frame), 1px 1px 0 var(--frame); }
-  .if-zone { display: grid; gap: 8px; padding: 8px; background: var(--soft); box-shadow: 0 0 0 2px var(--frame); } .if-zone > small { color: var(--muted); }
-  .ifc { display: flex; gap: 8px; align-items: center; padding: 7px 9px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 2px var(--frame), inset -2px -2px 0 rgb(0 0 0 / .12); }
-  .ifc .ift { min-width: 0; flex: 1; } .ifc h4 { margin: 0 0 3px; font-size: 0.9rem; } .ifc p { margin: 0; font-size: 0.76rem; color: var(--muted); line-height: 1.45; }
-  .ifc.purple { background: #5b3fb3; color: #fff8e7; } .ifc.purple p { color: #e3d9ff; }
-  .ifc.teal { border-left: 6px solid #2aa58f; } .ifc.orange { border-left: 6px solid #e8872b; } .ifc.blue { border-left: 6px solid var(--accent); } .ifc.gray { border-left: 6px solid #7d8590; }
-  .ifi { width: 64px; height: auto; flex: none; image-rendering: pixelated; } .ifi.act { animation: ifbob 1s steps(2) infinite; } @keyframes ifbob { 50% { transform: translateY(-3px); } }
-  @media (prefers-reduced-motion: reduce) { .ifi.act { animation: none; } }
-  .ifn { display: inline-block; width: 1.3em; height: 1.3em; line-height: 1.3em; margin-right: 5px; background: #2aa58f; color: #fff; text-align: center; font-size: 0.75rem; }
-  .ifl { margin-left: 6px; padding: 1px 6px; font-size: 0.68rem; font-weight: 700; color: #fff; background: #7d8590; white-space: nowrap; box-shadow: 0 0 0 1px var(--frame); }
-  .ifl.green { background: #2ea043; } .ifl.yellow { background: #d99a0b; color: #1f2a44; } .ifl.red { background: #d8443a; } .ifl.off { background: #7d8590; }
+  @media (min-width: 760px) { .inf { grid-template-columns: minmax(0, 3fr) minmax(220px, 2fr); } }
+  .inf-scene { position: relative; overflow: hidden; background: #2b3350; align-self: start; box-shadow: 0 -4px 0 var(--frame), 0 4px 0 var(--frame), -4px 0 0 var(--frame), 4px 0 0 var(--frame); margin: 4px; }
+  .inf-scene canvas { display: block; width: 100%; image-rendering: pixelated; }
+  .inf-tags span { position: absolute; transform: translate(-50%, -100%); white-space: nowrap; font: 11px/1.2 ui-monospace, monospace; padding: 2px 5px; color: #fff8e7; background: rgb(11 15 30 / .92); }
+  .inf-tags span.say { background: #f2b533; color: #1f2a44; } .inf-tags span.bad { background: #d8443a; } .inf-tags span.nm { background: rgb(11 15 30 / .6); font-size: 10px; transform: translate(-50%, 0); }
   .inf-side h3 { margin: 0 0 6px; font-size: 1rem; }
   .inf-q { padding: 6px 0; border-top: 1px solid var(--frame); }
   .inf-q b { font-family: ui-monospace, monospace; }
@@ -654,7 +645,6 @@
   .inf-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 6px; margin-top: 8px; }
   .inf-nums div { padding: 6px; box-shadow: 0 0 0 2px var(--frame); text-align: center; } .inf-nums b { display: block; font-size: 1.3rem; font-family: ui-monospace, monospace; } .inf-nums small { color: var(--muted, #7d8590); }
   .inf-nums div.bad b { color: #f85149; }
-  .if-row.r5 .ifc.has { flex-direction: column; align-items: flex-start; gap: 2px; } .if-row.r5 .ifi { width: 48px; }
   /* 아침 신문: 미국장 아침 요약 (GitHub Actions 가 morning-data 브랜치에 올리는 morning.json) */
   .paper { background: #f4ecd8; color: #2a241a; }
   .paper .mast { text-align: center; border-bottom: 4px double #2a241a; padding-bottom: 6px; margin-bottom: 10px; }
@@ -3357,11 +3347,20 @@
   }
 
   // ---- 인프라룸 (토론룸 바로 밑 접이식 방): 서버 PC 의 tools/meeting_infra.py 가 30초마다 infra-data 브랜치에 올린 상태(번호·단계·숫자만, 질문 글 없음)를 그림.
-  //      구성도(칸마다 상태 꼬리표): 초록 정상·노랑 작업 중·빨강 멈춤·회색 갱신 끊김
+  //      그림은 office-art/infra/ (PixelLab). 랙 불빛: 초록 정상·노랑 작업 중·빨강 멈춤
   const INF_STEPS = ['접수', '토론', '결론', '승인', '처리', '완료'];
   const INF_KIND = { debate: '토론', duet: '작업', muse: '감사', etc: '' };
-  const INF_STALE = 5 * 60000;
-  let infra = null, infTimer = null;
+  const INF_W = 320, INF_H = 256, INF_STALE = 5 * 60000;
+  const INF_PLACE = { rack: [12, 0], claude: [92, 100], muse: [156, 100], wait: [40, 182], duet: [214, 24] };   // 논리 좌표 (그림 왼쪽 위)
+  const INF_LED = [[19, 22], [19, 32], [19, 42], [19, 52], [19, 62]];   // 랙 불빛 자리 (랙 그림 기준)
+  let infra = null, infIm = null, infOk = false, infTimer = null;
+  function infLoad() {
+    infIm = {};
+    let left = 5;
+    ['rack', 'claude', 'muse', 'wait', 'duet'].forEach(n => { const im = infIm[n] = new Image();
+      im.onload = () => { if (!--left) { infOk = true; infDraw(); } };
+      im.src = `${OF_ART}infra/${n}.png`; });
+  }
   const infStale = () => !infra || Date.now() - Date.parse(infra.at) > INF_STALE;
   function infWho() {   // 사람별 말풍선 글과 색 (stale 이면 모두 회색 '멈춤')
     const I = infra || {}, n = v => Number(v) || 0;
@@ -3374,18 +3373,27 @@
       duet: [`승인 대기 ${n(du.approvals)}`, n(du.approvals) > 0 || n(du.handoffs) > 0],
     };
   }
-  function infScene() {   // 구성도: 칸마다 지금 상태 꼬리표(초록 정상·노랑 작업 중·빨강 멈춤·회색 갱신 끊김)
-    const box = el('inf-scene'); if (!box) return;
-    const I = infra || {}, st = infStale(), who = infWho(), rk = st ? 'off' : I.rack || 'off';
-    const tag = (w, bad) => { const c = st ? 'off' : bad ? 'red' : w[1] ? 'yellow' : 'green'; return `<span class="ifl ${c}">${st ? '멈춤' : esc(w[0])}</span>`; };
-    const art = (n, live) => n ? `<img class="ifi${/yellow/.test(live) ? ' act' : ''}" src="${OF_ART}infra/${n}.png" alt="" loading="lazy">` : '';
-    const c = (cls, num, ti, lines, live = '', img = '') => `<div class="ifc ${cls}${img ? ' has' : ''}">${art(img, live)}<div class="ift"><h4>${num ? `<b class="ifn">${num}</b>` : ''}${ti}${live}</h4>${lines.map(l => `<p>${l}</p>`).join('')}</div></div>`;
-    box.innerHTML = `<div class="if-row r1">${c('gray', 0, '사용자 (폰 웹앱·웹)', ['로그인 + 2차인증'])}<span class="ifa">→</span>${c('blue', 0, '회의실 서버 (포트 8780)', ['대화 기록 (room.db) 저장'], `<span class="ifl ${rk === 'yellow' ? 'yellow' : rk === 'red' ? 'red' : rk === 'green' ? 'green' : 'off'}">${rk === 'green' ? '정상' : rk === 'yellow' ? '작업 중' : rk === 'red' ? '문제' : '멈춤'}</span>`, 'rack')}<span class="ifa dash">⇢</span>${c('gray', 0, '푸시 알림 (ntfy)', ['내용 없이 한 줄만'])}</div>
-      <div class="if-zone"><small>회의실 서버 안 — 누가 답할지 정하는 곳</small>
-        ${c('purple', 0, 'Haiku 전달자', ['새 말과 직전 대화를 보고 누구에게 넘길지만 정함 · 답은 쓰지 않음'])}
-        <div class="if-row r5">${c('teal', 1, 'Muse가 먼저', ['이름으로 부르거나', '이어 가는 말', 'Muse 답 하나로 끝'])}${c('teal', 2, '잡담 한 바퀴', ['Claude → Muse → Claude · 가벼운 의견', '[토론할까요?] 버튼'])}${c('teal', 3, '토론 (3라운드)', ['결과 파일 근거 자동 첨부', '근거 부족이면 “보류”', '다시 토론 버튼'], tag(who.claude), 'claude')}${c('teal', 4, '감사', ['숫자·근거', '오류 점검'])}${c('orange', 0, '처리 세션 바로', ['조사·코드·검색·계산', '판단 실패·헷갈려도', '처리 세션으로'])}</div>
-      </div>
-      <div class="if-row r2"><div class="if-col">${c('teal', 0, 'Muse (클라우드 · 대기열 8781)', ['네 갈래 요청을 가져가서 답함'], tag(who.muse), 'muse')}${c('gray', 0, '근거 자료', ['백테스트 결과 목록 (INDEX.md) · 결과 파일 — 토론 요청에 자동 첨부'])}</div><div class="if-col">${c('orange', 0, '처리 세션 (회의실_대기)', ['처리할 건을 가져가 처리·회신', '토론 결론 “작업으로 넘기기”도 여기'], tag(who.wait, who.wait[2]), 'wait')}${c('orange', 0, '처리 세션이 하는 일', ['회의실 화면·서버 고침 (커밋 후 재시작)', '대시보드 고침 (커밋·푸시 후 자동 배포)'], tag(who.duet), 'duet')}</div></div>`;
+  function infDraw(t = 0) {
+    const cv = el('infc'); if (!cv || !infOk) return;
+    cv.width = INF_W; cv.height = INF_H;
+    const g = cv.getContext('2d'), px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, stale = infStale(), I = infra || {};
+    for (let y = 56, k = 0; y < INF_H; y += 10, k++) for (let x = -(k * 31 % 64), j = 0; x < INF_W; x += 64, j++) { px(x, y, 63, 9, ['#9a5c2b', '#8f5327', '#a2632f'][(k * 7 + j * 13) % 3]); px(x + 63, y, 1, 9, '#6e3f1c'); }
+    px(0, 0, INF_W, 52, '#2b3350'); px(0, 52, INF_W, 4, '#1b2038'); for (let x = 0; x < INF_W; x += 40) px(x, 0, 2, 52, '#252c46');
+    const bob = ofReduce() ? 0 : Math.floor(t / 600) % 2, [rx, ry] = INF_PLACE.rack;
+    g.drawImage(infIm.rack, rx, ry);
+    const lc = stale ? '#7d8590' : { green: '#3fb950', yellow: '#f2b533', red: '#f85149' }[I.rack] || '#7d8590';
+    INF_LED.forEach(([lx, ly], i) => { const on = I.rack !== 'yellow' || (Math.floor(t / 250) + i) % 3 !== 0; if (on) { px(rx + lx, ry + ly, 3, 3, lc); px(rx + lx + 4, ry + ly, 3, 3, I.rack === 'red' && i % 2 ? '#7d8590' : lc); } });
+    const who = infWho(), act = { claude: who.claude[1], muse: who.muse[1], wait: false, duet: who.duet[1] };
+    ['claude', 'muse', 'wait', 'duet'].forEach(n => g.drawImage(infIm[n], INF_PLACE[n][0], INF_PLACE[n][1] - (act[n] ? bob : 0)));
+    g.fillStyle = 'rgb(0 0 0 / .18)'; if (stale) g.fillRect(0, 0, INF_W, INF_H);
+    const box = el('inf-tags'), nm = { rack: 'AI 회의실', claude: '토론 Claude', muse: 'Muse', wait: '회의실_대기', duet: 'Duet' }, sz = { rack: [64, 82], claude: [64, 64], muse: [64, 64], wait: [80, 64], duet: [80, 64] };
+    if (box && box.dataset.k !== (stale ? 's' : 'o')) { box.dataset.k = stale ? 's' : 'o'; box.innerHTML = ''; }
+    if (box) {
+      const sp = (key, x, y, txt, cls) => { let s = box.querySelector(`[data-k="${key}"]`); if (!s) { s = document.createElement('span'); s.dataset.k = key; box.appendChild(s); }
+        s.textContent = txt; s.className = cls; s.style.left = `${x / INF_W * 100}%`; s.style.top = `${y / INF_H * 100}%`; };
+      Object.keys(nm).forEach(n => { const [x, y] = INF_PLACE[n], [w, h] = sz[n]; sp(`n-${n}`, x + w / 2, y + h - 2, nm[n], 'nm');
+        if (n !== 'rack') { const [txt, active, bad] = who[n]; sp(`b-${n}`, x + w / 2, y + 6, stale ? '멈춤' : txt, stale || bad ? 'bad' : active ? 'say' : ''); } });
+    }
   }
   const INF_KEY = 'inf-open';
   const infOpen = () => { try { return localStorage.getItem(INF_KEY) !== '0'; } catch (e) { return true; } };
@@ -3397,7 +3405,7 @@
     return `<section class="card" id="dt-infra" data-sig="infra" aria-label="인프라룸, AI 회의실 상태"><details id="infFold"${infOpen() ? ' open' : ''}>
       <summary class="db-sum"><h2 style="margin:0;display:inline">인프라룸 · 회의실 상태</h2> <small class="muted" id="inf-sum">불러오는 중</small></summary>
       <p class="src">AI 회의실(서버 PC)이 지금 어떻게 돌아가는지 · 질문 제목·내용은 안 나오고 번호·단계·숫자만 보여요</p>
-      <div class="inf"><div class="inf-scene" id="inf-scene" role="img" aria-label="AI 회의실 전체 구성도"></div><div class="inf-side" id="inf-side"></div></div>
+      <div class="inf"><div class="inf-scene"><canvas id="infc" width="320" height="256" role="img" aria-label="인프라룸: 서버 랙과 토론 Claude, Muse, 회의실_대기, Duet"></canvas><div class="inf-tags" id="inf-tags" aria-hidden="true"></div></div><div class="inf-side" id="inf-side"></div></div>
     </details></section>`;
   }
   function infSide() {
@@ -3413,10 +3421,11 @@
       <p class="src">서버 PC 기준 · 갱신 ${esc(ago(I.at))}</p>`;
   }
   function renderInfra() {
-    if (!el('inf-scene')) return;
+    if (!el('infc')) return;
+    if (!infIm) infLoad();
     const sm = el('inf-sum'), T = infra && infra.today, n = v => Number(v) || 0;
     if (sm) sm.textContent = !infra ? '상태 못 받음' : infStale() ? '갱신 멈춤' : `승인 대기 ${n(infra.duet && infra.duet.approvals)} · 실패 ${n(T && T.failed)} · 눌러서 접기/펼치기`;
-    infSide(); infScene();
+    infSide(); infDraw(performance.now());
   }
   function demoInfra() {
     return { at: new Date().toISOString(), rack: 'yellow', claude: { state: 'debate', round: 2, max: 3, writing: true }, muse: { state: 'waiting', waiting: 1 }, watcher: { watching: true }, duet: { approvals: 2, handoffs: 1 },
@@ -3425,13 +3434,14 @@
   }
   async function loadInfra() {
     clearTimeout(infTimer);
-    if (!el('inf-scene') || document.hidden) { infTimer = setTimeout(loadInfra, 30000); return; }
+    if (!el('infc') || document.hidden) { infTimer = setTimeout(loadInfra, 30000); return; }
     if (DEMO) { infra = infra || demoInfra(); if (!usage) usage = { limits: [{ name: '현재 세션', pct: 42 }] }; }
     else try { const r = await fetch(`${source('infra-data', 'infra.json')}?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) infra = await r.json(); } catch (e) {}
     renderInfra();
     infTimer = setTimeout(loadInfra, 30000);
   }
 
+  setInterval(() => { if (el('infc') && !document.hidden) infDraw(performance.now()); }, 250);
   // ---- 백테스트·참고 탭 '2년 반 쉬운 요약': 고정 결과 (market-data results/easy-summary-2026-12-19.json, 계산 스크립트 scripts/easy-summary-2026-12-19.py)
   // 읽기 전용 통계라 실시간 데이터·봇 설정과 섞지 않는다. 해마다 새 계좌 $7,200, 1회 주문 최대 $4,000, 수수료 한쪽 0.1%, 자동 복귀·정지 끔
   const LONGBT = {"retest":{"years":[{"year":"2024","n":216,"win":53.7,"pnl":-1573,"be":76.6},{"year":"2025","n":261,"win":61.7,"pnl":-1570,"be":77.0},{"year":"2026","n":207,"win":59.9,"pnl":-1654,"be":78.0}],"total":{"n":684,"win":58.6,"pnl":-4798,"be":77.0},"curve":[["2024-03-28",-33],["2024-04-19",-126],["2024-05-02",-84],["2024-05-10",-52],["2024-05-29",-94],["2024-06-13",-247],["2024-06-26",-307],["2024-07-09",-469],["2024-07-22",-503],["2024-08-08",-782],["2024-08-19",-809],["2024-08-28",-983],["2024-09-10",-1065],["2024-09-19",-1174],["2024-10-02",-1364],["2024-10-15",-1408],["2024-10-25",-1486],["2024-11-05",-1521],["2024-11-15",-1534],["2024-11-29",-1516],["2024-12-18",-1567],["2025-01-03",-1661],["2025-01-29",-1750],["2025-02-10",-1777],["2025-02-27",-1877],["2025-03-12",-2003],["2025-03-26",-2042],["2025-04-08",-1968],["2025-04-23",-2040],["2025-05-07",-2101],["2025-05-27",-2261],["2025-06-13",-2244],["2025-06-30",-2310],["2025-07-14",-2349],["2025-07-23",-2476],["2025-08-12",-2616],["2025-08-20",-2711],["2025-08-28",-2621],["2025-09-17",-2648],["2025-09-30",-2742],["2025-10-20",-2795],["2025-11-06",-2924],["2025-11-18",-2975],["2025-12-02",-2984],["2025-12-16",-3102],["2025-12-30",-3084],["2026-01-12",-3196],["2026-01-23",-3340],["2026-02-13",-3394],["2026-03-11",-3488],["2026-03-30",-3601],["2026-04-21",-3640],["2026-05-19",-3628],["2026-06-11",-3755],["2026-06-25",-3837],["2026-07-08",-3904],["2026-07-16",-4022],["2026-07-28",-4136],["2026-08-12",-4410],["2026-08-25",-4462],["2026-09-10",-4543],["2026-09-29",-4633],["2026-10-19",-4681],["2026-10-29",-4733],["2026-11-13",-4716],["2026-12-01",-4738],["2026-12-09",-4824],["2026-12-17",-4798]]},"skill":{"years":[{"year":"2024","n":511,"win":37.2,"pnl":-2229,"be":46.0},{"year":"2025","n":682,"win":34.9,"pnl":-3884,"be":46.9},{"year":"2026","n":638,"win":38.7,"pnl":-2871,"be":46.8}],"total":{"n":1831,"win":36.9,"pnl":-8984,"be":46.5},"curve":[["2024-03-28",-66],["2024-04-16",-444],["2024-05-01",-645],["2024-05-16",-784],["2024-06-03",-604],["2024-06-18",-774],["2024-07-05",-1052],["2024-07-22",-921],["2024-08-07",-1262],["2024-08-22",-1643],["2024-09-09",-1953],["2024-09-24",-1870],["2024-10-09",-1820],["2024-10-24",-2085],["2024-11-08",-1993],["2024-11-25",-2215],["2024-12-11",-2193],["2024-12-30",-2198],["2025-01-16",-2457],["2025-02-03",-2722],["2025-02-20",-2559],["2025-03-07",-3095],["2025-03-24",-3421],["2025-04-08",-3581],["2025-04-24",-3948],["2025-05-09",-4266],["2025-05-27",-4199],["2025-06-11",-4187],["2025-06-27",-4130],["2025-07-15",-4442],["2025-07-30",-4695],["2025-08-14",-4907],["2025-08-29",-5057],["2025-09-16",-5020],["2025-10-01",-4908],["2025-10-16",-5039],["2025-10-31",-5436],["2025-11-17",-5885],["2025-12-03",-5873],["2025-12-18",-6056],["2026-01-06",-6060],["2026-01-22",-6218],["2026-02-06",-6587],["2026-02-24",-6838],["2026-03-11",-7056],["2026-03-27",-7510],["2026-04-16",-7402],["2026-05-01",-7512],["2026-05-19",-7201],["2026-06-04",-6814],["2026-06-23",-7030],["2026-07-09",-7200],["2026-07-24",-7418],["2026-08-11",-7544],["2026-08-26",-7497],["2026-09-11",-7729],["2026-09-28",-7936],["2026-10-13",-8001],["2026-10-29",-8345],["2026-11-13",-8563],["2026-12-01",-8777],["2026-12-16",-9056],["2026-12-18",-8984]]},"volx":[{"x":1.5,"n":684,"win":58.6,"pnl":-4798,"be":77.0,"years":[-1573,-1570,-1654]},{"x":1.8,"n":412,"win":59.5,"pnl":-2245,"be":74.6,"years":[-938,-698,-608]},{"x":2.0,"n":294,"win":58.8,"pnl":-1626,"be":74.6,"years":[-698,-443,-485]}],"days":"2024-03-28~2026-12-18","nsess":685};
