@@ -416,7 +416,7 @@
   .skip-tbl td:last-child { font-size: 0.85rem; }
   .skip-tbl tr:nth-child(even) td { background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
 .easy .erow{margin:10px 0;padding-top:6px;border-top:1px solid var(--line)}.easy .el{font-weight:700;margin-bottom:3px}
-.ebar{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:0.85rem}.ebar b{font-weight:600;min-width:0;overflow-wrap:anywhere}.etr{flex:0 0 50%;height:16px;border-radius:3px;background:rgba(127,127,127,.18);overflow:hidden}.ebv{display:block;height:100%;border-radius:3px;background:currentColor;opacity:.9}.ebar b{font-size:0.92rem}.etiles{display:flex;gap:10px;margin:8px 0}.et{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:6px}.et span{display:block;font-size:0.82rem}.et b{display:block;font-size:1.5rem;line-height:1.3}.et small{font-size:0.78rem;opacity:.75}.ebv.win{color:#8f9aa6}
+.ebar{display:flex;align-items:center;gap:8px;margin:3px 0;font-size:0.85rem}.ebar b{font-weight:600;min-width:0;overflow-wrap:anywhere}.etr{flex:0 0 50%;height:16px;border-radius:3px;background:rgba(127,127,127,.18);overflow:hidden}.ebv{display:block;height:100%;border-radius:3px;background:currentColor;opacity:.9}.ebar b{font-size:0.92rem}.gg{position:relative;height:18px;border-radius:3px;background:rgba(127,127,127,.18);margin:4px 0 2px}.gg i{display:block;height:100%;border-radius:3px;background:#8f9aa6}.gg u{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:var(--sell)}.gl{display:flex;justify-content:space-between;gap:8px;font-size:0.88rem;flex-wrap:wrap}.etiles{display:flex;gap:10px;margin:8px 0}.et{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:6px}.et span{display:block;font-size:0.82rem}.et b{display:block;font-size:1.5rem;line-height:1.3}.et small{font-size:0.78rem;opacity:.75}.ebv.win{color:#8f9aa6}
 .fold-tables{padding:10px 12px}.fold-tables>summary{cursor:pointer;font-weight:700;list-style:none}.fold-tables>summary::before{content:'▸ '}.fold-tables[open]>summary::before{content:'▾ '}.fold-tables>.card{margin-top:10px}
   /* ===== 5안 픽셀 오피스: 겉모습만 덮어씀 (위 규칙·기능 그대로). 갈무리 픽셀 폰트, 각진 픽셀 테두리, 트레이딩룸 벽 ===== */
   :root {
@@ -3449,10 +3449,11 @@
     const D = LONGBT, R = D.retest, S = D.skill, usd = v => (v < 0 ? '−$' : '+$') + Math.abs(v).toLocaleString('en-US');
     const per = x => x.total.pnl / x.total.n, bar = (v, mx, txt, c) => `<div class="ebar"><span class="etr"><span class="ebv ${c}" style="width:${Math.max(2, Math.abs(v) / mx * 100)}%"></span></span><b>${txt}</b></div>`;
     const mxY = Math.max(...R.years.concat(S.years).map(y => Math.abs(y.pnl)));
-    const win = (x, label) => `<div class="erow"><div class="el">${label}</div>
-      ${bar(x.total.win, 100, `이긴 비율 ${x.total.win.toFixed(0)}%`, 'win')}
-      ${bar(x.total.be, 100, `본전이 되려면 ${x.total.be.toFixed(0)}% 필요`, 'down')}</div>`;
-    const yrs = x => x.years.map(y => bar(y.pnl, mxY, `${y.year}년 ${usd(y.pnl)} <small class="muted">${y.n}건 · 이김 ${y.win.toFixed(0)}%</small>`, sign(y.pnl))).join('');
+    const win = (x, label) => `<div class="erow"><div class="el">${label}</div><div class="gg" role="img" aria-label="이긴 비율 ${x.total.win.toFixed(0)}%, 본전선 ${x.total.be.toFixed(0)}%"><i style="width:${x.total.win}%"></i><u style="left:${x.total.be}%"></u></div><div class="gl"><span>이긴 비율 <b>${x.total.win.toFixed(0)}%</b></span><span class="${x.total.win >= x.total.be ? 'up' : 'down'}">본전선 ${x.total.be.toFixed(0)}% ${x.total.win >= x.total.be ? '넘음' : '못 넘음'}</span></div></div>`;
+    const k = v => '−$' + (Math.abs(v) / 1000).toFixed(1) + 'k';
+    const yw = 320, yh = 150, y0 = 14, scl = 100 / mxY, yrChart = `<svg viewBox="0 0 ${yw} ${yh}" width="100%" role="img" aria-label="연도별 손익: ${R.years.map((v, i) => v.year + '년 되돌림 ' + usd(v.pnl) + ' 원래 스킬 ' + usd(S.years[i].pnl)).join(', ')}" style="max-width:520px;display:block"><line x1="0" x2="${yw}" y1="${y0}" y2="${y0}" stroke="currentColor" stroke-opacity=".5"/>`
+      + R.years.map((v, i) => { const gx = 14 + i * 100, a = -v.pnl * scl, b = -S.years[i].pnl * scl; return `<rect x="${gx}" y="${y0}" width="36" height="${a}" fill="var(--accent)"/><rect x="${gx + 40}" y="${y0}" width="36" height="${b}" fill="#8f9aa6"/><text x="${gx + 18}" y="${y0 + a + 11}" font-size="10" text-anchor="middle" fill="currentColor">${k(v.pnl)}</text><text x="${gx + 58}" y="${y0 + b + 11}" font-size="10" text-anchor="middle" fill="currentColor">${k(S.years[i].pnl)}</text><text x="${gx + 38}" y="${yh - 4}" font-size="11" font-weight="700" text-anchor="middle" fill="currentColor">${v.year}년</text>`; }).join('') + '</svg>'
+      + `<div style="font-size:0.82rem"><span style="color:var(--accent)">■</span> 지금 설정(되돌림) &nbsp; <span style="color:#8f9aa6">■</span> 원래 스킬 <span class="muted">· 아래로 길수록 많이 잃은 해</span></div>`;
     // 누적 곡선: 두 줄 (날짜 간격은 무시하고 거래 있던 날짜 순서대로 균등 배치, 두 줄이 같은 세로축)
     const W = 320, H = 130, all = R.curve.concat(S.curve).map(p => p[1]), lo = Math.min(0, ...all), hi = Math.max(0, ...all), y = v => 8 + (hi - v) / (hi - lo || 1) * (H - 16);
     const path = c => c.map((p, i) => `${i ? 'L' : 'M'}${(i / (c.length - 1) * (W - 4) + 2).toFixed(1)},${y(p[1]).toFixed(1)}`).join('');
@@ -3468,16 +3469,16 @@
       <p style="margin:0 0 8px;font-size:1rem"><b>결론: 두 방식 다 2년 반 내내 손해였어요.</b> 지금 설정(되돌림, 목표 약 $25)이 총액은 덜 잃었지만(${usd(R.total.pnl)} vs ${usd(S.total.pnl)}), 거래를 덜 해서예요. 한 번 거래당으로는 ${usd(Math.round(per(R)))} vs ${usd(Math.round(per(S)))}로 비슷해요.</p>
       <div class="etiles"><div class="et"><span>지금 설정(되돌림)</span><b class="${sign(R.total.pnl)}">${usd(R.total.pnl)}</b><small>${R.total.n}번 거래 · 이긴 비율 ${R.total.win.toFixed(0)}%</small></div><div class="et"><span>원래 스킬 규칙</span><b class="${sign(S.total.pnl)}">${usd(S.total.pnl)}</b><small>${S.total.n}번 거래 · 이긴 비율 ${S.total.win.toFixed(0)}%</small></div></div>
       <p class="muted" style="margin:0 0 4px;font-size:0.85rem">손해의 출처: 수수료를 빼기 전엔 거의 본전이었고, 사고팔 때 드는 수수료(한쪽 0.1%)가 손절 폭에 비해 커서 손해가 됐어요.</p>
-      <h3 style="margin:12px 0 2px;font-size:0.92rem">이긴 비율 vs 본전 비율</h3>
+      <h3 style="margin:12px 0 2px;font-size:0.92rem">① 이긴 비율이 본전선을 넘어야 이익이에요</h3>
       ${win(R, '지금 설정 (되돌림, 목표 약 $25)')}${win(S, '원래 스킬 규칙 (첫 돌파, 목표 2배)')}
-      <p class="muted" style="margin:2px 0 0;font-size:0.8rem">작은 목표로 자주 이겨도(59%) 한 번 질 때 크게 잃어서 약 77%는 이겨야 본전이에요.</p>
-      <h3 style="margin:14px 0 2px;font-size:0.92rem">연도별 손익</h3>
-      <div class="erow"><div class="el">지금 설정 (되돌림)</div>${yrs(R)}</div><div class="erow"><div class="el">원래 스킬 규칙</div>${yrs(S)}</div>
-      <h3 style="margin:14px 0 4px;font-size:0.92rem">쌓인 손익 곡선</h3>${curve}
-      <h3 style="margin:14px 0 2px;font-size:0.92rem">거래량 기준별 (되돌림, 첫 돌파 봉 거래량)</h3>
+      <p class="muted" style="margin:2px 0 0;font-size:0.8rem">작은 목표로 자주 이겨도(59%) 한 번 질 때 잃는 돈이 커서, 약 77%는 이겨야 본전이에요. 그래서 막대가 본전선(세로선)에 닿지 못해요.</p>
+      <h3 style="margin:14px 0 2px;font-size:0.92rem">② 해마다 얼마나 잃었나</h3>
+      ${yrChart}
+      <h3 style="margin:14px 0 4px;font-size:0.92rem">③ 잃은 돈이 쌓이는 모양 <small class="muted">(위로 갈수록 이익)</small></h3>${curve}
+      <h3 style="margin:14px 0 2px;font-size:0.92rem">④ 거래량이 많은 날만 골라 사면? <small class="muted">(평소 거래량의 몇 배 이상일 때만 진입)</small></h3>
       ${D.volx.map(v => `<div class="erow"><div class="el">평소의 ${v.x}배 이상 <small class="muted">${v.n}건</small></div>${bar(v.pnl, mxV, `${usd(v.pnl)} <small class="muted">이김 ${v.win.toFixed(0)}% · 본전 ${v.be.toFixed(0)}%</small>`, sign(v.pnl))}</div>`).join('')}
-      <p class="muted" style="margin:2px 0 0;font-size:0.8rem">기준을 높이면 덜 잃는 건 거래가 줄어서예요. 건당 손실은 비슷해요.</p>
-      <p class="muted" style="margin:10px 0 0;font-size:0.8rem">한계: ① 같은 규칙을 최근 43거래일(야후 39건 −$17)에 맞춰 보니 이 데이터(알파카 47건 −$170)와 달라서, 이 백테스트는 <b>참고용</b>이에요. ② 지금 종목 목록으로 과거를 돌려 살아남은 종목만 보는 편향이 있어요. ③ 해마다 새 계좌로 따로 돌렸고 자동 복귀·정지는 껐어요. 되돌림 설정은 최근 43일에서 고른 것이라 그 구간은 낙관적일 수 있어요.</p>
+      <p class="muted" style="margin:2px 0 0;font-size:0.8rem">기준을 높이면 덜 잃는 건 거래 횟수가 줄어서예요. 한 번당 손실은 비슷해요.</p>
+      <p style="margin:12px 0 2px;font-size:0.9rem"><b>믿기 전에 알아둘 것</b></p><p class="muted" style="margin:0;font-size:0.82rem;line-height:1.6">① 같은 규칙을 최근 43거래일(야후 39건 −$17)에 맞춰 보니 이 데이터(알파카 47건 −$170)와 달라서, 이 백테스트는 <b>참고용</b>이에요. ② 지금 종목 목록으로 과거를 돌려 살아남은 종목만 보는 편향이 있어요. ③ 해마다 새 계좌로 따로 돌렸고 자동 복귀·정지는 껐어요. 되돌림 설정은 최근 43일에서 고른 것이라 그 구간은 낙관적일 수 있어요.</p>
       <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">자세한 표 보기</summary>${tbl}</details></section>`;
   }
   // ---- 단타 탭: 금액이라 secret.daytrade (잠금 해제해야 보임). 단타를 안 켰으면 탭 버튼도 숨김
