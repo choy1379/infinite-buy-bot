@@ -17,6 +17,49 @@ class UploadTradeLogs(unittest.TestCase):
             self.assertTrue(u.has_secret(bad))
 
 
+    def test_logs_gzipped_old_kept_and_problems_alerted(self):
+        import gzip
+        import subprocess
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            g = lambda *a, cwd=d: subprocess.run(["git", *a], cwd=cwd, capture_output=True, check=True)
+            g("init", "-q", "--bare", "-b", "main", "origin.git")
+            g("clone", "-q", str(d / "origin.git"), "md")
+            md = d / "md"
+            g("config", "user.email", "t@t", cwd=md)
+            g("config", "user.name", "t", cwd=md)
+            old = md / "trade-logs/us/logs/daytrade.log.2026-12-19"
+            old.parent.mkdir(parents=True)
+            old.write_text("old\n", encoding="utf-8")
+            g("add", ".", cwd=md)
+            g("commit", "-qm", "init", cwd=md)
+            g("push", "-q", "origin", "HEAD:main", cwd=md)
+            st = d / "state"
+            (st / "daytrade").mkdir(parents=True)
+            (st / "daytrade/journal.jsonl").write_text('{"a":1}\n', encoding="utf-8")
+            (st / "daytrade.log.2026-12-19").write_text("old changed\n", encoding="utf-8")
+            (st / "daytrade.log.2026-12-20").write_text("new\n", encoding="utf-8")
+            (st / "krtrade.log.2026-12-20").write_text("password=x\n", encoding="utf-8")
+            u.STATE, u.PROBLEMS[:] = st, []
+            sent = []
+            orig = u.subprocess.run
+            u.subprocess.run = lambda cmd, **k: sent.append(cmd) or orig(["git", "--version"], capture_output=True) if "notify" in cmd else orig(cmd, **k)
+            try:
+                old_argv, sys.argv = sys.argv, ["x", str(md)]
+                self.assertEqual(u.run(), 0)
+            finally:
+                sys.argv, u.subprocess.run = old_argv, orig
+            logs = md / "trade-logs/us/logs"
+            self.assertEqual(old.read_text(encoding="utf-8"), "old\n")  # 이미 올린 파일은 그대로
+            self.assertFalse((logs / "daytrade.log.2026-12-19.gz").exists())
+            self.assertEqual(gzip.decompress((logs / "daytrade.log.2026-12-20.gz").read_bytes()), (st / "daytrade.log.2026-12-20").read_bytes())
+            self.assertTrue((md / "trade-logs/us/journal.jsonl").exists())  # jsonl 은 압축 안 함
+            self.assertFalse((md / "trade-logs/kr/logs/krtrade.log.2026-12-20.gz").exists())
+            self.assertEqual(len(sent), 1)
+            self.assertIn("krtrade.log.2026-12-20", sent[0][-1])
+            self.assertNotIn("password", sent[0][-1])
+
+
 class DailyLog(unittest.TestCase):
     def test_daytrade_log_is_timed(self):
         import logging
