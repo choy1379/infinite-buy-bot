@@ -19,7 +19,8 @@
   .of-led.off { background: #161a28; }   /* 장중(봇이 지켜볼 때)만 켜짐 */
   .of-led span { flex: none; white-space: nowrap; color: #8ff0a4; font: 700 clamp(8px, 1.5vw, 13px)/1 ui-monospace, monospace; animation: px-led var(--dur, 30s) linear infinite; }
   @media (max-width: 560px) { .of-tags span { font-size: 12px; padding: 1px 3px; } }
-  .of-tags span.work::before { content: "●"; color: #8ff0a4; font-size: 8px; margin-right: 3px; vertical-align: 1px; }   /* 근무 중 표시 (쉬는 사람은 그대로) */
+  .of-tags span.work { box-shadow: 0 0 0 2px #e5383b; }
+  .of-tags span.work::before { content: "●"; color: #ff5a5f; font-size: 9px; margin-right: 3px; vertical-align: 1px; }   /* 모니터에 차트가 도는 사람만 빨강 (쉬는 사람은 그대로) */
   .of-scene.cut .of-led { left: 21.36%; top: 53.46%; width: 15.45%; height: 3.08%; box-shadow: none; }   /* 단면: 회의 공간 전광판 그림(CUT_F.led) 화면 칸 (94,139 68×8) */
   .of-scene.cut.narrow .of-led { left: 39.17%; top: 51.73%; width: 28.33%; height: 1.54%; }   /* 좁은 화면: 4줄로 접은 장면 (cutDraw) */
   .cut-zone .z0 { left: 7.5%; top: 3%; } .cut-zone .z1 { left: 7.5%; top: 53%; } .cut-zone .z2 { left: 58%; top: 53%; }
