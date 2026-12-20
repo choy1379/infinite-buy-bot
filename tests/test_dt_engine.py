@@ -1917,7 +1917,8 @@ class GapEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         # 장부 4440 × 0.997 ÷ 50.10 = 88주, 손절 SOXX 100 × 1.015 = 101.5, 환산 50.10 × (1 − 3 × 1.5/103)
         self.assertEqual((p.symbol, p.qty, p.entry, p.target), ("SOXL", 88, D("50.10"), D("0")))
         self.assertEqual((p.ref_symbol, D(p.ref_stop), p.ref_side, p.stop), ("SOXX", D("101.5"), 1, D("47.91")))
-        self.assertEqual(datetime.fromisoformat(p.flat_by), et(15, 55))
+        self.assertEqual(datetime.fromisoformat(p.flat_by), et(15, 59))
+        self.assertEqual(datetime.fromisoformat(p.stop_until), et(15, 59))
         self.assertEqual(eng.state["day"]["gap"]["gapPct"], "3.00")
         self.assertTrue(any("손절 SOXX" in x for x in self.cap.titles()))
         self.toss.prices.update({"SOXX": D("101.6"), "SOXL": D("40")})  # ETF 환산 손절 아래라도 SOXX 기준이 아니면 안 판다
@@ -1930,12 +1931,24 @@ class GapEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         self.at(et(10, 31, 5))
         self.assertEqual(len(self.broker.entered), 1)  # 하루 한 번
 
-    def test_held_until_1555(self):
+    def test_held_until_1559(self):
         eng = self._go()
         self.toss.prices["SOXL"] = D("55")
         self.assertLess(eng.cash(), D("50"))  # 15:00 1시간 규칙이 쓸 현금: 갭이 장부를 거의 다 쓰고 있음 (스킬 size 가 0주)
         self.at(et(15, 0, 5))
         self.at(et(15, 55))
+        self.assertEqual(len(eng.positions), 1)  # 15:55 에는 아직 안 판다
+        self.toss.prices["SOXX"] = D("101.4")    # 15:55~15:59 사이에도 SOXX 손절 감시는 계속
+        self.at(et(15, 57))
+        self.assertEqual([t["reason"] for t in eng.ledger.trades], ["stop"])
+
+    def test_gap_flat_at_1559(self):
+        eng = self._go()
+        self.toss.prices["SOXL"] = D("55")
+        self.at(et(15, 55))
+        self.at(et(15, 58, 55))
+        self.assertEqual(len(eng.positions), 1)  # 15:59 전에는 안 판다
+        self.at(et(15, 59))
         self.assertEqual([t["reason"] for t in eng.ledger.trades], ["flat"])
 
     def test_gap_down_against_macd_no_trade(self):

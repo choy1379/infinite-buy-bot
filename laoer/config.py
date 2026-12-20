@@ -119,7 +119,7 @@ class DaytradeConfig:
     retest_min_volume_x: float = 1.5
     retest_until: str = "12:00"
     # 갭 따라가기 (2026-12-20 사용자 결정, entry_mode 와 따로 켬): 09:30 SOXX 시가가 전날 종가 대비 ±2% 이상이고 전날 일봉
-    # MACD 방향과 같으면 09:31 에 위로는 SOXL·아래로는 SOXS 를 산다. 손절 = SOXX 가 갭 절반을 되돌리면, 15:55 정리, 하루 1번.
+    # MACD 방향과 같으면 09:31 에 위로는 SOXL·아래로는 SOXS 를 산다. 손절 = SOXX 가 갭 절반을 되돌리면, 15:59 정리, 하루 1번.
     # gap_risk_limits=true 면 스킬 위험 한도(1R·주문 상한·비중·하루 손실), false 면 그때 단타 장부 현금 전부. 근거:
     # market-data analysis-soxl-daytrade-1m-2026-12-20.txt, analysis-lasthour-gap-mix-2026-12-20.txt
     gap_follow: bool = False
