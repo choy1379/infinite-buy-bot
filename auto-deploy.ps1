@@ -39,6 +39,25 @@ function Test-ProcAlive($name) {   # state\<name>.pid 의 프로세스가 살아
     return [bool]($c -and $c -match 'laoer' -and $c -match $name)
 }
 
+# 모의 실험실: 실전 재시작 뒤, 지금 돌고 있는 모의(state-paper\<이름>\daytrade.pid)만 새 코드로 다시 켠다.
+# 일부러 멈춘 모의는 그대로 둔다. 실패해도 실전 재시작 결과·알림에는 영향 없음 (기록만).
+function Restart-Paper {
+    try {
+        foreach ($n in 'retest', 'lasthour') {
+            $f = Join-Path $root "state-paper\$n\daytrade.pid"
+            if (-not (Test-Path $f)) { continue }
+            $id = [int](Get-Content $f -Raw).Trim()
+            $c = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue).CommandLine
+            if (-not ($c -and $c -match 'laoer' -and $c -match 'paper-lab')) { continue }
+            & (Join-Path $root 'paper-lab.ps1') restart $n *> $null
+            Start-Sleep -Seconds 5
+            $nid = [int](Get-Content $f -Raw).Trim()
+            $nc = (Get-CimInstance Win32_Process -Filter "ProcessId=$nid" -ErrorAction SilentlyContinue).CommandLine
+            if ($nc -and $nc -match 'paper-lab') { Write-Log "모의 $n 재시작 완료" } else { Write-Log "모의 $n 재시작 확인 실패 (실전과 무관)" }
+        }
+    } catch { Write-Log "모의 재시작 오류 (실전과 무관): $_" }
+}
+
 # 결과: '' = 성공, 'tecl' = TECL 봇이 안 켜짐, 그 밖 = TECL 은 켜졌는데 안 켜진 단타 (켜져 있어야 하는 것만):
 # 'daytrade'(미장) / 'krtrade'(국장) / 'daytrade krtrade'. 시장마다 따로 확인하고 따로 다시 켠다.
 function Restart-Bots($short) {
@@ -49,7 +68,7 @@ function Restart-Bots($short) {
         if (Test-BotAlive) { $up = $true; break }
         Write-Log "재시작 확인 실패 ($short, $try 번째)"
     }
-    if (-not $up) { return 'tecl' }
+    if (-not $up) { Restart-Paper; return 'tecl' }
     $down = @()
     foreach ($name in 'daytrade', 'krtrade') {
         & py -3 -m laoer $name --enabled-check *> $null
@@ -62,6 +81,7 @@ function Restart-Bots($short) {
         }
         if (-not (Test-ProcAlive $name)) { $down += $name }
     }
+    Restart-Paper
     return ($down -join ' ')
 }
 function Get-DownNote($fail) {
