@@ -152,9 +152,17 @@ def step(state: dict, pub) -> tuple[dict | None, str]:
         u = collect(state)
     except Exception as e:
         return None, f"ccusage 오류: {e}"[:80]
+    body = json.dumps(u, ensure_ascii=False).encode("utf-8")
+    try:  # moonz 가 GitHub 캐시(5분) 없이 바로 읽는 사본 (올리기 설정과 무관)
+        d = ROOT / "state" / "live"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "usage.json.tmp").write_bytes(body)
+        (d / "usage.json.tmp").replace(d / "usage.json")
+    except OSError:
+        pass
     if pub:
         try:
-            pub.put(json.dumps(u, ensure_ascii=False).encode("utf-8"), "usage")
+            pub.put(body, "usage")
         except Exception as e:
             return u, f"대시보드 올리기 실패: {e}"[:80]
     return u, ""

@@ -21,7 +21,7 @@
         if (mr.ok) { morning = await mr.json(); morningFail = false; } else if (!morning) morningFail = true;
       } catch (e) { if (!morning) morningFail = true; }
       try {   // Claude 사용량: 없어도 나머지 화면은 그대로 (카드는 숨김)
-        const ur = await fetch(`${source('usage-data', 'usage.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        const ur = await liveJson('usage-data', 'usage.json');
         if (ur.ok) usage = await ur.json();
       } catch (e) {}
       try {   // 주간 점검(제안만): 없어도 나머지 화면은 그대로 (카드는 숨김)

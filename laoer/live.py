@@ -32,6 +32,7 @@ from .market import Market
 log = logging.getLogger(__name__)
 
 PAGE = Path(__file__).resolve().parents[1] / "index.html"
+LIVE_FILES = ("infra.json", "usage.json")  # /live/<이름> 으로 state/live/ 안 이 두 파일만 그대로 내줌 (GitHub 캐시 5분 없이 30~60초 갱신). 다른 이름은 404
 BOOK_EXTRA = ("SOXL",)  # 대시보드 호가 카드 탭으로 같이 보는 종목 (/api/orderbook?symbol=SOXL)
 
 
@@ -94,10 +95,12 @@ class LiveServer:
         account_ttl: float = 30.0,
         daytrade=None,
         daytrade_ttl: float = 5.0,
+        live_dir: Path | None = None,
         opener: urllib.request.OpenerDirector | None = None,
         clock=time.monotonic,
     ):
         self.symbol = symbol
+        self.live_dir = live_dir
         self.page = page
         self.dashboard_url = dashboard_url
         self._opener = opener or urllib.request.build_opener()
@@ -179,6 +182,11 @@ class LiveServer:
                         self._json(200, cache.get(), cors=True)
                     except Exception as e:
                         self._json(502, {"error": str(e)}, cors=True)
+                elif path.startswith("/live/") and path[6:] in LIVE_FILES and server.live_dir:  # 이름이 목록과 정확히 같을 때만 (경로 조합 입력 없음)
+                    try:
+                        self._send(200, (server.live_dir / path[6:]).read_bytes(), "application/json; charset=utf-8", cors=True)
+                    except OSError:
+                        self._json(404, {"error": "not ready"}, cors=True)
                 elif path == "/dashboard.json":
                     if not server.dashboard_url:
                         self._json(404, {"error": "config.toml 에 [dashboard] 설정이 없습니다"})

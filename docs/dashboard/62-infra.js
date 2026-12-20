@@ -74,7 +74,7 @@
     if (!el('inf-scene') || document.hidden) { infTimer = setTimeout(loadInfra, 30000); return; }
     if (infra && !infFresh) renderInfra();   // 저장해 둔 이전 값 먼저
     if (DEMO) { infra = infra || demoInfra(); infFresh = true; if (!usage) usage = { limits: [{ name: '현재 세션', pct: 42 }] }; }
-    else try { const r = await fetch(`${source('infra-data', 'infra.json')}?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) { infra = await r.json(); infFresh = true; try { localStorage.setItem(INF_LAST, JSON.stringify(infra)); } catch (e) {} } } catch (e) {}
+    else try { const r = await liveJson('infra-data', 'infra.json'); if (r.ok) { infra = await r.json(); infFresh = true; try { localStorage.setItem(INF_LAST, JSON.stringify(infra)); } catch (e) {} } } catch (e) {}
     renderInfra();
     infTimer = setTimeout(loadInfra, 30000);
   }

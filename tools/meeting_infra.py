@@ -184,6 +184,14 @@ def publisher():
     return GitHubPublisher(token, cfg.get("repo", "choy1379/infinite-buy-bot"), BRANCH, FILE)
 
 
+def write_live(body: bytes, name: str = "infra.json") -> None:
+    d = ROOT / "state" / "live"
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / f"{name}.tmp"
+    tmp.write_bytes(body)
+    tmp.replace(d / name)  # 읽는 쪽이 반쯤 쓴 파일을 보지 않게
+
+
 def main():
     if "--once" in sys.argv:
         print(json.dumps(collect(), ensure_ascii=False, indent=1))
@@ -200,7 +208,9 @@ def main():
         sys.exit("config.toml [dashboard] 토큰이 없어 올릴 수 없습니다")
     while True:
         try:
-            pub.put(json.dumps(collect(), ensure_ascii=False).encode("utf-8"), "infra")
+            body = json.dumps(collect(), ensure_ascii=False).encode("utf-8")
+            write_live(body)  # moonz 가 GitHub 캐시(5분) 없이 바로 읽는 사본
+            pub.put(body, "infra")
         except Exception as e:
             print(f"올리기 실패: {str(e)[:80]}", flush=True)
         time.sleep(INTERVAL)

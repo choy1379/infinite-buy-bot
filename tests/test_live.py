@@ -1,10 +1,12 @@
 """실시간 호가 페이지 서버: 경로, 캐시, 오류 처리."""
 
 import json
+import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from laoer.dashboard import decrypt, live_account_fetcher
 from laoer.live import LiveServer, _Cache, orderbook_payload
@@ -192,6 +194,21 @@ class ServerTest(unittest.TestCase):
             self.opener.open(f"http://127.0.0.1:{self.srv.port}/api/daytrade", timeout=5)
         self.assertEqual(cm.exception.code, 404)
 
+    def test_live_files_only_listed_names(self):
+        d = Path(tempfile.mkdtemp())
+        (d / "infra.json").write_bytes(b'{"at": "x"}')
+        (d / "secret.json").write_bytes(b"no")
+        srv = LiveServer(self.toss, "TECL", host="127.0.0.1", port=0, clock=self.clock, market=self.market, live_dir=d).start()
+        try:
+            get = lambda p: urllib.request.urlopen(f"http://127.0.0.1:{srv.port}{p}", timeout=5)
+            self.assertEqual(json.loads(get("/live/infra.json").read()), {"at": "x"})
+            for bad, code in (("/live/usage.json", 404), ("/live/secret.json", 404), ("/live/..%5Cconfig.toml", 404), ("/live/", 404)):  # 목록 밖·파일 없음
+                with self.assertRaises(urllib.error.HTTPError) as cm:
+                    get(bad)
+                self.assertEqual(cm.exception.code, code)
+        finally:
+            srv.close()
+
     def test_orderbook_error_is_502(self):
         self.toss.fail = RuntimeError("403 IP")
         status, _, body = self.get("/api/orderbook")
@@ -223,6 +240,7 @@ class StartLiveTest(unittest.TestCase):
         cfg = SimpleNamespace(
             symbol="TECL", dashboard=None,
             live=SimpleNamespace(host="127.0.0.1", port=0, tunnel=False, public_url=""),
+            run=SimpleNamespace(state_dir=Path(tempfile.mkdtemp())),
         )
         return cfg, SimpleNamespace(toss=FakeToss())
 

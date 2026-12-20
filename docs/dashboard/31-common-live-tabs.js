@@ -5,6 +5,11 @@
   //      봇이 Cloudflare 터널을 켜 두면 그 주소가 잠금 칸에 실려 와서, 잠금 해제하면 자동으로 그 주소를 씀.
   const ON_PAGES = /\.github\.io$/i.test(location.hostname);
   const LIVE_PARAM = new URLSearchParams(location.search).get('live');
+  // 봇 PC 주소(moonz 등)에서 보면 서버 PC 의 사본(/live/<이름>)을 먼저 읽고, 안 되면 GitHub 브랜치 파일 (GitHub 캐시 5분 때문)
+  async function liveJson(branch, file) {
+    if (!ON_PAGES && !DEMO) try { const r = await fetch(`${LIVE}live/${file}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(5000) }); if (r.ok) return r; } catch (e) {}
+    return fetch(`${source(branch, file)}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  }
   const liveBase = b => `${(b || 'http://localhost:8765').replace(/\/+$/, '')}/`;
   let LIVE = (() => {
     if (!ON_PAGES) return '';
