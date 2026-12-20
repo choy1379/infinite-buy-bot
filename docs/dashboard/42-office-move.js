@@ -39,6 +39,7 @@
     cv.dataset.drawn = String(cv.clientWidth);   // 폭이 바뀌면(화면 회전) 동작 줄이기에서도 이름표 다시 놓음
   }
   requestAnimationFrame(ofLoop);
+  if (OF_TD) tdLoad();   // 그림 받기를 첫 그리기 기다리지 않고 페이지 열 때 바로 (국장 탭을 처음 열 때 한참 비어 보이던 것)
   // 자리로 가기. 다른 사람이 서 있거나 가려는 칸은 돌아감
   function ofGo(ch, [c, r, face, pose, prop = ''], walk = true) {
     Object.assign(ch, { goal: [c, r], face, pose, prop });

@@ -89,7 +89,7 @@
     clearTimeout(dtTimer);
     if (DEMO || document.hidden || el('tab-daytrade').hidden || !data || !data.daytrade) return;
     try {
-      const res = await fetch(`${LIVE}api/daytrade?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${LIVE}api/daytrade?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
       if (res.status === 404) return;   // 봇 PC 페이지/터널이 아님 → 올려둔 기록만
       const j = await res.json();
       if (res.ok && j && Array.isArray(j.trades)) {

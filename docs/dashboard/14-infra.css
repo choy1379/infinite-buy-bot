@@ -24,3 +24,4 @@
   .inf-nums div { padding: 6px; box-shadow: 0 0 0 2px var(--frame); text-align: center; } .inf-nums b { display: block; font-size: 1.3rem; font-family: ui-monospace, monospace; } .inf-nums small { color: var(--muted, #7d8590); }
   .inf-nums div.bad b { color: #f85149; }
   .if-row.r5 .ifc.has { flex-direction: column; align-items: flex-start; gap: 2px; } .if-row.r5 .ifi { width: 48px; }
+  @media (max-width: 500px) { .ifa { flex: 0 0 100%; text-align: center; font-size: 0; line-height: 1; } .ifa::before { content: '↓'; font-size: 1rem; } }   /* 좁은 화면: 칸이 아래로 쌓이므로 화살표도 아래 방향·한 줄 (혼자 옆에 뜨지 않게) */

@@ -3,7 +3,9 @@
   const INF_STEPS = ['접수', '토론', '결론', '승인', '처리', '완료'];
   const INF_KIND = { debate: '토론', duet: '작업', muse: '감사', etc: '' };
   const INF_STALE = 5 * 60000;
-  let infra = null, infTimer = null;
+  // 마지막으로 받은 값을 브라우저에 두고 먼저 보여줌 (공개 저장소 응답이 20초 넘게 걸려도 '불러오는 중' 대신 이전 값, 뒤에서 갱신). 질문 글은 원래 없음
+  const INF_LAST = 'ibb-infra-last';
+  let infra = (() => { try { const v = JSON.parse(localStorage.getItem(INF_LAST)); return v && v.at ? v : null; } catch (e) { return null; } })(), infTimer = null, infFresh = false;
   const infStale = () => !infra || Date.now() - Date.parse(infra.at) > INF_STALE;
   function infWho() {   // 사람별 말풍선 글과 색 (stale 이면 모두 회색 '멈춤')
     const I = infra || {}, n = v => Number(v) || 0;
@@ -35,9 +37,10 @@
   const INF_SHOW = true;
   function infraHtml() {
     if (!INF_SHOW) return '';   // data-sig 가 늘 같아 dtPaint 가 다시 안 그림(캔버스 유지). 글·그림은 renderInfra 가 채움
-    if (!infra && !infTimer) setTimeout(loadInfra, 0);
+    if (!infTimer) setTimeout(loadInfra, 0);
+    else if (infra) setTimeout(renderInfra, 0);   // 이미 받은(또는 저장해 둔) 값이 있으면 응답 기다리지 않고 바로 그림
     return `<section class="card" id="dt-infra" data-sig="infra" aria-label="인프라룸, AI 회의실 상태"><details id="infFold"${infOpen() ? ' open' : ''}>
-      <summary class="db-sum"><h2 style="margin:0;display:inline">인프라룸 · 회의실 상태</h2> <small class="muted" id="inf-sum">불러오는 중</small></summary>
+      <summary class="db-sum"><h2 style="margin:0;display:inline">인프라룸 · 회의실 상태</h2> <small class="muted" id="inf-sum">${infra ? '이전 값 · 갱신 중' : '불러오는 중'}</small></summary>
       <p class="src">AI 회의실(서버 PC)이 지금 어떻게 돌아가는지 · 질문 제목·내용은 안 나오고 번호·단계·숫자만 보여요</p>
       <div class="inf"><div class="inf-scene" id="inf-scene" role="img" aria-label="AI 회의실 전체 구성도"></div><div class="inf-side" id="inf-side"></div></div>
     </details></section>`;
@@ -58,7 +61,7 @@
   function renderInfra() {
     if (!el('inf-scene')) return;
     const sm = el('inf-sum'), T = infra && infra.today, n = v => Number(v) || 0;
-    if (sm) sm.textContent = !infra ? '상태 못 받음' : infStale() ? '갱신 멈춤' : `승인 대기 ${n(infra.duet && infra.duet.approvals)} · 실패 ${n(T && T.failed)} · 눌러서 접기/펼치기`;
+    if (sm) sm.textContent = !infra ? '상태 못 받음' : !infFresh ? '이전 값 · 갱신 중' : infStale() ? '갱신 멈춤' : `승인 대기 ${n(infra.duet && infra.duet.approvals)} · 실패 ${n(T && T.failed)} · 눌러서 접기/펼치기`;
     infSide(); infScene();
   }
   function demoInfra() {
@@ -69,8 +72,9 @@
   async function loadInfra() {
     clearTimeout(infTimer);
     if (!el('inf-scene') || document.hidden) { infTimer = setTimeout(loadInfra, 30000); return; }
-    if (DEMO) { infra = infra || demoInfra(); if (!usage) usage = { limits: [{ name: '현재 세션', pct: 42 }] }; }
-    else try { const r = await fetch(`${source('infra-data', 'infra.json')}?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) infra = await r.json(); } catch (e) {}
+    if (infra && !infFresh) renderInfra();   // 저장해 둔 이전 값 먼저
+    if (DEMO) { infra = infra || demoInfra(); infFresh = true; if (!usage) usage = { limits: [{ name: '현재 세션', pct: 42 }] }; }
+    else try { const r = await fetch(`${source('infra-data', 'infra.json')}?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) { infra = await r.json(); infFresh = true; try { localStorage.setItem(INF_LAST, JSON.stringify(infra)); } catch (e) {} } } catch (e) {}
     renderInfra();
     infTimer = setTimeout(loadInfra, 30000);
   }

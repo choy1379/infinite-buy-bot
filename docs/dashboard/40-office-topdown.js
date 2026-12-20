@@ -89,8 +89,8 @@
   const OF_KR = { want: null, chars: null, cat: null, talk: [], ny: ["", 0, ""], ph: "", t: 0, tz: 'Asia/Seoul' };
   let OF = OF_US;
   (() => {   // 그림을 다 받으면 그리기 시작. 못 받으면 캔버스만 숨고 아래 목록은 그대로
-    const names = ['office', 'pc_front_off', 'pc_front_on_1', 'pc_front_on_2', 'pc_front_on_3', 'pc_side', ...DESKS.map((_, i) => `characters/char_${i}`), ...(OF_CUT ? ['cutaway/wall', 'cutaway/desk', 'cutaway/furniture', 'cutaway/cast'] : [])];   // 단면 그림은 단면일 때만 받음
-    let left = names.length;
+    const names = OF_TD ? [] : ['office', 'pc_front_off', 'pc_front_on_1', 'pc_front_on_2', 'pc_front_on_3', 'pc_side', ...DESKS.map((_, i) => `characters/char_${i}`), ...(OF_CUT ? ['cutaway/wall', 'cutaway/desk', 'cutaway/furniture', 'cutaway/cast'] : [])];   // 단면 그림은 단면일 때만 받음
+    let left = names.length; if (!left) OF_US.ready = true;
     names.forEach(n => { const im = new Image(); im.onload = () => { if (!--left) OF_US.ready = true; };
       im.onerror = () => { OF_US.fail = true; document.querySelectorAll('.of-scene, .of-sky').forEach(s => { s.hidden = true; }); }; im.src = n === 'characters/char_5' ? OF_RISK_ART : n === 'characters/char_3' ? (OF_CUT || OF_TD ? OF_KAGURA_SIT : OF_KAGURA_ART) : `${OF_ART}${n}.png`; OF_IMG[n] = im; });
   })();
@@ -272,7 +272,7 @@
     let left = names.length;
     names.forEach(n => { const im = TD_IM[n] = new Image();
       im.onload = () => { if (!--left) { TD_OK = true; ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; }); } };
-      im.onerror = () => document.querySelectorAll('.of-scene').forEach(s => { s.hidden = true; });
+      im.onerror = () => document.querySelectorAll('.of-scene').forEach(s => { s.hidden = true; if (!s.nextElementSibling || !s.nextElementSibling.classList.contains('of-fail')) s.insertAdjacentHTML('afterend', '<p class="of-fail muted" style="margin:6px 0">그림을 못 불러왔어요 (아래 목록은 그대로 보여요)</p>'); });
       im.src = `${OF_ART}topdown/v2/${n === 'analyst' && TD_NEW_ANALYST ? 'analyst-new' : n}.png`; });   // 새 애널리스트 시트 = 나노바나나 시안 기반 (analyst.png 는 예전 것)
   }
   function tdBg() {   // 바닥·벽·러그 (안 바뀌는 것만 한 번 그려 둠)
@@ -386,7 +386,7 @@
     TD_ITEMS.forEach(([s, x, y, key]) => list.push([key, () => g.drawImage(I[s], x, y)]));
     OF_SEAT.forEach(([c, r], i) => {
       const [dx, dy] = [c * 16 - 64, r * 16 - 144], glow = cutGlow(OF.want[i]);   // 모니터 = 봇 상태 (단면과 같은 표). 일하지 않으면 화면이 어두움
-      const ch = OF.chars[i], play = OF.want[i].at === 'life' && ch && !ch.path.length && tdAt(ch, [OF_SEAT[i]]);   // 쉬는 시간에 자기 책상에 앉음 → 게임 화면
+      const ch = OF.chars[i], play = OF.want[i]?.at === 'life' && ch && !ch.path.length && tdAt(ch, [OF_SEAT[i]]);   // 쉬는 시간에 자기 책상에 앉음 → 게임 화면
       list.push([dy + 128.1, () => { [...TD_SCR, ...(TD_DESKS[TD_DESK.findIndex(d => d[0] === dx && d[1] === dy)] === 'desk-trader' ? [[[57, -22], [94, -22], [94, 2], [57, 2]]] : [])].forEach((q, k) => {
         const p = q.map(([a, b]) => [dx + a, dy + b]), up = n => p.map(([a, b], j) => [a, j > 1 ? b - n : b]);   // 아래 3px 는 상태 줄
         const clip = pts => { g.beginPath(); pts.forEach(([a, b]) => g.lineTo(a, b)); g.closePath(); };

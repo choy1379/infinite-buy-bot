@@ -1,11 +1,11 @@
   // ---- 아침 신문: 미국장 아침 요약. 봇과 무관하게 GitHub Actions 가 평일 한국 6:40·19:05 무렵 morning.json 을 올림. 없는 값은 '확인 못함'
-  let morning = null;
+  let morning = null, morningFail = false;
   const NEWS_TAG = { earnings: '실적', analyst: '애널리스트', deal: '거래', halt: '거래정지', regulatory: '규제', macro: '거시', capital: '자금', legal: '소송', guidance: '가이던스', management: '경영진' };
   function renderPaper() {
     const box = el('paper');
     if (!box) return;
     const M = morning, NA = '<span class="na">확인 못함</span>', now = Date.now();
-    if (!M) { box.innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">아직 아침 요약이 없어요 (평일 한국 6:40·19:05 무렵 올라와요)</p>'; return; }
+    if (!M) { box.innerHTML = `<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">${morningFail ? '불러오기 실패 (1분 뒤 다시 시도해요)' : '아직 아침 요약이 없어요 (평일 한국 6:40·19:05 무렵 올라와요)'}</p>`; return; }
     const val = q => num(q.close) === null ? NA : q.symbol === '^TNX' ? `${num(q.close).toFixed(2)}%` : num(q.close).toLocaleString('en-US', { maximumFractionDigits: 2 });
     const chg = q => { if (num(q.pct) === null) return '';
       if (q.symbol === '^TNX') { const bp = (num(q.close) - num(q.prev)) * 100; return `<span class="${sign(bp)}">${bp >= 0 ? '+' : ''}${bp.toFixed(0)}bp</span>`; }
@@ -24,7 +24,7 @@
 
   function render() {
     if (!data) return;
-    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); renderPaper(); renderUsage();
+    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); try { renderPaper(); } catch (e) { el('paper').innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">불러오기 실패 (그리는 중 오류)</p>'; } renderUsage();
     updateLed(); tickClock();
   }
 

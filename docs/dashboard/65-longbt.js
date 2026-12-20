@@ -35,5 +35,5 @@
       ${D.volx.map(v => `<div class="erow"><div class="el">평소의 ${v.x}배 이상 <small class="muted">${v.n}건</small></div>${bar(v.pnl, mxV, `${usd(v.pnl)} <small class="muted">이김 ${v.win.toFixed(0)}% · 본전 ${v.be.toFixed(0)}%</small>`, sign(v.pnl))}</div>`).join('')}
       <p class="muted" style="margin:2px 0 0;font-size:0.8rem">기준을 높이면 덜 잃는 건 거래 횟수가 줄어서예요. 한 번당 손실은 비슷해요.</p>
       <p class="muted" style="margin:10px 0 0;font-size:0.78rem">숫자 출처: market-data results/easy-summary-2026-12-19.json (미장 스킬 기준, 되돌림만 12-19 사용자 결정 예외). 이긴 비율·본전선 모두 이 685거래일 안의 거래(되돌림 ${R.total.n}건, 원래 스킬 ${S.total.n}건)에서 계산했고, 본전선은 평균 손실 ÷ (평균 이익 + 평균 손실)이에요. 최근 43일만 본 값(77~78%)과 거의 같아요.</p><p style="margin:12px 0 2px;font-size:0.9rem"><b>믿기 전에 알아둘 것</b></p><p class="muted" style="margin:0;font-size:0.82rem;line-height:1.6">① 같은 규칙을 최근 43거래일(야후 39건 −$17)에 맞춰 보니 이 데이터(알파카 47건 −$170)와 달라서, 이 백테스트는 <b>참고용</b>이에요. ② 지금 종목 목록으로 과거를 돌려 살아남은 종목만 보는 편향이 있어요. ③ 해마다 새 계좌로 따로 돌렸고 자동 복귀·정지는 껐어요. 되돌림 설정은 최근 43일에서 고른 것이라 그 구간은 낙관적일 수 있어요.</p>
-      <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">자세한 표 보기</summary>${tbl}</details></section>`;
+      <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">장기 백테스트 숫자 표</summary>${tbl}</details></section>`;
   }

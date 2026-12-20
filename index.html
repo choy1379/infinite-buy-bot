@@ -337,6 +337,7 @@
     .wtab tr { display: grid; grid-template-columns: auto minmax(70px, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
     .wtab td { display: block; border: 0; padding: 0; min-width: 0; }
     .wtab td.why { grid-column: 1 / -1; }
+    .wtab td:nth-child(4) { white-space: nowrap; text-align: right; padding-right: 4px; }   /* 거래량 '0.28배 / 1.0배' 가 두 줄로 꺾이거나 오른쪽 끝에 붙지 않게 */
     .wtab svg { width: 84px; height: auto; }
   }
   .cal-cell { border: 0; background: var(--soft); border-radius: 10px; }
@@ -379,6 +380,8 @@
   .perp { text-align: right; line-height: 1.35; font-size: 0.9rem; }
   .perp small { color: var(--muted); font-size: 0.78rem; }
   .perp b { font-weight: 600; }
+  #tabbar button.off { opacity: .5; }
+  .office .coins span { background: #fff8e7; color: #1f2a44; padding: 1px 6px; }   /* 벽돌 배경 위에서도 읽히게 밝은 바탕 */
   .ticker { margin: -12px 0 0; overflow: hidden; font-size: 0.88rem; color: var(--muted); white-space: nowrap;
     mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
   .ticker .track { display: inline-flex; animation: marquee var(--dur, 30s) linear infinite; }
@@ -486,6 +489,7 @@
   .room .shelf > div:first-child, .room .shelf > div:last-child { height: 8px; background: #8a5a3a; }
   .room .books { display: flex; gap: 4px; align-items: end; padding: 0 4px; height: 20px; }
   .room .books i { width: 9px; }
+  .room .led, .of-led { mask-image: linear-gradient(90deg, transparent, #000 18px, #000 calc(100% - 18px), transparent); }   /* 전광판 양끝 잘린 글자 흐림 */
   .room .led { position: absolute; left: 0; right: 0; bottom: 16px; height: 28px; background: #0f1a33; overflow: hidden; display: flex; align-items: center; }
   .room .led > span { white-space: nowrap; display: inline-block; color: #c3cde3; font-weight: 500; font-size: 14px; line-height: 28px; animation: px-led var(--dur, 30s) linear infinite; }
   .room .led .li::after { content: "│"; margin: 0 16px; color: #4a5a80; }
@@ -548,6 +552,7 @@
   .cut-key { margin: 0 4px; font-size: 0.875rem; font-weight: 600; color: var(--ink); }
   .of-scene.td { max-width: 1280px; }   /* 탑다운 (?topdown=1): 데스크톱은 넓게 */
   .td .cut-zone .z0 { left: 1.2%; top: 31%; } .td .cut-zone .z1 { left: 63%; top: 2%; } .td .cut-zone .z2 { left: 63%; top: 49.4%; }   /* 화분을 피한 자리: 화분 아래 바닥, 벽 위쪽 */
+  @media (max-width: 560px) { .td .cut-zone .z2 { top: auto; bottom: 1.5%; left: 60%; } }   /* 좁은 화면: 소파에 앉은 사람 이름표와 안 겹치게 휴게 공간 라벨을 아래 모서리로 */
   .of-scene.td canvas { image-rendering: auto; }   /* 줄여서 보여 주는 화면이 대부분 */
   .of-scene.td .of-led { left: 70.9%; top: 13.4%; width: 12.6%; height: 2.6%; box-shadow: none; }   /* 회의실 차트 화면 (TD_ITEMS chart 860,4) */
   .td-wx { margin: 0 4px; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -655,6 +660,7 @@
   .inf-nums div { padding: 6px; box-shadow: 0 0 0 2px var(--frame); text-align: center; } .inf-nums b { display: block; font-size: 1.3rem; font-family: ui-monospace, monospace; } .inf-nums small { color: var(--muted, #7d8590); }
   .inf-nums div.bad b { color: #f85149; }
   .if-row.r5 .ifc.has { flex-direction: column; align-items: flex-start; gap: 2px; } .if-row.r5 .ifi { width: 48px; }
+  @media (max-width: 500px) { .ifa { flex: 0 0 100%; text-align: center; font-size: 0; line-height: 1; } .ifa::before { content: '↓'; font-size: 1rem; } }   /* 좁은 화면: 칸이 아래로 쌓이므로 화살표도 아래 방향·한 줄 (혼자 옆에 뜨지 않게) */
   /* 아침 신문: 미국장 아침 요약 (GitHub Actions 가 morning-data 브랜치에 올리는 morning.json) */
   .paper { background: #f4ecd8; color: #2a241a; }
   .paper .mast { text-align: center; border-bottom: 4px double #2a241a; padding-bottom: 6px; margin-bottom: 10px; }
@@ -694,7 +700,7 @@
 
   <div class="tabrow">
   <div class="tabs" role="tablist" aria-label="화면" id="tabbar">
-    <button type="button" role="tab" id="tabbtn-daytrade" aria-controls="tab-daytrade" aria-selected="false" hidden>단타</button>
+    <button type="button" role="tab" id="tabbtn-daytrade" aria-controls="tab-daytrade" aria-selected="false">단타</button>
     <button type="button" role="tab" id="tabbtn-bot" aria-controls="tab-bot" aria-selected="true">무한매수</button>
     <button type="button" role="tab" id="tabbtn-market" aria-controls="tab-market" aria-selected="false">시장</button>
     <button type="button" role="tab" id="tabbtn-room" aria-controls="tab-room" aria-selected="false" hidden>회의실</button>
@@ -802,6 +808,7 @@
       .formatToParts(new Date(iso)).map(x => [x.type, x.value]));
     return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
   };
+  const seoulHms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });   // '실시간 06:32' 같은 시각은 보는 기기가 아니라 늘 한국 시간
   const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
   const md = d => d ? d.slice(5).replace('-', '/') : '';
 
@@ -1542,7 +1549,7 @@
     clearTimeout(dtTimer);
     if (DEMO || document.hidden || el('tab-daytrade').hidden || !data || !data.daytrade) return;
     try {
-      const res = await fetch(`${LIVE}api/daytrade?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${LIVE}api/daytrade?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
       if (res.status === 404) return;   // 봇 PC 페이지/터널이 아님 → 올려둔 기록만
       const j = await res.json();
       if (res.ok && j && Array.isArray(j.trades)) {
@@ -1649,7 +1656,9 @@
   const isCmp = r => String(r.id || '').startsWith('cmp:');
   function renderMarket(m) {
     const rows = (m.rows || []).filter(r => !isCmp(r));
-    el('mkt-at').textContent = m.fetchedAt ? `${kst(m.fetchedAt)} 기준` : '';
+    // 선물은 받아 온 시각이 아니라 값이 정해진 시각(r.at)으로: 주말·휴장엔 마지막 거래 시각을 보여줌
+    const lastAt = Math.max(0, ...rows.filter(r => !r.error && r.at).map(r => Date.parse(r.at))), lagS = Math.round((Date.now() - lastAt) / 1000);
+    el('mkt-at').textContent = lastAt && lagS > 3 * 3600 ? `휴장 · 마지막 ${wdHm(lastAt)} (${agoLong(lagS)} 전)` : m.fetchedAt ? `${kst(m.fetchedAt)} 기준` : '';
     const pmax = Math.max(...rows.map(r => Math.abs(num(r.pct) || 0)), 0.01);
     el('mkt').innerHTML = `<div class="rl" aria-label="선물·환율 시세">${rows.map(r => r.error
       ? `<div><div class="n">${esc(r.name)}</div><span></span><div class="v muted">못 받았어요</div></div>`
@@ -1695,7 +1704,7 @@
     if (document.hidden) return;
     if (DEMO) { const m = demoMarket(); renderFx(m); if (marketOpen()) renderMarket(m); return; }
     try {
-      const res = await fetch(`${LIVE}api/market?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${LIVE}api/market?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
       if (res.status === 404 && !marketOpen()) return;   // 봇이 띄운 페이지가 아님 → 환율 줄 숨긴 채 끝
       const m = await res.json();
       if (!res.ok) throw new Error(m.error || res.status);
@@ -1736,10 +1745,10 @@
         el('perp').innerHTML = now ? `<small title="계좌 카드의 '오늘'은 토스 기준(애프터장 마감가 대비)이라 다를 수 있음">SOXL ${lv ? '실시간' : '종가'} · 정규장 종가 대비</small><br><b>${fmt(now)}</b> ${dropLv(r) ? dropBadge(r) : `<span class="${sign(r)}">${pct(r)}</span>`}` : '';
       } else {
         const r = DEMO ? { lastPrice: 98.4, priceChange: -2.1, priceChangePercent: -2.09 }
-          : await (await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=SOXLUSDT', { cache: 'no-store' })).json();
+          : await (await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=SOXLUSDT', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).json();
         el('perp').innerHTML = num(r.lastPrice) ? `<small>SOXLUSDT 24h (바이낸스)</small><br><b>${fmt(r.lastPrice)}</b> <span class="${sign(r.priceChange)}">${sgn(r.priceChangePercent, fmt(r.priceChangePercent) + '%')}</span>` : '';
       }
-    } catch (e) { el('perp').innerHTML = ''; }
+    } catch (e) { el('perp').innerHTML = ''; }   // 바이낸스 등이 막히거나 실패하면 칸을 숨김 (빈칸·옛 숫자 안 남김)
     el('perp').hidden = !el('perp').innerHTML;
     perpTimer = setTimeout(pollPerp, MKT_MS);
   }
@@ -2119,13 +2128,13 @@
   }
 
   // ---- 아침 신문: 미국장 아침 요약. 봇과 무관하게 GitHub Actions 가 평일 한국 6:40·19:05 무렵 morning.json 을 올림. 없는 값은 '확인 못함'
-  let morning = null;
+  let morning = null, morningFail = false;
   const NEWS_TAG = { earnings: '실적', analyst: '애널리스트', deal: '거래', halt: '거래정지', regulatory: '규제', macro: '거시', capital: '자금', legal: '소송', guidance: '가이던스', management: '경영진' };
   function renderPaper() {
     const box = el('paper');
     if (!box) return;
     const M = morning, NA = '<span class="na">확인 못함</span>', now = Date.now();
-    if (!M) { box.innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">아직 아침 요약이 없어요 (평일 한국 6:40·19:05 무렵 올라와요)</p>'; return; }
+    if (!M) { box.innerHTML = `<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">${morningFail ? '불러오기 실패 (1분 뒤 다시 시도해요)' : '아직 아침 요약이 없어요 (평일 한국 6:40·19:05 무렵 올라와요)'}</p>`; return; }
     const val = q => num(q.close) === null ? NA : q.symbol === '^TNX' ? `${num(q.close).toFixed(2)}%` : num(q.close).toLocaleString('en-US', { maximumFractionDigits: 2 });
     const chg = q => { if (num(q.pct) === null) return '';
       if (q.symbol === '^TNX') { const bp = (num(q.close) - num(q.prev)) * 100; return `<span class="${sign(bp)}">${bp >= 0 ? '+' : ''}${bp.toFixed(0)}bp</span>`; }
@@ -2144,7 +2153,7 @@
 
   function render() {
     if (!data) return;
-    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); renderPaper(); renderUsage();
+    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); try { renderPaper(); } catch (e) { el('paper').innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">불러오기 실패 (그리는 중 오류)</p>'; } renderUsage();
     updateLed(); tickClock();
   }
 
@@ -2165,7 +2174,7 @@
     const pct = u.limitPct === null || u.limitPct === undefined ? '' : ` <small class="muted">(한도 약 ${n(u.limitPct)}%)</small>`;
     const lim = (u.limits || []).map(x => `<div style="padding:6px 0"><div style="display:flex;justify-content:space-between"><b>${esc(x.name)}</b><span class="mono">${n(x.pct)}% 사용</span></div>
       <div class="bar"><span style="width:${Math.min(100, n(x.pct))}%${n(x.pct) >= 90 ? ';background:#f85149' : ''}"></span></div>
-      ${x.resetsAt ? `<small class="muted">${new Date(x.resetsAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 초기화</small>` : ''}</div>`).join('');
+      ${x.resetsAt ? `<small class="muted">${Date.parse(x.resetsAt) < Date.now() ? `초기화 시각(${kst(x.resetsAt)})이 지났어요 · 새 값 기다리는 중` : `${kst(x.resetsAt)} 초기화`}</small>` : ''}</div>`).join('');
     box.innerHTML = `<h2>Claude 사용량 ${stale ? '<span class="pill bad">멈춤</span>' : ''}</h2>
       ${lim}
       ${u.active ? row('5시간 블록', `${tok(n(u.tokens))} · ${usd(u.costUSD)}${pct}`)
@@ -2267,8 +2276,8 @@
   const OF_KR = { want: null, chars: null, cat: null, talk: [], ny: ["", 0, ""], ph: "", t: 0, tz: 'Asia/Seoul' };
   let OF = OF_US;
   (() => {   // 그림을 다 받으면 그리기 시작. 못 받으면 캔버스만 숨고 아래 목록은 그대로
-    const names = ['office', 'pc_front_off', 'pc_front_on_1', 'pc_front_on_2', 'pc_front_on_3', 'pc_side', ...DESKS.map((_, i) => `characters/char_${i}`), ...(OF_CUT ? ['cutaway/wall', 'cutaway/desk', 'cutaway/furniture', 'cutaway/cast'] : [])];   // 단면 그림은 단면일 때만 받음
-    let left = names.length;
+    const names = OF_TD ? [] : ['office', 'pc_front_off', 'pc_front_on_1', 'pc_front_on_2', 'pc_front_on_3', 'pc_side', ...DESKS.map((_, i) => `characters/char_${i}`), ...(OF_CUT ? ['cutaway/wall', 'cutaway/desk', 'cutaway/furniture', 'cutaway/cast'] : [])];   // 단면 그림은 단면일 때만 받음
+    let left = names.length; if (!left) OF_US.ready = true;
     names.forEach(n => { const im = new Image(); im.onload = () => { if (!--left) OF_US.ready = true; };
       im.onerror = () => { OF_US.fail = true; document.querySelectorAll('.of-scene, .of-sky').forEach(s => { s.hidden = true; }); }; im.src = n === 'characters/char_5' ? OF_RISK_ART : n === 'characters/char_3' ? (OF_CUT || OF_TD ? OF_KAGURA_SIT : OF_KAGURA_ART) : `${OF_ART}${n}.png`; OF_IMG[n] = im; });
   })();
@@ -2450,7 +2459,7 @@
     let left = names.length;
     names.forEach(n => { const im = TD_IM[n] = new Image();
       im.onload = () => { if (!--left) { TD_OK = true; ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; }); } };
-      im.onerror = () => document.querySelectorAll('.of-scene').forEach(s => { s.hidden = true; });
+      im.onerror = () => document.querySelectorAll('.of-scene').forEach(s => { s.hidden = true; if (!s.nextElementSibling || !s.nextElementSibling.classList.contains('of-fail')) s.insertAdjacentHTML('afterend', '<p class="of-fail muted" style="margin:6px 0">그림을 못 불러왔어요 (아래 목록은 그대로 보여요)</p>'); });
       im.src = `${OF_ART}topdown/v2/${n === 'analyst' && TD_NEW_ANALYST ? 'analyst-new' : n}.png`; });   // 새 애널리스트 시트 = 나노바나나 시안 기반 (analyst.png 는 예전 것)
   }
   function tdBg() {   // 바닥·벽·러그 (안 바뀌는 것만 한 번 그려 둠)
@@ -2564,7 +2573,7 @@
     TD_ITEMS.forEach(([s, x, y, key]) => list.push([key, () => g.drawImage(I[s], x, y)]));
     OF_SEAT.forEach(([c, r], i) => {
       const [dx, dy] = [c * 16 - 64, r * 16 - 144], glow = cutGlow(OF.want[i]);   // 모니터 = 봇 상태 (단면과 같은 표). 일하지 않으면 화면이 어두움
-      const ch = OF.chars[i], play = OF.want[i].at === 'life' && ch && !ch.path.length && tdAt(ch, [OF_SEAT[i]]);   // 쉬는 시간에 자기 책상에 앉음 → 게임 화면
+      const ch = OF.chars[i], play = OF.want[i]?.at === 'life' && ch && !ch.path.length && tdAt(ch, [OF_SEAT[i]]);   // 쉬는 시간에 자기 책상에 앉음 → 게임 화면
       list.push([dy + 128.1, () => { [...TD_SCR, ...(TD_DESKS[TD_DESK.findIndex(d => d[0] === dx && d[1] === dy)] === 'desk-trader' ? [[[57, -22], [94, -22], [94, 2], [57, 2]]] : [])].forEach((q, k) => {
         const p = q.map(([a, b]) => [dx + a, dy + b]), up = n => p.map(([a, b], j) => [a, j > 1 ? b - n : b]);   // 아래 3px 는 상태 줄
         const clip = pts => { g.beginPath(); pts.forEach(([a, b]) => g.lineTo(a, b)); g.closePath(); };
@@ -2745,6 +2754,7 @@
     cv.dataset.drawn = String(cv.clientWidth);   // 폭이 바뀌면(화면 회전) 동작 줄이기에서도 이름표 다시 놓음
   }
   requestAnimationFrame(ofLoop);
+  if (OF_TD) tdLoad();   // 그림 받기를 첫 그리기 기다리지 않고 페이지 열 때 바로 (국장 탭을 처음 열 때 한참 비어 보이던 것)
   // 자리로 가기. 다른 사람이 서 있거나 가려는 칸은 돌아감
   function ofGo(ch, [c, r, face, pose, prop = ''], walk = true) {
     Object.assign(ch, { goal: [c, r], face, pose, prop });
@@ -2855,7 +2865,7 @@
     [/^가격이 올라 손실 한도 초과/, '그사이 가격이 올라 한 번에 잃을 수 있는 돈이 한도를 넘었어요'], [/^모의 현금 부족/, '모의 계좌 현금이 부족했어요'],
     [/^처리 오류/, '처리하다 오류가 났어요']];
   // '주문 없음 · 손익비 부족 0.26 < 1' 처럼 봇이 공개한 수량 단계 분류 (미장 '수량 0 · …' 도 같음)
-  const sizeWhy = r => { const m = /^(?:주문 없음|수량 0) · (.+)$/.exec(r || ''); return m && m[1].replace(/^손익비 부족 (.+)$/, '가격 대비 손익비 부족 ($1) · 목표까지 남은 폭이 손절까지 폭에 비해 작아요'); };
+  const sizeWhy = r => { const m = /^(?:주문 없음|수량 0) · (.+)$/.exec(r || ''); return m && m[1].replace(/^손익비 부족(?: (.+))?$/, (_, v) => `가격 대비 손익비 부족${v ? ` (${v})` : ''} · 목표까지 남은 폭이 손절까지 폭에 비해 작아요`); };
   // '계획 없음 · 상한가 330,500 318,500' 처럼 봇이 스킬(exit.py) 거절 문구를 나눈 분류
   const planWhy = r => { const m = /^계획 없음 · (?:상한가 ([\d,]+) ([\d,]+)$|(손절 폭)$|(범위 없음)$)/.exec(r || ''); return !m ? null : m[1] ? `목표가(${m[1]}원)가 오늘 상한가(${m[2]}원)보다 높아서 사지 않아요` : m[3] ? '손절가가 진입가와 너무 가까워서 사지 않아요' : '장 시작 15분 가격 범위가 없어서 사지 않아요'; };
   const krWhy = r => { const s = sizeWhy(r) || planWhy(r); if (s) return s; const m = KR_WHY.find(([re]) => re.test(r || '')); return m ? m[1] : null; };
@@ -2870,7 +2880,7 @@
     '하루 손실': '오늘 손실 한도를 넘을 수 있어요', '거래 수': '오늘 살 수 있는 횟수를 넘어요', '하루 주문': '오늘 낼 수 있는 주문 수를 넘어요',
     '중복': '같은 종목을 이미 주문했어요', '시간': '지금은 새로 살 수 없는 시간이에요', '공시': '확인할 공시가 있어요' };
   const krRiskWhy = ks => [...new Set((Array.isArray(ks) ? ks : []).map(k => KR_RISK[k] || '다른 위험 규칙에 걸렸어요'))];
-  const KR_EXIT = { target: '목표가', stop: '손절', flat: '15:15 정리' };
+  const KR_EXIT = { target: '목표가', stop: '손절', flat: '마감 정리' };   // 시각은 옆에 따로 붙으므로 '15:15 정리 서울 15:15' 처럼 겹치지 않게
   // 국장 토론룸: 엔진(laoer/krtrade/engine.py _candidate) 판단 순서. 건너뛴 사유 분류 → 몇 번째 단계에서 멈췄나
   const KR_STAGE = [[/^AI 보류/, 4.5], [/^(BLOCK|신호 아님|계획 없음|계획만|주문 없음|판정 없음)/, 0], [/^오늘 이미 거래/, 1], [/^늦은 신호/, 2], [/^타임머신/, 3],
     [/^DART/, 4], [/^위험 점검 다시/, 5], [/^진입 시간 밖/, 6], [/^(현재가|가격이 올라|모의 현금)/, 7]];
@@ -2969,8 +2979,10 @@
     if (!W || !W.atIso) return '';
     const now = Date.now(), at = Date.parse(W.atIso), until = W.until ? Date.parse(W.until) : null;
     const hms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });
-    const age = Math.max(0, Math.round((now - at) / 1000)), dur = x => x < 60 ? `${x}초` : `${Math.floor(x / 60)}분 ${x % 60}초`;
-    const ended = until && now > until, state = ended ? 'idle' : age > 2400 ? 'bad' : age > 1200 ? 'warn' : 'ok';   // 공개본은 최대 약 10분 늦고, 스캔 자체도 몇 분 걸림
+    const age = Math.max(0, Math.round((now - at) / 1000)), dur = agoLong;
+    const ended = until && now > until;
+    if (ended && age > CLOSED_SEC) return `<span class="pill idle">휴장</span> <span class="mono">마지막 스캔 ${wdHm(at)}</span> <span class="muted">(${dur(age)} 전)</span>`;
+    const state = ended ? 'idle' : age > 2400 ? 'bad' : age > 1200 ? 'warn' : 'ok';   // 공개본은 최대 약 10분 늦고, 스캔 자체도 몇 분 걸림
     const label = { ok: '도는 중', warn: '늦음', bad: '멈춘 듯', idle: '오늘 확인 끝' }[state];
     return `<span class="pill ${state}">${label}</span> <span class="mono">마지막 스캔 ${hms(at)}</span> <span class="muted">(${dur(age)} 전)</span>
       ${Number.isFinite(W.scanSec) ? `· <span class="mono">스캔 ${dur(W.scanSec)}</span>` : ''}${until ? ` · <span class="muted">오늘 스캔은 서울 ${hms(until).slice(0, 5)}까지</span>` : ''}
@@ -3055,9 +3067,9 @@
     return `${krOfficeHtml(K)}${debateHtml(null, null, K)}${infraHtml()}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill idle">모의</span></div>
-        <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>${money4}
+        <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>${money4}
       </section>
-      <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}${v && dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</small></h2>${nHold ? hold + (v ? '' : '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">🔒 현재가·수익률·손절가·목표가·수량은 미장처럼 무한매수 탭에서 비밀번호를 넣으면 보여요</p>') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}${v && dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</small></h2>${nHold ? hold + (v ? '' : '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">🔒 현재가·수익률·손절가·목표가·수량은 미장처럼 무한매수 탭에서 비밀번호를 넣으면 보여요</p>') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       <section class="card"><h2>감시 현황 <small class="muted">시각은 서울</small></h2>
         <div id="kr-pulse" style="margin:0 0 8px;font-size:0.85rem">${krPulseHtml()}</div>${krWatchHtml(K.watch, J, K.date)}</section>
       <section class="card"><h2>최근 거래</h2>${T.length ? `<div class="table-wrap"><table>
@@ -3069,7 +3081,7 @@
           ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${rr(t.r)}`).join(' · ')}</div>` : ''}
           ${(d.notes || []).length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
           ${stopCtxHtml(J, d.date, t => t, '공시')}
-          <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${(d.topReasons || []).length ? ' · ' + d.topReasons.map(k => `${esc(krWhy(k.reason) || k.reason)} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
+          <div class="muted" style="font-size:0.85rem">${skipLine(d, J || [], r => krWhy(r) || r, true)}</div></div>`).join('')
         : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>
       <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(sk, k => k.time || '')}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length
@@ -3188,6 +3200,17 @@
   const SKIP_CAT = [['risk', '위험', /^(risk |위험 점검 다시 )?BLOCK/], ['vol', '거래량 미달', /^거래량 미달|거래량 기준 미달/],
     ['entry', '진입 조건 미달', /^스킬 진입 조건 미달|^신호 아님/], ['toss', '토스 돌파 아님', /^토스 돌파 아님/], ['etc', '기타', /^/]];
   const skipKey = (k, time) => `${k.symbol || ''}|${time(k)}`, skipN = (rows, time) => new Set(rows.map(k => skipKey(k, time))).size; // 제목 건수 = 묶은 뒤 줄 수
+  const bar5 = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); if (!m) return t; const x = (+m[1] * 60 + +m[2] + 1435) % 1440; return `${String(x / 60 | 0).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };   // 봇 표의 시각(봉 마감) → 봉 시작 (journal 과 같은 기준, -5분)
+  // 건너뛴 후보 = 같은 종목·같은 신호 봉 시각이 한 건 (스캔이 같은 후보를 다시 봐도 1건). 복기·제목·표가 모두 이 기준.
+  // 공개 journal 이 그날 줄을 전부 갖고 있을 때만 다시 세고(봇 recaps 는 스캔 때마다 센 값), 못 맞추면 봇 값 그대로 + 'n번 판단'
+  function skipDay(d, rows, paper = !!d.paper) {
+    const C = (rows || []).filter(r => r.date === d.date && r.kind === 'candidate' && !!r.paper === paper);
+    if (!C.length || C.length < d.skipped) return { n: d.skipped, top: d.topReasons || [], raw: C.length < d.skipped };
+    const m = new Map(C.map(r => [`${r.symbol}|${r.entry_time}`, r.reject_reason || '사유 없음'])), top = {};
+    m.forEach(r => { top[r] = (top[r] || 0) + 1; });
+    return { n: m.size, top: Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([reason, n]) => ({ reason, n })) };
+  }
+  const skipLine = (d, rows, why, paper) => { const s = skipDay(d, rows, paper); return `${s.raw ? `건너뛴 판단 ${s.n}번 (같은 후보를 다시 본 것 포함)` : `건너뛴 후보 ${s.n}건`}${s.top.length ? ' · ' + s.top.map(k => `${esc(why(k.reason))} ${k.n}${s.raw ? '번' : '건'}`).join(', ') : ''}`; };
   const skipTable = (rows, time, bodyOne) => {
     // 같은 신호(종목+시각)가 사유별로 여러 줄 남은 것은 한 줄로: 사유는 중복 빼고 모두 보여 줌 (봇 기록 방식은 그대로)
     const grp = {}, uniq = [];
@@ -3270,8 +3293,8 @@
       say('risk', 'neutral', '봇을 다시 켤 때 이어받은 종목이라 사기 전 근거 기록이 없어요. 점검 내용은 말할 수 없어요.', '재시작으로 이어받은 포지션');
       say('entry', 'neutral', '봇은 이 종목을 갖고 있었어요.');
     } else {
-      if (num(e.pctOver) !== null) say('scan', 'pro', num(e.pctOver) > 0 ? `초반 고점을 ${num(e.pctOver) < 0.5 ? '살짝 ' : ''}넘고 버텼어요 (${sp(e.pctOver)}).` : `초반 고점 대비 ${sp(e.pctOver)}에서 마감했어요.`, '5분 가격 마감 vs 장 시작 15분 고점 (5분봉 종가 vs 레인지 고가)');
-      if (num(e.volX) !== null) say('scan', 'pro', `거래량은 평소의 ${num(e.volX).toFixed(1)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`, '돌파 봉 거래량 배수');
+      if (num(e.pctOver) !== null) say('scan', num(e.pctOver) > 0 ? 'pro' : 'con', num(e.pctOver) > 0 ? `초반 고점을 ${num(e.pctOver) < 0.5 ? '살짝 ' : ''}넘고 버텼어요 (${sp(e.pctOver)}).` : `초반 고점 대비 ${sp(e.pctOver)}에서 마감했어요.`, '5분 가격 마감 vs 장 시작 15분 고점 (5분봉 종가 vs 레인지 고가)');
+      if (num(e.volX) !== null) say('scan', !num(e.minVolX) ? 'neutral' : num(e.volX) >= num(e.minVolX) ? 'pro' : 'con', `거래량은 평소의 ${num(e.volX).toFixed(2)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`, '돌파 봉 거래량 배수');
       const o = enter ? koOdds(d.odds) : '', on = enter ? dbOddsNum(d.odds) : null;
       const onum = on ? ` 목표가 먼저인 경우 ${on.did}% (본전이려면 ${on.need}% 필요${on.tgt ? `, 전체로는 목표 먼저 ${on.tgt}% · 손절 먼저 ${on.stp}%` : ''}).` : '';
       const tmTxt = { '목표 쪽': '과거 60일을 다시 돌려 보니 목표가에 먼저 닿은 경우가 더 많았어요.', '손절 쪽': '과거 60일을 다시 돌려 보니 손절 가격에 먼저 닿은 경우가 더 많았어요.',
@@ -3352,7 +3375,7 @@
     const all = kr ? krDecisions(K) : dbDecisions(L, v);
     if (!all.length) return `<section class="card db" id="dt-debate"><h2>토론룸</h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
     const days = [...new Set(all.map(x => x.date))].slice(0, DB_DAYS), day = days.includes(dbDay) ? dbDay : days[0];
-    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = dbAi((kr ? krDbLines(d) : dbLines(d)).concat((d.alt || []).map(a => ({ role: 'entry', stance: 'con', text: `같은 신호의 다른 건너뛴 이유: ${why(a.reason) || a.reason}.` }))), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
+    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list.find(x => x.time) || list[0], lines = dbAi((kr ? krDbLines(d) : dbLines(d)).concat((d.alt || []).map(a => ({ role: 'entry', stance: 'con', text: `같은 신호의 다른 건너뛴 이유: ${why(a.reason) || a.reason}.` }))), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
     const dayStat = dt => { const xs = all.filter(x => x.date === dt), tr = xs.filter(x => x.kind === 'trade'), op = xs.filter(x => x.kind === 'open').length;
       const R = tr.reduce((a, x) => a + (num(x.pnlR) || 0), 0), w = tr.filter(x => num(x.pnlR) > 0).length;
       const ws = [...new Set(xs.map(x => x.wi).filter(Boolean))].map(w => num(w.pnl_r)).filter(x => x !== null), wR = ws.reduce((a, b) => a + b, 0);
@@ -3381,7 +3404,7 @@
       <div class="of-tags" style="--m:${kr ? '#e8546a' : '#3d7bd9'}" aria-hidden="true">${people.map(x => { const i = DB_ROLES[x.role], m = x.role === 'entry' ? '·사회' : ''; return `<span style="--c:${DESKS[i][2]}" data-s="${OF_TAG_S[i]}${m}"><b>${OF_TAG[i]}${m}</b></span>`; }).join('')}</div></div>`;
     const did = d.kind === 'open' ? '샀고 지금 갖고 있어요' : d.kind === 'trade' ? '샀어요' : d.reason === '주문 상태 모름' ? '주문이 됐는지 확인이 안 돼 따로 적었어요 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '사지 않았어요';
     const result = d.wi && num(d.wi.pnl_r) === null ? '샀다면: 계산 불가 (진입가·손절·목표가 나오지 않은 후보)' : d.wi ? `샀다면 ${dbSize(d.wi.pnl_r)} 끝났을 거예요 <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b> · 가장 나빴을 때 ${dbR(d.wi.mae_r)}, 가장 좋았을 때 ${dbR(d.wi.mfe_r)} · ${esc(EX[d.wi.exit_reason] || d.wi.exit_reason)}${d.wi.exit_time ? ` ${zone} ${esc(tm(d.date, d.wi.exit_time))}` : ''} · 그날 가격으로 다시 계산, 실제 거래 아님` : d.kind === 'trade' ? `결과: ${dbSize(d.pnlR)} 끝났어요 <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b> · 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)} · ${esc(EX[d.exitReason] || d.exitReason || '청산')}${d.exitTime ? ` ${zone} ${esc(tm(d.date, d.exitTime))}` : ''}` : '';
-    const label = x => `${x.time ? tm(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${[x, ...(x.alt || [])].map(m => why(m.reason) || m.reason).join(' · ')})${x.wi ? ` → ${kr ? krWiTxt(x.wi) : `샀다면 ${dbR(x.wi.pnl_r)}`}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
+    const label = x => `${x.time ? `${tm(x.date, x.time)} ` : ''}${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${[x, ...(x.alt || [])].map(m => why(m.reason) || m.reason).join(' · ')})${x.wi ? ` → ${kr ? krWiTxt(x.wi) : `샀다면 ${dbR(x.wi.pnl_r)}`}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
     const done = dbSeen().includes(d.key);
     if (!done) {   // 이번이 처음: 다 나오면 끝난 상태로 고정 (그 사이 다른 안건으로 바뀌었으면 건드리지 않음)
       dbMark(d.key, true);
@@ -3392,7 +3415,7 @@
     return `<section class="card" id="dt-debate" data-key="${esc(d.key)}" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록"><details id="dbFold"${dbOpen() ? ' open' : ''}>
       <summary class="db-sum"><h2 style="margin:0;display:inline">토론룸 · 안건 ${esc(d.symbol)}</h2> <small class="muted">${esc(dayStat(day))} · 눌러서 접기/펼치기</small></summary><div class="db${done ? ' db-done' : ''}">
       <div class="ctl"><label for="dbDay">날짜</label><span class="db-sel"><span aria-hidden="true">${esc(dayLabel(day))}</span><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></span></div>
-      <div class="ctl"><label for="dbPick">판단 <small>(${zone} 시각)</small></label><span class="db-sel"><span aria-hidden="true">${esc(label(d))}</span><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select></span>
+      <div class="ctl"><label for="dbPick">판단 <small>(${zone} 시각)</small></label><span class="db-sel"><span aria-hidden="true">${esc(label(d))}</span><select id="dbPick">${(opt => opt(list.filter(x => x.time)) + (nt => nt.length ? `<optgroup label="신호 시각 없이 건너뜀 (${nt.length}건)">${opt(nt)}</optgroup>` : '')(list.filter(x => !x.time)))(xs => xs.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join(''))}</select></span>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
       <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · 'AI'라고 적힌 말만 Claude가 한 토론</small></div>
       ${scene}
@@ -3409,7 +3432,9 @@
   const INF_STEPS = ['접수', '토론', '결론', '승인', '처리', '완료'];
   const INF_KIND = { debate: '토론', duet: '작업', muse: '감사', etc: '' };
   const INF_STALE = 5 * 60000;
-  let infra = null, infTimer = null;
+  // 마지막으로 받은 값을 브라우저에 두고 먼저 보여줌 (공개 저장소 응답이 20초 넘게 걸려도 '불러오는 중' 대신 이전 값, 뒤에서 갱신). 질문 글은 원래 없음
+  const INF_LAST = 'ibb-infra-last';
+  let infra = (() => { try { const v = JSON.parse(localStorage.getItem(INF_LAST)); return v && v.at ? v : null; } catch (e) { return null; } })(), infTimer = null, infFresh = false;
   const infStale = () => !infra || Date.now() - Date.parse(infra.at) > INF_STALE;
   function infWho() {   // 사람별 말풍선 글과 색 (stale 이면 모두 회색 '멈춤')
     const I = infra || {}, n = v => Number(v) || 0;
@@ -3441,9 +3466,10 @@
   const INF_SHOW = true;
   function infraHtml() {
     if (!INF_SHOW) return '';   // data-sig 가 늘 같아 dtPaint 가 다시 안 그림(캔버스 유지). 글·그림은 renderInfra 가 채움
-    if (!infra && !infTimer) setTimeout(loadInfra, 0);
+    if (!infTimer) setTimeout(loadInfra, 0);
+    else if (infra) setTimeout(renderInfra, 0);   // 이미 받은(또는 저장해 둔) 값이 있으면 응답 기다리지 않고 바로 그림
     return `<section class="card" id="dt-infra" data-sig="infra" aria-label="인프라룸, AI 회의실 상태"><details id="infFold"${infOpen() ? ' open' : ''}>
-      <summary class="db-sum"><h2 style="margin:0;display:inline">인프라룸 · 회의실 상태</h2> <small class="muted" id="inf-sum">불러오는 중</small></summary>
+      <summary class="db-sum"><h2 style="margin:0;display:inline">인프라룸 · 회의실 상태</h2> <small class="muted" id="inf-sum">${infra ? '이전 값 · 갱신 중' : '불러오는 중'}</small></summary>
       <p class="src">AI 회의실(서버 PC)이 지금 어떻게 돌아가는지 · 질문 제목·내용은 안 나오고 번호·단계·숫자만 보여요</p>
       <div class="inf"><div class="inf-scene" id="inf-scene" role="img" aria-label="AI 회의실 전체 구성도"></div><div class="inf-side" id="inf-side"></div></div>
     </details></section>`;
@@ -3464,7 +3490,7 @@
   function renderInfra() {
     if (!el('inf-scene')) return;
     const sm = el('inf-sum'), T = infra && infra.today, n = v => Number(v) || 0;
-    if (sm) sm.textContent = !infra ? '상태 못 받음' : infStale() ? '갱신 멈춤' : `승인 대기 ${n(infra.duet && infra.duet.approvals)} · 실패 ${n(T && T.failed)} · 눌러서 접기/펼치기`;
+    if (sm) sm.textContent = !infra ? '상태 못 받음' : !infFresh ? '이전 값 · 갱신 중' : infStale() ? '갱신 멈춤' : `승인 대기 ${n(infra.duet && infra.duet.approvals)} · 실패 ${n(T && T.failed)} · 눌러서 접기/펼치기`;
     infSide(); infScene();
   }
   function demoInfra() {
@@ -3475,8 +3501,9 @@
   async function loadInfra() {
     clearTimeout(infTimer);
     if (!el('inf-scene') || document.hidden) { infTimer = setTimeout(loadInfra, 30000); return; }
-    if (DEMO) { infra = infra || demoInfra(); if (!usage) usage = { limits: [{ name: '현재 세션', pct: 42 }] }; }
-    else try { const r = await fetch(`${source('infra-data', 'infra.json')}?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) infra = await r.json(); } catch (e) {}
+    if (infra && !infFresh) renderInfra();   // 저장해 둔 이전 값 먼저
+    if (DEMO) { infra = infra || demoInfra(); infFresh = true; if (!usage) usage = { limits: [{ name: '현재 세션', pct: 42 }] }; }
+    else try { const r = await fetch(`${source('infra-data', 'infra.json')}?t=${Date.now()}`, { cache: 'no-store' }); if (r.ok) { infra = await r.json(); infFresh = true; try { localStorage.setItem(INF_LAST, JSON.stringify(infra)); } catch (e) {} } } catch (e) {}
     renderInfra();
     infTimer = setTimeout(loadInfra, 30000);
   }
@@ -3518,7 +3545,7 @@
       ${D.volx.map(v => `<div class="erow"><div class="el">평소의 ${v.x}배 이상 <small class="muted">${v.n}건</small></div>${bar(v.pnl, mxV, `${usd(v.pnl)} <small class="muted">이김 ${v.win.toFixed(0)}% · 본전 ${v.be.toFixed(0)}%</small>`, sign(v.pnl))}</div>`).join('')}
       <p class="muted" style="margin:2px 0 0;font-size:0.8rem">기준을 높이면 덜 잃는 건 거래 횟수가 줄어서예요. 한 번당 손실은 비슷해요.</p>
       <p class="muted" style="margin:10px 0 0;font-size:0.78rem">숫자 출처: market-data results/easy-summary-2026-12-19.json (미장 스킬 기준, 되돌림만 12-19 사용자 결정 예외). 이긴 비율·본전선 모두 이 685거래일 안의 거래(되돌림 ${R.total.n}건, 원래 스킬 ${S.total.n}건)에서 계산했고, 본전선은 평균 손실 ÷ (평균 이익 + 평균 손실)이에요. 최근 43일만 본 값(77~78%)과 거의 같아요.</p><p style="margin:12px 0 2px;font-size:0.9rem"><b>믿기 전에 알아둘 것</b></p><p class="muted" style="margin:0;font-size:0.82rem;line-height:1.6">① 같은 규칙을 최근 43거래일(야후 39건 −$17)에 맞춰 보니 이 데이터(알파카 47건 −$170)와 달라서, 이 백테스트는 <b>참고용</b>이에요. ② 지금 종목 목록으로 과거를 돌려 살아남은 종목만 보는 편향이 있어요. ③ 해마다 새 계좌로 따로 돌렸고 자동 복귀·정지는 껐어요. 되돌림 설정은 최근 43일에서 고른 것이라 그 구간은 낙관적일 수 있어요.</p>
-      <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">자세한 표 보기</summary>${tbl}</details></section>`;
+      <details style="margin-top:8px"><summary style="cursor:pointer;font-weight:700">장기 백테스트 숫자 표</summary>${tbl}</details></section>`;
   }
   // ---- 단타 탭: 금액이라 secret.daytrade (잠금 해제해야 보임). 단타를 안 켰으면 탭 버튼도 숨김
   // journal 집계: 셋업·시간대·돌파 %·거래량 배수·손절 규칙·목표 R 별 표본·승률·평균 R, 누적 R 곡선과 최대 낙폭
@@ -3541,15 +3568,20 @@
     if (x === null || x === undefined || x === '' || !Number.isFinite(n)) return esc(x ?? '');
     if (kr) return `${n > 0 ? '+' : ''}${n.toFixed(d)}R`;
     const sg = n > 0 ? '+' : n < 0 ? '-' : '';
-    return dtRUsd ? `${sg}$${Math.round(Math.abs(n) * dtRUsd).toLocaleString('en-US')}` : `${sg}${Math.abs(n).toFixed(d)}배`;
+    const r = `${Math.abs(n).toFixed(1)}R`;   // 금액 먼저, R 은 괄호 (비밀번호 전엔 R 만). '배'는 거래량 배수에만
+    return dtRUsd ? `${sg}$${Math.round(Math.abs(n) * dtRUsd).toLocaleString('en-US')} (${r})` : `${sg}${r}`;
   }
   const rtx = (t, kr = false) => kr ? t : String(t).replace(/([+-]?\d+(?:\.\d+)?)R\b/g, (_, x) => rv(x));   // 봇이 쓴 문장 속 '0.50R'
   const rUnit = kr => kr ? ' (R)' : '';
-  const rNote = () => dtRUsd ? `손익은 1건 최대 손실 $${dtRUsd} 기준 대략 금액 (실제 금액은 '최근 거래' 표)` : '손익은 질 때 잃는 돈(1건 최대 손실)의 몇 배인지 · 비밀번호 넣으면 달러로 보여요';
+  const rNote = () => dtRUsd ? `손익은 1건 최대 손실 $${dtRUsd} 기준 대략 금액, 괄호는 R (실제 금액은 '최근 거래' 표)` : '손익은 R (질 때 잃는 돈 1건 최대 손실의 몇 배) · 비밀번호 넣으면 달러로 보여요';
   const STOPW = { 'or-mid': '개장 15분 범위 중간', 'or-low': '개장 15분 범위 아래', 'atr:1': '평균 변동폭 1배 아래' };
   const ruleTxt = (stop, target) => { const r = /^([\d.]+)R$/i.exec(String(target || ''));
     return `손절 ${esc(STOPW[stop] || stop || '?')} · ${r ? `익절은 손절까지 거리의 ${esc(r[1])}배${dtRUsd ? ` (이기면 약 +$${Math.round(r[1] * dtRUsd)})` : ''}` : `익절 ${esc(target || '?')}`}`; };
 
+  // 긴 경과 시간 (분이 아니라 시간·일로) + 한국 요일·시각. 휴장 때 '2191분 전' 대신 '1일 12시간 전'
+  function agoLong(sec) { const m = Math.floor(sec / 60), h = Math.floor(m / 60); return sec < 60 ? `${sec}초` : m < 60 ? `${m}분 ${sec % 60}초` : h < 24 ? `${h}시간 ${m % 60}분` : `${Math.floor(h / 24)}일 ${h % 24}시간`; }
+  const wdHm = t => { const p = Object.fromEntries(new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(t)).map(x => [x.type, x.value])); return `${p.weekday} ${p.hour}:${p.minute}`; };
+  const CLOSED_SEC = 6 * 3600;   // 마지막 확인이 이만큼 지났으면 장이 닫힌 것 (주말·휴장일·밤)
   // 감시 현황 라이브 표시: 마지막 스캔(한국 시각)·몇 초 전·다음 스캔까지, 늦거나 멈추면 색이 바뀜. 1초마다 이 줄만 다시 씀
   function dtPulseHtml() {
     const W = data && data.daytradeLog && data.daytradeLog.watch;
@@ -3557,10 +3589,11 @@
     const now = Date.now(), at = Date.parse(W.atIso), until = W.until ? Date.parse(W.until) : null;
     const live = dtLiveAt && now - dtLiveAt < 60000, slack = live ? 90 : 600;   // 공개본은 올림(≤5분)+GitHub 캐시(≤5분)만큼 늦음
     const age = Math.max(0, Math.round((now - at) / 1000)), hms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });
-    const dur = x => x < 60 ? `${x}초` : `${Math.floor(x / 60)}분 ${x % 60}초`, ago = `${dur(age)} 전`;
+    const dur = agoLong, ago = `${dur(age)} 전`;
     const next = Math.floor(at / 300e3) * 300e3 + 300e3 + 5e3 + (W.scanSec || 0) * 1000;   // 다음 봉 종료 + 5초 + 이번 스캔 시간
     const ended = until && now > until + 120e3, last = until && next > until + 60e3;   // 진입 시간(until)이 지나면 스캔은 원래 멈춤
     const state = ended ? 'idle' : age > 900 + slack ? 'bad' : age > 300 + slack || W.note === 'late' || (W.scanSec || 0) > 45 ? 'warn' : 'ok';
+    if (ended && age > CLOSED_SEC) return `<span class="pill idle">휴장</span> <span class="mono">마지막 스캔 ${wdHm(at)}</span> <span class="muted">(${agoLong(age)} 전)</span>`;
     const label = { ok: '도는 중', warn: '늦음', bad: '멈춘 듯', idle: '오늘 확인 끝' }[state];
     const nx = ended || last ? `오늘 스캔은 한국 ${hms(until).slice(0, 5)}까지` : next > now ? `다음 스캔 ${hms(next)} 무렵 (${dur(Math.ceil((next - now) / 1000))} 후)`
       : live ? '다음 스캔 결과 기다리는 중' : '다음 결과 올라오는 중';
@@ -3620,7 +3653,7 @@
     const box = (b, x) => `<div style="margin-top:10px;padding:10px;border:1px solid currentColor;border-radius:8px;font-size:0.88rem"><b>${b}</b><br>${x}</div>`;
     if (kr) return `<h3 style="margin:4px 0;font-size:0.9rem"><span class="pill idle">백테스트</span> 2026-10-19 ~ 12-17 · 44일 · 참고용</h3>
       ${p('실제 거래가 아님 · 봇은 토스 실시간 거래대금 상위 100에서 찾지만 여기는 Yahoo 5분봉으로 근사 (12-17 봇 후보 47종목 중 22종목만 겹침, 겹친 종목은 손익 부호 21/22 일치) · 수수료·매도세·미끄러짐 0.1% 포함 · 타임머신·공시·위험 점검은 빠짐 · 규칙 판단에 안 씀')}
-      ${box('결론: 지금 바꿀 근거 없음 (1.5배 유지)', '거래량이 1배도 안 되는 돌파는 앞뒤 기간 모두 더 나빴어요. 거래량 조건 자체는 의미가 있어 보여요. 하지만 하루 3건으로 돌리면 어떤 기준도 평균이 마이너스이고, 앞 절반은 손실 · 뒤 절반은 이익이라 장세를 많이 타요.')}
+      ${box('결론: 기준은 그대로 두지만 근거는 약해요 (지금 1.5배)', '아래 ① 표에서는 1.5배가 가장 나쁘고(-16.2R) 0배가 가장 덜 나빠요(-4.6R). 0·0.5·1배가 같은 126건인 건 하루 3건 상한이 먼저 차서예요. 다만 차이가 작고 앞 절반은 손실 · 뒤 절반은 이익이라 장세를 많이 타서, 기준을 바꿀 만큼의 근거도 못 돼요. 모든 돌파를 구간별로 보면(②) 거래량이 클수록 덜 나빴어요.')}
       ${h('① 기준별 · 첫 15분 평균 대비, 하루 3건')}
       ${t('기준', [['0배 이상', 126, 44, -0.04, -4.6], ['0.5배 이상', 126, 44, -0.05, -6.2], ['1배 이상', 126, 41, -0.11, -13.8], ['1.5배 이상', 117, 41, -0.14, -16.2], ['2배 이상', 104, 39, -0.10, -10.5]])}
       ${p('1.5배: 앞 22일 -0.43R, 뒤 22일 +0.16R.')}
@@ -3650,8 +3683,11 @@
       ${t('체결가', [['돌파 봉 종가 그대로', 62, 39, 0.00, 0.0], ['종가 +0.1%', 62, 35, -0.15, -9.2], ['종가 +0.2% (봇 지정가)', 62, 34, -0.27, -16.5]])}
       ${p('미끄러짐 0.2% 가 본전과 손실을 갈라요. 실거래 체결가가 지정가보다 얼마나 좋은지가 중요해요.')}`;
   }
+  // 건너뛴 사유 표: 숫자만 다른 사유('손익비 부족 0.26 < 1', '… 0.31 < 1')는 한 줄로, 영어 분류어는 한국어로
+  const skipNorm = r => String(r || '사유 없음').replace(/\d[\d.,]*(?:\s*[<>]=?\s*\d[\d.,]*)?/g, '').replace(/\s{2,}/g, ' ').replace(/(?:\s*·\s*)+$/, '').trim() || '사유 없음';
+  const skipEn = r => String(r).replace(/\bBLOCK\b/g, '위험 점검 걸림').replace(/\bwaiting\b/g, '기다리는 중').replace(/\bexpired\b/g, '시간 끝남').replace(/\bno-data\b/g, '데이터 없음');
   function journalCard(J = dtJournal, kr = false) {
-    const tm = kr ? (dt, t) => t || '' : kt, why = kr ? (r => krWhy(r) ? `${krWhy(r)} (${r})` : (r || '사유 없음')) : dbWhyTxt;
+    const tm = kr ? (dt, t) => t || '' : kt, why = kr ? (r => krWhy(r) || krWhy(String(r).split(' · ')[0]) || skipEn(r)) : (r => dbWhy(r) ? `${dbWhy(r)} (${skipEn(r)})` : skipEn(r || '사유 없음'));
     if (!J || !Array.isArray(J.rows)) return '';
     const rows = J.rows.filter(r => r.paper === undefined || r.paper === null || r.paper === J.paper);   // 지금 모드(모의/실거래)만
     const T = rows.filter(r => r.kind === 'trade' && r.pnl_r !== null && r.pnl_r !== undefined);
@@ -3680,17 +3716,17 @@
       <line x1="0" x2="${W}" y1="${sy(0)}" y2="${sy(0)}" stroke="var(--line)"/><polyline fill="none" stroke="var(--accent)" stroke-width="2" points="${pts.map((v, i) => `${sx(i).toFixed(1)},${sy(v).toFixed(1)}`).join(' ')}"/></svg>` : '';
     const list = T.slice().reverse().filter(r => !dtOnlyBad || r.rule_violation).slice(0, 60);
     const C = rows.filter(r => r.kind === 'candidate'), wseen = new Set(), WI = rows.filter(r => { const k = `${r.date}|${r.symbol}`; return r.kind === 'whatif' && num(r.pnl_r) !== null && !wseen.has(k) && wseen.add(k); });
-    const wg = {}; WI.forEach(r => { const k = String(r.reject_reason || '사유 없음'); (wg[k] = wg[k] || []).push(num(r.pnl_r)); });
+    const wg = {}; WI.forEach(r => { const k = skipNorm(r.reject_reason); (wg[k] = wg[k] || []).push(num(r.pnl_r)); });
     const whatif = WI.length ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">건너뛴 후보를 샀다면 <small class="muted">장 마감 뒤 그날 실제 가격(5분봉)으로 다시 계산 · 같은 날 같은 종목은 첫 번만 · ${kr ? '신호 봉 종가에 체결 가정 · 수수료·세금 전' : '지정가에 바로 체결 가정'} · 실제 거래 아님, 규칙은 안 바뀜</small></h3>
       <div class="table-wrap"><table><thead><tr><th>건너뛴 사유</th><th class="num">건수</th><th class="num">승률</th><th class="num">평균 손익${rUnit(kr)}</th></tr></thead><tbody>
       ${row('전체', WI.map(r => num(r.pnl_r)))}${Object.entries(wg).sort((a, b) => b[1].length - a[1].length).map(([k, rs]) => row(why(k), rs)).join('')}</tbody></table></div>` : '';
     const LW = !kr && J.whatifLive && Array.isArray(J.whatifLive.rows) ? J.whatifLive : null;   // 장중 '샀다면' (봇이 봉마다 갱신, journal 에는 안 들어감)
     const lwDone = LW ? LW.rows.filter(x => x.exit_reason === 'target' || x.exit_reason === 'stop') : [];
-    const live = LW && LW.rows.length ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">지금까지 샀다면 <small class="muted">장중 · ${esc(md(LW.date))} · 마지막 계산 ${esc(new Date(LW.at).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }))} · 끝난 ${lwDone.length}건(목표 ${lwDone.filter(x => x.exit_reason === 'target').length} · 손절 ${lwDone.filter(x => x.exit_reason === 'stop').length}) · 미결 ${LW.rows.length - lwDone.length}건은 지금 가격 기준 · 마감 뒤 위 표로 확정 · 실제 거래 아님</small></h3>
+    const live = LW && LW.rows.length ? `<h3 style="margin:12px 0 4px;font-size:0.9rem">지금까지 샀다면 <small class="muted">장중 · ${esc(md(LW.date))} · 마지막 계산 ${esc(new Date(LW.at).toLocaleTimeString('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit' }))} · 끝난 ${lwDone.length}건(목표 ${lwDone.filter(x => x.exit_reason === 'target').length} · 손절 ${lwDone.filter(x => x.exit_reason === 'stop').length}) · 미결 ${LW.rows.length - lwDone.length}건은 지금 가격 기준 · 마감 뒤 위 표로 확정 · 실제 거래 아님</small></h3>
       <div class="table-wrap"><table><thead><tr><th>종목</th><th>돌파 시각</th><th class="num">거래량 배수</th><th>상태</th><th class="num">지금까지</th></tr></thead><tbody>
       ${LW.rows.map(x => `<tr><td>${esc(x.symbol)}</td><td class="mono">${esc(tm(LW.date, x.entry_time) || '?')}</td><td class="num mono">${x.volX ? esc(Number(x.volX).toFixed(2)) + '배' : '–'}</td><td>${x.exit_reason === 'target' ? '목표 도달' : x.exit_reason === 'stop' ? '손절' : '미결'}</td><td class="num mono ${sign(x.pnl_r)}">${rv(x.pnl_r)}</td></tr>`).join('')}</tbody></table></div>` : '';
     const url = f => esc(source(BRANCH, f));
-    return `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal) 거래 ${T.length} · 건너뛴 후보 ${C.length}${WI.length ? ` · 샀다면 재현 ${WI.length}` : ''}</small></h2>
+    return `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal) 거래 ${T.length} · 건너뛴 후보 ${new Set(C.map(r => `${r.date}|${r.symbol}|${r.entry_time}`)).size}${WI.length ? ` · 샀다면 재현 ${WI.length}` : ''}</small></h2>
       <p class="muted" style="margin:0 0 6px">${kr ? 'R = 처음 정한 손절까지 잃는 금액(산 가격−손절 가격 = 1R) 기준 손익' : rNote()}, ${kr ? '수수료·세금 뺀 뒤 · 시각은 서울 · 국장 모의투자 최근 200줄 기준' : `수수료 전 · 시각은 한국 · 원본 <a href="${url('daytrade-journal.json')}" target="_blank" rel="noopener">JSON</a> · <a href="${url('daytrade-journal.csv')}" download>CSV</a>`}</p>
       ${T.length ? `<dl class="kv"><div><dt>누적 손익</dt><dd class="mono ${sign(cum)}">${rv(cum, kr)}</dd></div><div><dt>가장 크게 빠진 폭 <small>(최대 낙폭)</small></dt><dd class="mono down">${rv(mdd, kr)}</dd></div></dl>${curve}
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 16px">${tables}</div>${kr ? '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">거래량 배수: 국장은 아직 이 기록이 없어요</p>' : ''}
@@ -3774,8 +3810,8 @@
   }
   function renderDaytrade() {
     const box = el('dt');
-    el('tabbtn-daytrade').hidden = !data.daytrade;
-    if (!data.daytrade) { if (!el('tab-daytrade').hidden) showTab('bot', false); return; }
+    el('tabbtn-daytrade').classList.toggle('off', !data.daytrade);   // 탭은 늘 보임, 기록이 없으면 흐리게만
+    if (!data.daytrade) { box.innerHTML = '<section class="card"><p class="muted" style="margin:0">단타 기록이 아직 없어요 (봇이 올리면 여기에 나타나요)</p></section>'; return; }
     const v = secret && secret.daytrade, L = data.daytradeLog;
     dtRUsd = v && Number(v.maxLoss) > 0 ? Number(v.maxLoss) : null;
     dbOld = document.getElementById('dt-debate');   // 5초마다 다시 그려도 같은 토론이면 돌던 애니메이션을 그대로 둠
@@ -3785,11 +3821,12 @@
     // 금액 없는 공개 기록 (복기용): 근거는 % 로만
     const pbasis = (b, dt) => !b ? '근거 기록 없음' : '근거 ' + [`한국 ${esc(kt(dt, b.bar))}에 초반 고점(개장 15분 고가)을 넘고 마감 +${esc(b.pctOver)}%`,
       b.tossPctOver ? `토스 +${esc(b.tossPctOver)}%` : '',
-      b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
+      b.volX ? `거래량 ${num(b.volX).toFixed(2)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       ruleTxt(b.stopRule, b.target)].filter(Boolean).join(' · ');
-    const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(L.skipped, k => kt(L.date, k.at))}건</small></h2>
+    const nd = L ? skipDay({ date: L.date, skipped: 0, paper: false }, (dtJournal && dtJournal.rows) || []).n : 0;
+    const skippedCard = !L ? '' : `<section class="card"><h2>${L.date ? md(L.date) : '오늘'} 건너뛴 후보 <small class="muted">${(nl => nd > nl ? `${nd}건 · 표는 최근 ${nl}건만` : `${nl}건`)(skipN(L.skipped, k => kt(L.date, bar5(k.at))))}</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 미장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${L.skipped.length
-      ? skipTable(L.skipped, k => kt(L.date, k.at), k => { const li = dbSkipLines(k); return esc(dbWhyTxt(k.reason)) + (li.length ? `<ul style="margin:2px 0;padding-left:16px">${li.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''); })
+      ? skipTable(L.skipped, k => kt(L.date, bar5(k.at)), k => { const li = dbSkipLines(k); return esc(dbWhyTxt(k.reason)) + (li.length ? `<ul style="margin:2px 0;padding-left:16px">${li.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''); })
       : '<p class="muted" style="margin:0">없음</p>'}</section>`;
     // 감시 현황 (봇이 5분 봉마다 남김, % 와 배수만): 마지막 확인 시각·지켜보는 종목·진입까지 남은 조건
     // 보유 중에도 스캔·진입 (daytrader 스킬엔 동시 보유 제한이 없음). 진입 주문 결과를 확인하는 동안만 건너뜀
@@ -3815,7 +3852,7 @@
     // 1분 갱신 (표시 전용): 상위 후보 몇 종목의 가격 위치·거래량 배수만 1분마다 덮어씀. 진입 판단은 닫힌 5분봉 그대로
     const FW = W && W.fast, fmap = new Map(((FW && FW.items) || []).map(x => [x.symbol, x]));
     const wlive = ((W && W.items) || []).map(it => fmap.has(it.symbol) ? { ...it, ...fmap.get(it.symbol), fast: true } : it).sort((a, b) => (a.spent - b.spent) || ((num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)));
-    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small>${FW ? ` <small class="pill ok" title="사는 가격에 가까운 상위 종목만 1분마다 가격 위치·거래량 배수를 갱신해요 (표시만, 진입 판단은 5분봉)">1분 갱신 · 마지막 ${esc(new Date(FW.atIso).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' }))}</small>` : ''}</h2>
+    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small>${FW ? (fOld => ` <small class="pill ${fOld ? 'idle' : 'ok'}" title="사는 가격에 가까운 상위 종목만 1분마다 가격 위치·거래량 배수를 갱신해요 (표시만, 진입 판단은 5분봉)">${fOld ? `1분 갱신 멈춤 (휴장) · 마지막 ${wdHm(FW.atIso)}` : `1분 갱신 · 마지막 ${esc(new Date(FW.atIso).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' }))}`}</small>`)(Date.now() - Date.parse(FW.atIso) > 600e3) : ''}</h2>
       <div id="dt-pulse" style="margin:0 0 8px;font-size:0.85rem">${dtPulseHtml()}</div>${!W
       ? `<p class="muted" style="margin:0">아직 확인 전이에요 (한국 ${esc(kt(L.date || new Date().toISOString().slice(0, 10), '09:50'))}부터 5분 봉마다)</p>`
       : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${wlive.length ? `${wTable('us', wlive, it => it.spent || it.error, it => `<tr${it.spent ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong>${it.fast ? ' <small class="muted" title="1분 갱신">⟳</small>' : ''}</td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
@@ -3831,7 +3868,7 @@
         ${d.list.length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(kt(d.date, t.entry) || '?')} ${esc(t.exit || '')} ${t.r === null ? '' : rv(t.r)}`).join(' · ')}</div>` : ''}
         ${d.notes.length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${rtx(esc(n.replace(/\b\d\d:\d\d\b/g, x => kt(d.date, x))))}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
         ${stopCtxHtml(PR.length ? JR.filter(r => (r.paper === true) === !!d.paper) : JR, d.date, t => kt(d.date, t), '뉴스')}
-        <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${d.topReasons.length ? ' · ' + d.topReasons.map(k => `${esc(dbWhyTxt(k.reason))} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
+        <div class="muted" style="font-size:0.85rem">${skipLine(d, JR, dbWhyTxt)}</div></div>`).join('')
       : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>`;
     // 거래량 기준 (봇이 journal+샀다면으로 계산, R 만): 자동으로 바뀌지 않고 config 에서 사용자가 바꾼다
     const VT = L && L.volume, rr = x => rv(x);
@@ -3861,7 +3898,7 @@
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
-        <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 한국${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>
+        <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 한국${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>
       </section>
       <section class="card"><h2>보유 <small class="muted">${plist(L).length ? `${plist(L).length}종목` : ''}</small></h2>${plist(L).length ? plist(L).map(q => `<div style="margin-bottom:6px"><div><strong>${esc(q.symbol)}</strong> <span class="muted mono">${esc(kt(L.date, q.opened) || '?')} 진입</span></div>
         <div class="muted" style="font-size:0.85rem">${pbasis(q.basis, L.date)}</div></div>`).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
@@ -3876,7 +3913,7 @@
     // 진입 근거 한 줄 (디스코드 진입 알림과 같은 모양). 근거를 남기기 전 거래·재시작으로 이어받은 거래는 없음
     const basis = (b, dt) => !b ? '' : [`한국 ${esc(kt(dt, b.bar))}에 ${usd(b.close)}로 마감, 초반 고점 ${usd(b.orHigh)}보다 +${esc(b.pctOver)}%`,
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
-      b.volX ? `거래량 ${num(b.volX).toFixed(1)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
+      b.volX ? `거래량 ${num(b.volX).toFixed(2)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       ruleTxt(b.stopRule, b.target)].filter(Boolean).join(' · ');
     const recentV = `<section class="card"><h2>최근 거래</h2>${v.trades.length ? `<div class="table-wrap"><table>
           <thead><tr><th>날짜</th><th>종목</th><th class="num">수량</th><th class="num">산 시각 → 판 시각</th><th class="num">손익</th><th>사유</th></tr></thead><tbody>
@@ -3897,7 +3934,7 @@
           <div><dt>그날 손익</dt><dd class="mono"><span class="${sign(v.todayPnl)}">${usd(v.todayPnl)}</span> <small class="muted">한도 -${usd(v.maxDailyLoss)}</small></dd></div>
         </dl>
       </section>
-      <section class="card"><h2>보유 <small class="muted">${plist(v).length ? `${plist(v).length}종목` : ''}${dtSecretAt ? ` · 실시간 ${dtSecretAt.toTimeString().slice(0, 8)}` : ''}</small></h2>${plist(v).length ? plist(v).map(p => {
+      <section class="card"><h2>보유 <small class="muted">${plist(v).length ? `${plist(v).length}종목` : ''}${dtSecretAt ? ` · 실시간 ${seoulHms(dtSecretAt)}` : ''}</small></h2>${plist(v).length ? plist(v).map(p => {
           const now = p.last || null;  // 손절·목표까지 거리는 현재가 기준 (없으면 진입가 기준)
           return `<dl class="kv" style="margin-bottom:6px">
           <div><dt>종목</dt><dd class="mono">${esc(p.symbol)} <strong style="font-size:1.15em;color:var(--accent)">${qty(p.qty)}주</strong></dd></div>
@@ -3945,25 +3982,25 @@
       return;
     }
     try {
-      const res = await fetch(`${source()}${source().includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${source()}${source().includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       data = await res.json();
       if (krLive && data.krtradeLog && Date.now() - dtLiveAt < 60000) data.krtradeLog = krLive;
       if (dtLive && data.daytradeLog && Date.now() - dtLiveAt < 60000) data.daytradeLog = dtLive;   // 방금 받은 실시간 단타 기록이 올려둔 것보다 새것
       if (data.daytrade) try {   // 공개 단타 journal: 없어도 나머지 화면은 그대로
-        const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (jr.ok) dtJournal = await jr.json();
       } catch (e) {}
       try {   // 아침 요약: 없어도 나머지 화면은 그대로 (카드에 '아직 없음')
-        const mr = await fetch(`${source('morning-data', 'morning.json')}?t=${Date.now()}`, { cache: 'no-store' });
-        if (mr.ok) morning = await mr.json();
-      } catch (e) {}
+        const mr = await fetch(`${source('morning-data', 'morning.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (mr.ok) { morning = await mr.json(); morningFail = false; } else if (!morning) morningFail = true;
+      } catch (e) { if (!morning) morningFail = true; }
       try {   // Claude 사용량: 없어도 나머지 화면은 그대로 (카드는 숨김)
-        const ur = await fetch(`${source('usage-data', 'usage.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        const ur = await fetch(`${source('usage-data', 'usage.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (ur.ok) usage = await ur.json();
       } catch (e) {}
       try {   // 비교 종가는 없어도 나머지 화면은 그대로
-        const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (ar.ok) { alt = await ar.json(); pollPerp(); }
       } catch (e) {}
       if (password && data.secret) await unlock(password, true);
@@ -3976,6 +4013,7 @@
       if (!dtTimer) pollDaytrade();
     } catch (e) {
       el('status').innerHTML = '<span class="pill bad">불러오기 실패</span>';
+      if (!morning) { morningFail = true; renderPaper(); }
       el('notice').innerHTML = `<div class="notice bad">데이터를 아직 못 불러왔어요 (${esc(e.message)}). 봇에서 <span class="mono">python -m laoer dashboard</span> 를 한 번 실행해 보세요.</div>`;
     }
   }

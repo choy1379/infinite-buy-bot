@@ -29,6 +29,7 @@
   .cut-key { margin: 0 4px; font-size: 0.875rem; font-weight: 600; color: var(--ink); }
   .of-scene.td { max-width: 1280px; }   /* 탑다운 (?topdown=1): 데스크톱은 넓게 */
   .td .cut-zone .z0 { left: 1.2%; top: 31%; } .td .cut-zone .z1 { left: 63%; top: 2%; } .td .cut-zone .z2 { left: 63%; top: 49.4%; }   /* 화분을 피한 자리: 화분 아래 바닥, 벽 위쪽 */
+  @media (max-width: 560px) { .td .cut-zone .z2 { top: auto; bottom: 1.5%; left: 60%; } }   /* 좁은 화면: 소파에 앉은 사람 이름표와 안 겹치게 휴게 공간 라벨을 아래 모서리로 */
   .of-scene.td canvas { image-rendering: auto; }   /* 줄여서 보여 주는 화면이 대부분 */
   .of-scene.td .of-led { left: 70.9%; top: 13.4%; width: 12.6%; height: 2.6%; box-shadow: none; }   /* 회의실 차트 화면 (TD_ITEMS chart 860,4) */
   .td-wx { margin: 0 4px; display: flex; flex-wrap: wrap; gap: 6px; }

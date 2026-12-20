@@ -7,25 +7,25 @@
       return;
     }
     try {
-      const res = await fetch(`${source()}${source().includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${source()}${source().includes('?') ? '&' : '?'}t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       data = await res.json();
       if (krLive && data.krtradeLog && Date.now() - dtLiveAt < 60000) data.krtradeLog = krLive;
       if (dtLive && data.daytradeLog && Date.now() - dtLiveAt < 60000) data.daytradeLog = dtLive;   // 방금 받은 실시간 단타 기록이 올려둔 것보다 새것
       if (data.daytrade) try {   // 공개 단타 journal: 없어도 나머지 화면은 그대로
-        const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (jr.ok) dtJournal = await jr.json();
       } catch (e) {}
       try {   // 아침 요약: 없어도 나머지 화면은 그대로 (카드에 '아직 없음')
-        const mr = await fetch(`${source('morning-data', 'morning.json')}?t=${Date.now()}`, { cache: 'no-store' });
-        if (mr.ok) morning = await mr.json();
-      } catch (e) {}
+        const mr = await fetch(`${source('morning-data', 'morning.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (mr.ok) { morning = await mr.json(); morningFail = false; } else if (!morning) morningFail = true;
+      } catch (e) { if (!morning) morningFail = true; }
       try {   // Claude 사용량: 없어도 나머지 화면은 그대로 (카드는 숨김)
-        const ur = await fetch(`${source('usage-data', 'usage.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        const ur = await fetch(`${source('usage-data', 'usage.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (ur.ok) usage = await ur.json();
       } catch (e) {}
       try {   // 비교 종가는 없어도 나머지 화면은 그대로
-        const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store' });
+        const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (ar.ok) { alt = await ar.json(); pollPerp(); }
       } catch (e) {}
       if (password && data.secret) await unlock(password, true);
@@ -38,6 +38,7 @@
       if (!dtTimer) pollDaytrade();
     } catch (e) {
       el('status').innerHTML = '<span class="pill bad">불러오기 실패</span>';
+      if (!morning) { morningFail = true; renderPaper(); }
       el('notice').innerHTML = `<div class="notice bad">데이터를 아직 못 불러왔어요 (${esc(e.message)}). 봇에서 <span class="mono">python -m laoer dashboard</span> 를 한 번 실행해 보세요.</div>`;
     }
   }

@@ -54,6 +54,17 @@
   const SKIP_CAT = [['risk', '위험', /^(risk |위험 점검 다시 )?BLOCK/], ['vol', '거래량 미달', /^거래량 미달|거래량 기준 미달/],
     ['entry', '진입 조건 미달', /^스킬 진입 조건 미달|^신호 아님/], ['toss', '토스 돌파 아님', /^토스 돌파 아님/], ['etc', '기타', /^/]];
   const skipKey = (k, time) => `${k.symbol || ''}|${time(k)}`, skipN = (rows, time) => new Set(rows.map(k => skipKey(k, time))).size; // 제목 건수 = 묶은 뒤 줄 수
+  const bar5 = t => { const m = /^(\d\d):(\d\d)$/.exec(t || ''); if (!m) return t; const x = (+m[1] * 60 + +m[2] + 1435) % 1440; return `${String(x / 60 | 0).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`; };   // 봇 표의 시각(봉 마감) → 봉 시작 (journal 과 같은 기준, -5분)
+  // 건너뛴 후보 = 같은 종목·같은 신호 봉 시각이 한 건 (스캔이 같은 후보를 다시 봐도 1건). 복기·제목·표가 모두 이 기준.
+  // 공개 journal 이 그날 줄을 전부 갖고 있을 때만 다시 세고(봇 recaps 는 스캔 때마다 센 값), 못 맞추면 봇 값 그대로 + 'n번 판단'
+  function skipDay(d, rows, paper = !!d.paper) {
+    const C = (rows || []).filter(r => r.date === d.date && r.kind === 'candidate' && !!r.paper === paper);
+    if (!C.length || C.length < d.skipped) return { n: d.skipped, top: d.topReasons || [], raw: C.length < d.skipped };
+    const m = new Map(C.map(r => [`${r.symbol}|${r.entry_time}`, r.reject_reason || '사유 없음'])), top = {};
+    m.forEach(r => { top[r] = (top[r] || 0) + 1; });
+    return { n: m.size, top: Object.entries(top).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([reason, n]) => ({ reason, n })) };
+  }
+  const skipLine = (d, rows, why, paper) => { const s = skipDay(d, rows, paper); return `${s.raw ? `건너뛴 판단 ${s.n}번 (같은 후보를 다시 본 것 포함)` : `건너뛴 후보 ${s.n}건`}${s.top.length ? ' · ' + s.top.map(k => `${esc(why(k.reason))} ${k.n}${s.raw ? '번' : '건'}`).join(', ') : ''}`; };
   const skipTable = (rows, time, bodyOne) => {
     // 같은 신호(종목+시각)가 사유별로 여러 줄 남은 것은 한 줄로: 사유는 중복 빼고 모두 보여 줌 (봇 기록 방식은 그대로)
     const grp = {}, uniq = [];
@@ -136,8 +147,8 @@
       say('risk', 'neutral', '봇을 다시 켤 때 이어받은 종목이라 사기 전 근거 기록이 없어요. 점검 내용은 말할 수 없어요.', '재시작으로 이어받은 포지션');
       say('entry', 'neutral', '봇은 이 종목을 갖고 있었어요.');
     } else {
-      if (num(e.pctOver) !== null) say('scan', 'pro', num(e.pctOver) > 0 ? `초반 고점을 ${num(e.pctOver) < 0.5 ? '살짝 ' : ''}넘고 버텼어요 (${sp(e.pctOver)}).` : `초반 고점 대비 ${sp(e.pctOver)}에서 마감했어요.`, '5분 가격 마감 vs 장 시작 15분 고점 (5분봉 종가 vs 레인지 고가)');
-      if (num(e.volX) !== null) say('scan', 'pro', `거래량은 평소의 ${num(e.volX).toFixed(1)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`, '돌파 봉 거래량 배수');
+      if (num(e.pctOver) !== null) say('scan', num(e.pctOver) > 0 ? 'pro' : 'con', num(e.pctOver) > 0 ? `초반 고점을 ${num(e.pctOver) < 0.5 ? '살짝 ' : ''}넘고 버텼어요 (${sp(e.pctOver)}).` : `초반 고점 대비 ${sp(e.pctOver)}에서 마감했어요.`, '5분 가격 마감 vs 장 시작 15분 고점 (5분봉 종가 vs 레인지 고가)');
+      if (num(e.volX) !== null) say('scan', !num(e.minVolX) ? 'neutral' : num(e.volX) >= num(e.minVolX) ? 'pro' : 'con', `거래량은 평소의 ${num(e.volX).toFixed(2)}배예요 (${num(e.minVolX) ? `기준 ${num(e.minVolX)}배` : '기준 없음'}).`, '돌파 봉 거래량 배수');
       const o = enter ? koOdds(d.odds) : '', on = enter ? dbOddsNum(d.odds) : null;
       const onum = on ? ` 목표가 먼저인 경우 ${on.did}% (본전이려면 ${on.need}% 필요${on.tgt ? `, 전체로는 목표 먼저 ${on.tgt}% · 손절 먼저 ${on.stp}%` : ''}).` : '';
       const tmTxt = { '목표 쪽': '과거 60일을 다시 돌려 보니 목표가에 먼저 닿은 경우가 더 많았어요.', '손절 쪽': '과거 60일을 다시 돌려 보니 손절 가격에 먼저 닿은 경우가 더 많았어요.',
@@ -218,7 +229,7 @@
     const all = kr ? krDecisions(K) : dbDecisions(L, v);
     if (!all.length) return `<section class="card db" id="dt-debate"><h2>토론룸</h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
     const days = [...new Set(all.map(x => x.date))].slice(0, DB_DAYS), day = days.includes(dbDay) ? dbDay : days[0];
-    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list[0], lines = dbAi((kr ? krDbLines(d) : dbLines(d)).concat((d.alt || []).map(a => ({ role: 'entry', stance: 'con', text: `같은 신호의 다른 건너뛴 이유: ${why(a.reason) || a.reason}.` }))), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
+    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list.find(x => x.time) || list[0], lines = dbAi((kr ? krDbLines(d) : dbLines(d)).concat((d.alt || []).map(a => ({ role: 'entry', stance: 'con', text: `같은 신호의 다른 건너뛴 이유: ${why(a.reason) || a.reason}.` }))), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
     const dayStat = dt => { const xs = all.filter(x => x.date === dt), tr = xs.filter(x => x.kind === 'trade'), op = xs.filter(x => x.kind === 'open').length;
       const R = tr.reduce((a, x) => a + (num(x.pnlR) || 0), 0), w = tr.filter(x => num(x.pnlR) > 0).length;
       const ws = [...new Set(xs.map(x => x.wi).filter(Boolean))].map(w => num(w.pnl_r)).filter(x => x !== null), wR = ws.reduce((a, b) => a + b, 0);
@@ -247,7 +258,7 @@
       <div class="of-tags" style="--m:${kr ? '#e8546a' : '#3d7bd9'}" aria-hidden="true">${people.map(x => { const i = DB_ROLES[x.role], m = x.role === 'entry' ? '·사회' : ''; return `<span style="--c:${DESKS[i][2]}" data-s="${OF_TAG_S[i]}${m}"><b>${OF_TAG[i]}${m}</b></span>`; }).join('')}</div></div>`;
     const did = d.kind === 'open' ? '샀고 지금 갖고 있어요' : d.kind === 'trade' ? '샀어요' : d.reason === '주문 상태 모름' ? '주문이 됐는지 확인이 안 돼 따로 적었어요 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '사지 않았어요';
     const result = d.wi && num(d.wi.pnl_r) === null ? '샀다면: 계산 불가 (진입가·손절·목표가 나오지 않은 후보)' : d.wi ? `샀다면 ${dbSize(d.wi.pnl_r)} 끝났을 거예요 <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b> · 가장 나빴을 때 ${dbR(d.wi.mae_r)}, 가장 좋았을 때 ${dbR(d.wi.mfe_r)} · ${esc(EX[d.wi.exit_reason] || d.wi.exit_reason)}${d.wi.exit_time ? ` ${zone} ${esc(tm(d.date, d.wi.exit_time))}` : ''} · 그날 가격으로 다시 계산, 실제 거래 아님` : d.kind === 'trade' ? `결과: ${dbSize(d.pnlR)} 끝났어요 <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b> · 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)} · ${esc(EX[d.exitReason] || d.exitReason || '청산')}${d.exitTime ? ` ${zone} ${esc(tm(d.date, d.exitTime))}` : ''}` : '';
-    const label = x => `${x.time ? tm(x.date, x.time) : '시각 없음'} ${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${[x, ...(x.alt || [])].map(m => why(m.reason) || m.reason).join(' · ')})${x.wi ? ` → ${kr ? krWiTxt(x.wi) : `샀다면 ${dbR(x.wi.pnl_r)}`}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
+    const label = x => `${x.time ? `${tm(x.date, x.time)} ` : ''}${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${[x, ...(x.alt || [])].map(m => why(m.reason) || m.reason).join(' · ')})${x.wi ? ` → ${kr ? krWiTxt(x.wi) : `샀다면 ${dbR(x.wi.pnl_r)}`}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
     const done = dbSeen().includes(d.key);
     if (!done) {   // 이번이 처음: 다 나오면 끝난 상태로 고정 (그 사이 다른 안건으로 바뀌었으면 건드리지 않음)
       dbMark(d.key, true);
@@ -258,7 +269,7 @@
     return `<section class="card" id="dt-debate" data-key="${esc(d.key)}" data-sig="${esc(sig)}" aria-label="토론룸, 규칙 판단 기록"><details id="dbFold"${dbOpen() ? ' open' : ''}>
       <summary class="db-sum"><h2 style="margin:0;display:inline">토론룸 · 안건 ${esc(d.symbol)}</h2> <small class="muted">${esc(dayStat(day))} · 눌러서 접기/펼치기</small></summary><div class="db${done ? ' db-done' : ''}">
       <div class="ctl"><label for="dbDay">날짜</label><span class="db-sel"><span aria-hidden="true">${esc(dayLabel(day))}</span><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></span></div>
-      <div class="ctl"><label for="dbPick">판단 <small>(${zone} 시각)</small></label><span class="db-sel"><span aria-hidden="true">${esc(label(d))}</span><select id="dbPick">${list.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join('')}</select></span>
+      <div class="ctl"><label for="dbPick">판단 <small>(${zone} 시각)</small></label><span class="db-sel"><span aria-hidden="true">${esc(label(d))}</span><select id="dbPick">${(opt => opt(list.filter(x => x.time)) + (nt => nt.length ? `<optgroup label="신호 시각 없이 건너뜀 (${nt.length}건)">${opt(nt)}</optgroup>` : '')(list.filter(x => !x.time)))(xs => xs.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join(''))}</select></span>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
       <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · 'AI'라고 적힌 말만 Claude가 한 토론</small></div>
       ${scene}

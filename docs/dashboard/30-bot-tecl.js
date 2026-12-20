@@ -17,6 +17,7 @@
       .formatToParts(new Date(iso)).map(x => [x.type, x.value]));
     return `${p.month}/${p.day} ${p.hour}:${p.minute}`;
   };
+  const seoulHms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });   // '실시간 06:32' 같은 시각은 보는 기기가 아니라 늘 한국 시간
   const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? '방금' : m < 60 ? `${m}분 전` : m < 1440 ? `${Math.floor(m / 60)}시간 전` : `${Math.floor(m / 1440)}일 전`; };
   const md = d => d ? d.slice(5).replace('-', '/') : '';
 

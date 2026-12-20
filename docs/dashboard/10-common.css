@@ -323,6 +323,7 @@
     .wtab tr { display: grid; grid-template-columns: auto minmax(70px, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
     .wtab td { display: block; border: 0; padding: 0; min-width: 0; }
     .wtab td.why { grid-column: 1 / -1; }
+    .wtab td:nth-child(4) { white-space: nowrap; text-align: right; padding-right: 4px; }   /* 거래량 '0.28배 / 1.0배' 가 두 줄로 꺾이거나 오른쪽 끝에 붙지 않게 */
     .wtab svg { width: 84px; height: auto; }
   }
   .cal-cell { border: 0; background: var(--soft); border-radius: 10px; }
@@ -365,6 +366,8 @@
   .perp { text-align: right; line-height: 1.35; font-size: 0.9rem; }
   .perp small { color: var(--muted); font-size: 0.78rem; }
   .perp b { font-weight: 600; }
+  #tabbar button.off { opacity: .5; }
+  .office .coins span { background: #fff8e7; color: #1f2a44; padding: 1px 6px; }   /* 벽돌 배경 위에서도 읽히게 밝은 바탕 */
   .ticker { margin: -12px 0 0; overflow: hidden; font-size: 0.88rem; color: var(--muted); white-space: nowrap;
     mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
   .ticker .track { display: inline-flex; animation: marquee var(--dur, 30s) linear infinite; }

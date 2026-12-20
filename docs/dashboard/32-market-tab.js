@@ -22,7 +22,9 @@
   const isCmp = r => String(r.id || '').startsWith('cmp:');
   function renderMarket(m) {
     const rows = (m.rows || []).filter(r => !isCmp(r));
-    el('mkt-at').textContent = m.fetchedAt ? `${kst(m.fetchedAt)} 기준` : '';
+    // 선물은 받아 온 시각이 아니라 값이 정해진 시각(r.at)으로: 주말·휴장엔 마지막 거래 시각을 보여줌
+    const lastAt = Math.max(0, ...rows.filter(r => !r.error && r.at).map(r => Date.parse(r.at))), lagS = Math.round((Date.now() - lastAt) / 1000);
+    el('mkt-at').textContent = lastAt && lagS > 3 * 3600 ? `휴장 · 마지막 ${wdHm(lastAt)} (${agoLong(lagS)} 전)` : m.fetchedAt ? `${kst(m.fetchedAt)} 기준` : '';
     const pmax = Math.max(...rows.map(r => Math.abs(num(r.pct) || 0)), 0.01);
     el('mkt').innerHTML = `<div class="rl" aria-label="선물·환율 시세">${rows.map(r => r.error
       ? `<div><div class="n">${esc(r.name)}</div><span></span><div class="v muted">못 받았어요</div></div>`
@@ -68,7 +70,7 @@
     if (document.hidden) return;
     if (DEMO) { const m = demoMarket(); renderFx(m); if (marketOpen()) renderMarket(m); return; }
     try {
-      const res = await fetch(`${LIVE}api/market?t=${Date.now()}`, { cache: 'no-store' });
+      const res = await fetch(`${LIVE}api/market?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
       if (res.status === 404 && !marketOpen()) return;   // 봇이 띄운 페이지가 아님 → 환율 줄 숨긴 채 끝
       const m = await res.json();
       if (!res.ok) throw new Error(m.error || res.status);
@@ -109,10 +111,10 @@
         el('perp').innerHTML = now ? `<small title="계좌 카드의 '오늘'은 토스 기준(애프터장 마감가 대비)이라 다를 수 있음">SOXL ${lv ? '실시간' : '종가'} · 정규장 종가 대비</small><br><b>${fmt(now)}</b> ${dropLv(r) ? dropBadge(r) : `<span class="${sign(r)}">${pct(r)}</span>`}` : '';
       } else {
         const r = DEMO ? { lastPrice: 98.4, priceChange: -2.1, priceChangePercent: -2.09 }
-          : await (await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=SOXLUSDT', { cache: 'no-store' })).json();
+          : await (await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr?symbol=SOXLUSDT', { cache: 'no-store', signal: AbortSignal.timeout(8000) })).json();
         el('perp').innerHTML = num(r.lastPrice) ? `<small>SOXLUSDT 24h (바이낸스)</small><br><b>${fmt(r.lastPrice)}</b> <span class="${sign(r.priceChange)}">${sgn(r.priceChangePercent, fmt(r.priceChangePercent) + '%')}</span>` : '';
       }
-    } catch (e) { el('perp').innerHTML = ''; }
+    } catch (e) { el('perp').innerHTML = ''; }   // 바이낸스 등이 막히거나 실패하면 칸을 숨김 (빈칸·옛 숫자 안 남김)
     el('perp').hidden = !el('perp').innerHTML;
     perpTimer = setTimeout(pollPerp, MKT_MS);
   }

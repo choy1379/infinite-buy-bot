@@ -46,7 +46,7 @@
     [/^가격이 올라 손실 한도 초과/, '그사이 가격이 올라 한 번에 잃을 수 있는 돈이 한도를 넘었어요'], [/^모의 현금 부족/, '모의 계좌 현금이 부족했어요'],
     [/^처리 오류/, '처리하다 오류가 났어요']];
   // '주문 없음 · 손익비 부족 0.26 < 1' 처럼 봇이 공개한 수량 단계 분류 (미장 '수량 0 · …' 도 같음)
-  const sizeWhy = r => { const m = /^(?:주문 없음|수량 0) · (.+)$/.exec(r || ''); return m && m[1].replace(/^손익비 부족 (.+)$/, '가격 대비 손익비 부족 ($1) · 목표까지 남은 폭이 손절까지 폭에 비해 작아요'); };
+  const sizeWhy = r => { const m = /^(?:주문 없음|수량 0) · (.+)$/.exec(r || ''); return m && m[1].replace(/^손익비 부족(?: (.+))?$/, (_, v) => `가격 대비 손익비 부족${v ? ` (${v})` : ''} · 목표까지 남은 폭이 손절까지 폭에 비해 작아요`); };
   // '계획 없음 · 상한가 330,500 318,500' 처럼 봇이 스킬(exit.py) 거절 문구를 나눈 분류
   const planWhy = r => { const m = /^계획 없음 · (?:상한가 ([\d,]+) ([\d,]+)$|(손절 폭)$|(범위 없음)$)/.exec(r || ''); return !m ? null : m[1] ? `목표가(${m[1]}원)가 오늘 상한가(${m[2]}원)보다 높아서 사지 않아요` : m[3] ? '손절가가 진입가와 너무 가까워서 사지 않아요' : '장 시작 15분 가격 범위가 없어서 사지 않아요'; };
   const krWhy = r => { const s = sizeWhy(r) || planWhy(r); if (s) return s; const m = KR_WHY.find(([re]) => re.test(r || '')); return m ? m[1] : null; };
@@ -61,7 +61,7 @@
     '하루 손실': '오늘 손실 한도를 넘을 수 있어요', '거래 수': '오늘 살 수 있는 횟수를 넘어요', '하루 주문': '오늘 낼 수 있는 주문 수를 넘어요',
     '중복': '같은 종목을 이미 주문했어요', '시간': '지금은 새로 살 수 없는 시간이에요', '공시': '확인할 공시가 있어요' };
   const krRiskWhy = ks => [...new Set((Array.isArray(ks) ? ks : []).map(k => KR_RISK[k] || '다른 위험 규칙에 걸렸어요'))];
-  const KR_EXIT = { target: '목표가', stop: '손절', flat: '15:15 정리' };
+  const KR_EXIT = { target: '목표가', stop: '손절', flat: '마감 정리' };   // 시각은 옆에 따로 붙으므로 '15:15 정리 서울 15:15' 처럼 겹치지 않게
   // 국장 토론룸: 엔진(laoer/krtrade/engine.py _candidate) 판단 순서. 건너뛴 사유 분류 → 몇 번째 단계에서 멈췄나
   const KR_STAGE = [[/^AI 보류/, 4.5], [/^(BLOCK|신호 아님|계획 없음|계획만|주문 없음|판정 없음)/, 0], [/^오늘 이미 거래/, 1], [/^늦은 신호/, 2], [/^타임머신/, 3],
     [/^DART/, 4], [/^위험 점검 다시/, 5], [/^진입 시간 밖/, 6], [/^(현재가|가격이 올라|모의 현금)/, 7]];
@@ -160,8 +160,10 @@
     if (!W || !W.atIso) return '';
     const now = Date.now(), at = Date.parse(W.atIso), until = W.until ? Date.parse(W.until) : null;
     const hms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });
-    const age = Math.max(0, Math.round((now - at) / 1000)), dur = x => x < 60 ? `${x}초` : `${Math.floor(x / 60)}분 ${x % 60}초`;
-    const ended = until && now > until, state = ended ? 'idle' : age > 2400 ? 'bad' : age > 1200 ? 'warn' : 'ok';   // 공개본은 최대 약 10분 늦고, 스캔 자체도 몇 분 걸림
+    const age = Math.max(0, Math.round((now - at) / 1000)), dur = agoLong;
+    const ended = until && now > until;
+    if (ended && age > CLOSED_SEC) return `<span class="pill idle">휴장</span> <span class="mono">마지막 스캔 ${wdHm(at)}</span> <span class="muted">(${dur(age)} 전)</span>`;
+    const state = ended ? 'idle' : age > 2400 ? 'bad' : age > 1200 ? 'warn' : 'ok';   // 공개본은 최대 약 10분 늦고, 스캔 자체도 몇 분 걸림
     const label = { ok: '도는 중', warn: '늦음', bad: '멈춘 듯', idle: '오늘 확인 끝' }[state];
     return `<span class="pill ${state}">${label}</span> <span class="mono">마지막 스캔 ${hms(at)}</span> <span class="muted">(${dur(age)} 전)</span>
       ${Number.isFinite(W.scanSec) ? `· <span class="mono">스캔 ${dur(W.scanSec)}</span>` : ''}${until ? ` · <span class="muted">오늘 스캔은 서울 ${hms(until).slice(0, 5)}까지</span>` : ''}
@@ -246,9 +248,9 @@
     return `${krOfficeHtml(K)}${debateHtml(null, null, K)}${infraHtml()}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill idle">모의</span></div>
-        <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</p>${money4}
+        <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>${money4}
       </section>
-      <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}${v && dtLiveAt ? ` · 실시간 ${dtLiveAt.toTimeString().slice(0, 8)}` : ''}</small></h2>${nHold ? hold + (v ? '' : '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">🔒 현재가·수익률·손절가·목표가·수량은 미장처럼 무한매수 탭에서 비밀번호를 넣으면 보여요</p>') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
+      <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}${v && dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</small></h2>${nHold ? hold + (v ? '' : '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">🔒 현재가·수익률·손절가·목표가·수량은 미장처럼 무한매수 탭에서 비밀번호를 넣으면 보여요</p>') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       <section class="card"><h2>감시 현황 <small class="muted">시각은 서울</small></h2>
         <div id="kr-pulse" style="margin:0 0 8px;font-size:0.85rem">${krPulseHtml()}</div>${krWatchHtml(K.watch, J, K.date)}</section>
       <section class="card"><h2>최근 거래</h2>${T.length ? `<div class="table-wrap"><table>
@@ -260,7 +262,7 @@
           ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${rr(t.r)}`).join(' · ')}</div>` : ''}
           ${(d.notes || []).length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
           ${stopCtxHtml(J, d.date, t => t, '공시')}
-          <div class="muted" style="font-size:0.85rem">건너뛴 후보 ${d.skipped}건${(d.topReasons || []).length ? ' · ' + d.topReasons.map(k => `${esc(krWhy(k.reason) || k.reason)} ${k.n}건`).join(', ') : ''}</div></div>`).join('')
+          <div class="muted" style="font-size:0.85rem">${skipLine(d, J || [], r => krWhy(r) || r, true)}</div></div>`).join('')
         : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>
       <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(sk, k => k.time || '')}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length

@@ -15,7 +15,7 @@
     const pct = u.limitPct === null || u.limitPct === undefined ? '' : ` <small class="muted">(한도 약 ${n(u.limitPct)}%)</small>`;
     const lim = (u.limits || []).map(x => `<div style="padding:6px 0"><div style="display:flex;justify-content:space-between"><b>${esc(x.name)}</b><span class="mono">${n(x.pct)}% 사용</span></div>
       <div class="bar"><span style="width:${Math.min(100, n(x.pct))}%${n(x.pct) >= 90 ? ';background:#f85149' : ''}"></span></div>
-      ${x.resetsAt ? `<small class="muted">${new Date(x.resetsAt).toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })} 초기화</small>` : ''}</div>`).join('');
+      ${x.resetsAt ? `<small class="muted">${Date.parse(x.resetsAt) < Date.now() ? `초기화 시각(${kst(x.resetsAt)})이 지났어요 · 새 값 기다리는 중` : `${kst(x.resetsAt)} 초기화`}</small>` : ''}</div>`).join('');
     box.innerHTML = `<h2>Claude 사용량 ${stale ? '<span class="pill bad">멈춤</span>' : ''}</h2>
       ${lim}
       ${u.active ? row('5시간 블록', `${tok(n(u.tokens))} · ${usd(u.costUSD)}${pct}`)
