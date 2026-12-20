@@ -33,6 +33,7 @@
   const OF_TD = (q => q.get('topdown') !== '0' && !q.has('cutaway'))(new URLSearchParams(location.search));   // 기본 화면. 백업: ?cutaway=1 단면, ?cutaway=0 옛 탑다운
   const TD_DESK = [160, 336, 512].flatMap(y => [128, 336, 544].map(x => [x, y]));   // 책상 9개 왼쪽 위 px, 3열 3행
   const TD_SEAT = [0, 1, 2, 5, 4, 3, 6, 8, 7].map(k => [TD_DESK[k][0] / 16 + 4, TD_DESK[k][1] / 16 + 9, 'up']);   // 담당(OF_TAG 순) → 샘플 그림의 자리
+  const TD_SCR = [[[15, 15], [63, 9], [63, 38], [15, 43]], [[77, 10], [122, 16], [122, 43], [77, 36]]];   // 책상 그림의 두 모니터 화면(테두리 안쪽) 네 모서리. 화면이 비스듬해서 네모 대신 이 모양으로 자름
   const TD_DESKS = ['analyst', 'trader', 'strategist', 'risk', 'fund', 'quant', 'dealer', 'pm', 'researcher'].map(n => 'desk-' + n);   // TD_DESK 순 책상 그림. 되돌리기: 이름을 'desk' 로
   const TD_MEET = [[51, 16, 'right'], [72, 16, 'left'], [57, 13, 'down'], [61, 13, 'down'], [66, 13, 'down'], [57, 19, 'up'], [61, 19, 'up'], [66, 19, 'up']];
   const TD_SOFA = [[54, 30, 'down'], [57, 30, 'down'], [60, 30, 'down'], [51, 38, 'down'], [67, 38, 'down']];   // 소파 3자리 + 안락의자 2
@@ -386,10 +387,14 @@
     OF_SEAT.forEach(([c, r], i) => {
       const [dx, dy] = [c * 16 - 64, r * 16 - 144], glow = cutGlow(OF.want[i]);   // 모니터 = 봇 상태 (단면과 같은 표). 일하지 않으면 화면이 어두움
       const ch = OF.chars[i], play = OF.want[i].at === 'life' && ch && !ch.path.length && tdAt(ch, [OF_SEAT[i]]);   // 쉬는 시간에 자기 책상에 앉음 → 게임 화면
-      list.push([dy + 128.1, () => { [[14, 9, 51, 30], [81, 8, 54, 29], ...(TD_DESKS[TD_DESK.findIndex(d => d[0] === dx && d[1] === dy)] === 'desk-trader' ? [[57, -22, 37, 24]] : [])].forEach(([a, b, w, h], k) => {
-        if (play) tdGame(g, dx + a, dy + b, w, h - 3, (i + k) % 3, OF.t + i * 53);   // 아래 3px 상태 줄은 그대로
-        else if (glow === 'idle' || glow === 'off') { g.fillStyle = 'rgb(8 10 18 / .78)'; g.fillRect(dx + a, dy + b, w, h); }
-        g.fillStyle = CUT_GLOW[glow] || '#888'; g.fillRect(dx + a, dy + b + h - 3, w, 3); }); }]);
+      list.push([dy + 128.1, () => { [...TD_SCR, ...(TD_DESKS[TD_DESK.findIndex(d => d[0] === dx && d[1] === dy)] === 'desk-trader' ? [[[57, -22], [94, -22], [94, 2], [57, 2]]] : [])].forEach((q, k) => {
+        const p = q.map(([a, b]) => [dx + a, dy + b]), up = n => p.map(([a, b], j) => [a, j > 1 ? b - n : b]);   // 아래 3px 는 상태 줄
+        const clip = pts => { g.beginPath(); pts.forEach(([a, b]) => g.lineTo(a, b)); g.closePath(); };
+        if (play || glow === 'idle' || glow === 'off') { g.save(); clip(up(3)); g.clip();
+          if (play) { const xs = p.map(v => v[0]), ys = p.map(v => v[1]), x0 = Math.min(...xs), y0 = Math.min(...ys); tdGame(g, x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0, (i + k) % 3, OF.t + i * 53); }
+          else { g.fillStyle = 'rgb(8 10 18 / .78)'; g.fill(); }
+          g.restore(); }
+        clip([up(3)[3], up(3)[2], p[2], p[3]]); g.fillStyle = CUT_GLOW[glow] || '#888'; g.fill(); }); }]);
       if (!taken.includes(`${c},${r}`)) list.push([r * 16 + 4, () => g.drawImage(I.chair, c * 16 + 8 - (I.chair.width >> 1), r * 16 + 12 - I.chair.height)]);
     });
     OF_MEET.forEach(([c, r, f]) => { const im = I[{ down: 'chair-s', up: 'chair', right: 'chair-e', left: 'chair-w' }[f]];
