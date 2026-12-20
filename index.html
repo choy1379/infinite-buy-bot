@@ -4056,7 +4056,7 @@
 
   async function load() {
     if (DEMO) {
-      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); morning = demoMorning(); }
+      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); morning = demoMorning(); weekly = { at: new Date().toISOString(), items: [{ text: '(데모) 예시 제안 한 줄' }] }; }
       render();
       el('lock').hidden = true;
       el('notice').innerHTML = '<div class="notice warn">데모 데이터 (모의 매매) · 실제 화면은 주소에서 <span class="mono">?demo=1</span> 삭제</div>';
