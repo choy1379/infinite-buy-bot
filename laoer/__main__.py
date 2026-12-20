@@ -10,7 +10,7 @@ import sys
 import time
 import urllib.parse
 from decimal import Decimal
-from logging.handlers import RotatingFileHandler
+from logging.handlers import RotatingFileHandler, TimedRotatingFileHandler
 from pathlib import Path
 
 from .bot import Bot
@@ -45,7 +45,10 @@ def setup_logging(state_dir: Path, verbose: bool, logname: str = "bot.log") -> N
     console = logging.StreamHandler()
     console.setFormatter(fmt)
     root.addHandler(console)
-    file = RotatingFileHandler(state_dir / logname, maxBytes=1_000_000, backupCount=5, encoding="utf-8")
+    if logname in ("daytrade.log", "krtrade.log"):  # 단타 로그: 날짜별 파일 (daytrade.log.2026-12-21), 90일 보관
+        file = TimedRotatingFileHandler(state_dir / logname, when="midnight", backupCount=90, encoding="utf-8")
+    else:
+        file = RotatingFileHandler(state_dir / logname, maxBytes=1_000_000, backupCount=5, encoding="utf-8")
     file.setFormatter(fmt)
     root.addHandler(file)
 
