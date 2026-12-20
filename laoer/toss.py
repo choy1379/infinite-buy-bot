@@ -211,7 +211,7 @@ class TossClient:
                         lock.unlink()
                         continue
                 except OSError:
-                    continue
+                    pass
                 if time.monotonic() > deadline:
                     log.warning("토큰 잠금을 못 잡아 그냥 받음")
                     return self._issue_token()

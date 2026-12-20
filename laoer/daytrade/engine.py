@@ -230,7 +230,8 @@ class DayTrader:
                         stop_equity_pct=dt.stop_equity_pct, pause_days=dt.pause_days)
         broker = PaperBroker(toss, clock, sleep, realistic=getattr(cfg, "paper", None) is not None) if dt.dry_run else DtBroker(toss, clock, sleep)
         eng = cls(cfg, toss, notifier, skill, AI(dt.ai, now=clock), ledger, broker, clock, sleep)
-        eng.gate = aigate.Gate("us", state_dir / "daytrade", notifier, paper=bool(dt.dry_run))
+        if getattr(cfg, "paper", None) is None:  # 모의 실험실은 AI 토론을 안 붙인다 (Claude 사용량)
+            eng.gate = aigate.Gate("us", state_dir / "daytrade", notifier, paper=bool(dt.dry_run))
         return eng
 
     # ------------------------------------------------------------------ 상태 파일
