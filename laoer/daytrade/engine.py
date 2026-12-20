@@ -75,12 +75,12 @@ WATCH_MAX = WATCHLIST_MAX              # 감시 현황 카드 종목 수 = 감�
 WATCH_BARS = 24                        # 감시 현황 작은 그래프: 최근 5분봉 2시간치 (레인지 고가 대비 %)
 FAST_SEC = 60                          # 감시 현황 상위 종목 가격·배수 갱신 간격 (표시만)
 WATCH_BUDGET = timedelta(seconds=60)   # 봉 종료 뒤 이 시간이 지나면 감시 현황 계산을 멈춘다 (다음 봉 스캔 보호)
-TOSS_YAHOO_GAP = Decimal("0.005")
+TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
 # 마지막 1시간 진입 (2026-12-20 사용자 결정, entry_mode="lasthour"): 15:00 매수 → 다음 거래일 시가 매도
 LASTHOUR_AT = (15, 0)                  # 뉴욕 시각: 14:55 봉이 닫히는 때 한 번만 본다
 LASTHOUR_DAY = timedelta(hours=6, minutes=30)  # 정규 길이 세션만 (조기 폐장일은 백테스트도 뺌)
 LASTHOUR_PLAN_R = 2                    # 스킬 size·risk 용 이름뿐인 목표 (손익비 최소 1 을 넘기려고). 실제 목표 주문은 없음
-OPEN_SELL_DELAY = timedelta(seconds=10)  # 다음 거래일 개장 뒤 이만큼 지나 시장가 매도 (시계 차이 여유)      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
+OPEN_SELL_DELAY = timedelta(seconds=10)  # 다음 거래일 개장 뒤 이만큼 지나 시장가 매도 (시계 차이 여유)
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
 
 
@@ -560,7 +560,9 @@ class DayTrader:
     def _close_day(self) -> None:
         day = self.state["day"]
         date = day["date"]
-        trades = [t for t in self.ledger.trades if t.get("date") == date]
+        # 그날 산 거래 + 그날 판 밤샘 거래 (전날 산 것을 오늘 시가에 판 건 오늘 보고에)
+        trades = [t for t in self.ledger.trades if t.get("date") == date
+                  or (t.get("closed") and to_ny(_t(t["closed"])).date().isoformat() == date)]
         review = ""
         if self.ai.available:
             skipped = []
@@ -1392,7 +1394,8 @@ class DayTrader:
 
     def _open(self, pos: Position, flat_by: datetime) -> Position:
         pos.flat_by = _iso(flat_by)
-        pos.stop_until = pos.stop_until or (self.state.get("day") or {}).get("flat_by")  # 그날 15:55
+        su = pos.stop_until or (self.state.get("day") or {}).get("flat_by")  # 그날 15:55
+        pos.stop_until = su if su and _t(su) <= flat_by else pos.flat_by  # 늦게 들인 체결: 매도 시각을 넘기지 않게
         self.positions.append(pos)
         self.save()
         self.awake(True)

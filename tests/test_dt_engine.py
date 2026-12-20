@@ -1837,6 +1837,8 @@ class LastHourEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         t = eng.ledger.trades[-1]
         self.assertEqual((t["reason"], t["date"], t["exit"]), ("open", DAY, "104.00"))
         self.assertTrue(any("다음 거래일 시가 매도" in x for x in self.cap.titles()))
+        eng._close_day()  # 다음 날 마감 보고에 시가 매도 거래가 들어간다
+        self.assertIn("NVDA", self.ai.reviews[-1]["trades"][0]["symbol"])
 
     def test_stop_until_1555(self):
         eng = self._enter()
