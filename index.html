@@ -2454,7 +2454,17 @@
   const TD_CAST = ['analyst', 'trader-owner', 'strategist', 'quant', 'fund', 'risk-rm', 'dealer', 'agent-girl', 'pm'];   // OF_TAG 순서
   const TD_WIN = [16, 8, 720, 124];   // 창 [x, y, 폭, 높이]
   const TD_WX = ['clear', 'cloud', 'rain', 'snow'], TD_WX_KEY = 'ibb-office-weather';
-  let tdWx = (() => { try { const v = localStorage.getItem(TD_WX_KEY); return TD_WX.includes(v) ? v : 'clear'; } catch (e) { return 'clear'; } })();
+  // 창밖 날씨: 기본 '자동' = 서울 실제 날씨 (Open-Meteo, 좌표만 보냄, 20분마다). 버튼으로 고르면 그 값이 우선, '자동(서울)'으로 되돌림. 못 받으면 맑음
+  let tdWxMode = (() => { try { const v = localStorage.getItem(TD_WX_KEY); return TD_WX.includes(v) ? v : 'auto'; } catch (e) { return 'auto'; } })(), tdWx = tdWxMode === 'auto' ? 'clear' : tdWxMode;
+  const tdWxFromCode = c => c >= 71 && c <= 77 || c === 85 || c === 86 ? 'snow' : c >= 51 && c <= 67 || c >= 80 && c <= 82 || c >= 95 ? 'rain' : c >= 2 ? 'cloud' : 'clear';   // WMO weather_code. 안개·천둥은 흐림·비 효과로
+  function tdWxFetch() {
+    if (document.hidden || tdWxMode !== 'auto') return;
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=37.57&longitude=126.98&current=weather_code', { cache: 'no-store' }).then(r => r.json()).then(j => {
+      const c = j && j.current && j.current.weather_code; if (typeof c !== 'number' || tdWxMode !== 'auto') return;
+      const k = tdWxFromCode(c); if (k !== tdWx) { tdWx = k; ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; }); }
+    }).catch(() => {});
+  }
+  if (OF_TD) { tdWxFetch(); setInterval(tdWxFetch, 20 * 60 * 1000); }
   const TD_NEW_ANALYST = new URLSearchParams(location.search).get('analyst') !== 'old';   // 기본 = 새 애널리스트(2026-12-20 사용자 결정). 예전 시트: ?analyst=old
   let TD_IM = null, TD_OK = false, TD_BG = null;
   function tdLoad() {
@@ -2764,10 +2774,11 @@
   const ofTagHtml = (i, c) => OF_CUT || OF_TD ? `<span style="--c:${c}" data-s="${OF_TAG_S[i]}"><b>${OF_TAG[i]}</b></span>` : `<span style="--c:${c}">${OF_TAG[i]}</span>`;
   const cutHtml = () => OF_CUT || OF_TD ? `<div class="cut-zone" aria-hidden="true"><span class="z0">업무 공간</span><span class="z1">${OF_TD ? '회의실' : '회의 공간'}</span><span class="z2">휴게 공간</span></div>` : '';
   const cutKey = () => OF_TD || OF_CUT ? `<p class="cut-key">모니터 빛 ${Object.entries({ work: '작업 중', idle: '대기', alert: '확인 필요', meet: '회의 중' }).map(([k, t]) => `<i style="--k:${CUT_GLOW[k]}"></i>${t}`).join(' ')}</p>${OF_TD ? tdWxHtml() : ''}` : '';
-  const tdWxHtml = () => `<div class="td-wx" role="group" aria-label="창밖 날씨">${TD_WX.map((k, i) => `<button type="button" class="ghost" data-wx="${k}" aria-pressed="${k === tdWx}">${['맑음', '흐림', '비', '눈'][i]}</button>`).join('')}</div>`;
-  if (OF_TD) document.addEventListener('click', e => { const b = e.target.closest('[data-wx]'); if (!b || !TD_WX.includes(b.dataset.wx)) return;
-    tdWx = b.dataset.wx; try { localStorage.setItem(TD_WX_KEY, tdWx); } catch (er) {}
-    document.querySelectorAll('[data-wx]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.wx === tdWx)));
+  const tdWxHtml = () => `<div class="td-wx" role="group" aria-label="창밖 날씨">${['auto', ...TD_WX].map((k, i) => `<button type="button" class="ghost" data-wx="${k}" aria-pressed="${k === tdWxMode}">${['자동(서울)', '맑음', '흐림', '비', '눈'][i]}</button>`).join('')}</div>`;
+  if (OF_TD) document.addEventListener('click', e => { const b = e.target.closest('[data-wx]'); if (!b || b.dataset.wx !== 'auto' && !TD_WX.includes(b.dataset.wx)) return;
+    tdWxMode = b.dataset.wx; if (tdWxMode !== 'auto') tdWx = tdWxMode; try { tdWxMode === 'auto' ? localStorage.removeItem(TD_WX_KEY) : localStorage.setItem(TD_WX_KEY, tdWx); } catch (er) {}
+    if (tdWxMode === 'auto') tdWxFetch();
+    document.querySelectorAll('[data-wx]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.wx === tdWxMode)));
     ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; });   // 동작 줄이기에서도 한 번 다시 그림
   });
   const OF_SPEED = OF_TD ? 3 : 48 / 30;   // pixel-agents 걷기 48px/초, 30프레임

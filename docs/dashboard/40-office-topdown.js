@@ -263,7 +263,17 @@
   const TD_CAST = ['analyst', 'trader-owner', 'strategist', 'quant', 'fund', 'risk-rm', 'dealer', 'agent-girl', 'pm'];   // OF_TAG 순서
   const TD_WIN = [16, 8, 720, 124];   // 창 [x, y, 폭, 높이]
   const TD_WX = ['clear', 'cloud', 'rain', 'snow'], TD_WX_KEY = 'ibb-office-weather';
-  let tdWx = (() => { try { const v = localStorage.getItem(TD_WX_KEY); return TD_WX.includes(v) ? v : 'clear'; } catch (e) { return 'clear'; } })();
+  // 창밖 날씨: 기본 '자동' = 서울 실제 날씨 (Open-Meteo, 좌표만 보냄, 20분마다). 버튼으로 고르면 그 값이 우선, '자동(서울)'으로 되돌림. 못 받으면 맑음
+  let tdWxMode = (() => { try { const v = localStorage.getItem(TD_WX_KEY); return TD_WX.includes(v) ? v : 'auto'; } catch (e) { return 'auto'; } })(), tdWx = tdWxMode === 'auto' ? 'clear' : tdWxMode;
+  const tdWxFromCode = c => c >= 71 && c <= 77 || c === 85 || c === 86 ? 'snow' : c >= 51 && c <= 67 || c >= 80 && c <= 82 || c >= 95 ? 'rain' : c >= 2 ? 'cloud' : 'clear';   // WMO weather_code. 안개·천둥은 흐림·비 효과로
+  function tdWxFetch() {
+    if (document.hidden || tdWxMode !== 'auto') return;
+    fetch('https://api.open-meteo.com/v1/forecast?latitude=37.57&longitude=126.98&current=weather_code', { cache: 'no-store' }).then(r => r.json()).then(j => {
+      const c = j && j.current && j.current.weather_code; if (typeof c !== 'number' || tdWxMode !== 'auto') return;
+      const k = tdWxFromCode(c); if (k !== tdWx) { tdWx = k; ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; }); }
+    }).catch(() => {});
+  }
+  if (OF_TD) { tdWxFetch(); setInterval(tdWxFetch, 20 * 60 * 1000); }
   const TD_NEW_ANALYST = new URLSearchParams(location.search).get('analyst') !== 'old';   // 기본 = 새 애널리스트(2026-12-20 사용자 결정). 예전 시트: ?analyst=old
   let TD_IM = null, TD_OK = false, TD_BG = null;
   function tdLoad() {

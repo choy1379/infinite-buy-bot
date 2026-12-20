@@ -104,10 +104,11 @@
   const ofTagHtml = (i, c) => OF_CUT || OF_TD ? `<span style="--c:${c}" data-s="${OF_TAG_S[i]}"><b>${OF_TAG[i]}</b></span>` : `<span style="--c:${c}">${OF_TAG[i]}</span>`;
   const cutHtml = () => OF_CUT || OF_TD ? `<div class="cut-zone" aria-hidden="true"><span class="z0">업무 공간</span><span class="z1">${OF_TD ? '회의실' : '회의 공간'}</span><span class="z2">휴게 공간</span></div>` : '';
   const cutKey = () => OF_TD || OF_CUT ? `<p class="cut-key">모니터 빛 ${Object.entries({ work: '작업 중', idle: '대기', alert: '확인 필요', meet: '회의 중' }).map(([k, t]) => `<i style="--k:${CUT_GLOW[k]}"></i>${t}`).join(' ')}</p>${OF_TD ? tdWxHtml() : ''}` : '';
-  const tdWxHtml = () => `<div class="td-wx" role="group" aria-label="창밖 날씨">${TD_WX.map((k, i) => `<button type="button" class="ghost" data-wx="${k}" aria-pressed="${k === tdWx}">${['맑음', '흐림', '비', '눈'][i]}</button>`).join('')}</div>`;
-  if (OF_TD) document.addEventListener('click', e => { const b = e.target.closest('[data-wx]'); if (!b || !TD_WX.includes(b.dataset.wx)) return;
-    tdWx = b.dataset.wx; try { localStorage.setItem(TD_WX_KEY, tdWx); } catch (er) {}
-    document.querySelectorAll('[data-wx]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.wx === tdWx)));
+  const tdWxHtml = () => `<div class="td-wx" role="group" aria-label="창밖 날씨">${['auto', ...TD_WX].map((k, i) => `<button type="button" class="ghost" data-wx="${k}" aria-pressed="${k === tdWxMode}">${['자동(서울)', '맑음', '흐림', '비', '눈'][i]}</button>`).join('')}</div>`;
+  if (OF_TD) document.addEventListener('click', e => { const b = e.target.closest('[data-wx]'); if (!b || b.dataset.wx !== 'auto' && !TD_WX.includes(b.dataset.wx)) return;
+    tdWxMode = b.dataset.wx; if (tdWxMode !== 'auto') tdWx = tdWxMode; try { tdWxMode === 'auto' ? localStorage.removeItem(TD_WX_KEY) : localStorage.setItem(TD_WX_KEY, tdWx); } catch (er) {}
+    if (tdWxMode === 'auto') tdWxFetch();
+    document.querySelectorAll('[data-wx]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.wx === tdWxMode)));
     ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; });   // 동작 줄이기에서도 한 번 다시 그림
   });
   const OF_SPEED = OF_TD ? 3 : 48 / 30;   // pixel-agents 걷기 48px/초, 30프레임
