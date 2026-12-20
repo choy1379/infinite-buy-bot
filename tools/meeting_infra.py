@@ -209,7 +209,10 @@ def main():
     while True:
         try:
             body = json.dumps(collect(), ensure_ascii=False).encode("utf-8")
-            write_live(body)  # moonz 가 GitHub 캐시(5분) 없이 바로 읽는 사본
+            try:
+                write_live(body)  # moonz 가 GitHub 캐시(5분) 없이 바로 읽는 사본 (실패해도 GitHub 올리기는 계속)
+            except OSError:
+                pass
             pub.put(body, "infra")
         except Exception as e:
             print(f"올리기 실패: {str(e)[:80]}", flush=True)
