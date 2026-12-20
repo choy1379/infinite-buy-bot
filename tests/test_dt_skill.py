@@ -392,3 +392,25 @@ class RetestCheckTest(unittest.TestCase):
         D = self.bars((100.1, 98.9, 100), (100.5, 99.5, 100.2))
         self.assertEqual(retest_check(D, 5)[0], "wait")
         self.assertEqual(retest_check(self.bars(), 4)[0], "wait")  # 아직 돌파 없음
+
+
+def lh(o, c, hi, lo):
+    """마지막 1시간 시험용 오늘 5분봉 0~65 (모든 봉이 같은 고가·저가, 0번 시가 o, 65번 종가 c)."""
+    return {i: {"o": o, "h": hi, "l": lo, "c": c, "v": 1000} for i in range(66)}
+
+
+class LastHourPickTest(unittest.TestCase):
+    def test_rules_match_backtest(self):
+        from laoer.daytrade.skill import lasthour_pick
+        up = lh(500, 501, 501, 500)
+        bars = {"NVDA": lh(100, 103, 103.2, 99.5), "AMD": lh(100, 102.5, 102.6, 99.9),
+                "LOW": lh(100, 101.9, 102, 99),        # +1.9% < 2%
+                "FADE": lh(100, 103, 106, 99),         # 종가가 범위 위 25% 밖 (106 - 0.25*7 = 104.25)
+                "HOLE": {k: v for k, v in lh(100, 110, 110, 99).items() if k != 62}}  # 60~65 봉 빠짐
+        sym, sig = lasthour_pick(bars, up)
+        self.assertEqual((sym, sig["high"], sig["low"], sig["close"]), ("NVDA", 103.2, 99.5, 103))
+        self.assertAlmostEqual(sig["move"], 0.03)
+        self.assertEqual(lasthour_pick({"BBB": lh(100, 103, 103, 99), "AAA": lh(100, 103, 103, 99)}, up)[0], "AAA")  # 같으면 이름 앞
+        self.assertIsNone(lasthour_pick(bars, lh(500, 500, 501, 499)))  # QQQ 가 시가 위가 아님
+        self.assertIsNone(lasthour_pick(bars, {}))
+        self.assertIsNone(lasthour_pick({"LOW": bars["LOW"]}, up))

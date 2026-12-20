@@ -85,6 +85,7 @@ class Position:
     basis: dict | None = None     # 진입 근거 (판단에 쓴 값, 거래 기록·알림·대시보드용). 재시작으로 이어받은 건 없음
     flat_by: str | None = None    # 이 포지션을 다 팔 시각 (ISO). 여러 종목을 같이 들어서 포지션마다
     oco_id: str | None = None     # 토스에 걸린 목표·손절 조건주문 (실거래)
+    stop_until: str | None = None  # 손절 감시를 그만둘 시각 (그날 15:55). flat_by 가 이보다 늦으면 그 사이는 밤샘 보유: 아무것도 안 함
 
 
 def client_id(date: str, symbol: str, n: int, leg: str) -> str:

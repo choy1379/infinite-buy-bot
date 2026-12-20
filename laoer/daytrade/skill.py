@@ -146,6 +146,32 @@ def retest_check(D: dict, j: int, n_range: int = 3) -> tuple[str, int | None, fl
     return "wait", k, vx
 
 
+LASTHOUR_SLOT = 65  # 14:55 5분봉 (15:00 에 닫힘). 마지막 1시간 진입은 이 봉 종가를 본다
+
+
+def lasthour_pick(bars: dict[str, dict], qqq: dict, j: int = LASTHOUR_SLOT) -> tuple[str, dict] | None:
+    """마지막 1시간 진입 종목 (스킬 이탈, 2026-12-20 사용자 결정). market-data scripts/analysis-fewbig-2026-12-19.py 의
+    후보 2·3 선택과 같다: QQQ 가 그날 시가 위이고, 종목은 60~j 봉이 다 있고 시가 대비 +2% 이상, 종가가 그날 범위 위 25% 안.
+    그중 상승률이 가장 큰 하나 (같으면 종목명 앞). bars = {종목: 오늘 5분봉 {slot: {o,h,l,c}}}.
+    -> (종목, {close, high, low, move}) 또는 None. 하나만 고른다: 그 종목이 뒤에서 걸러지면 그날은 거래 없음 (백테스트와 같게)."""
+    q0, qj = qqq.get(0), qqq.get(j)
+    if not q0 or not qj or not qj["c"] > q0["o"]:
+        return None
+    found = []
+    for sym, D in bars.items():
+        if not D.get(0) or any(i not in D for i in range(60, j + 1)):
+            continue
+        hi = max(D[i]["h"] for i in D if i <= j)
+        lo = min(D[i]["l"] for i in D if i <= j)
+        c, mv = D[j]["c"], D[j]["c"] / D[0]["o"] - 1
+        if mv >= 0.02 and c >= hi - 0.25 * (hi - lo):
+            found.append((-mv, sym, {"close": c, "high": hi, "low": lo, "move": mv}))
+    if not found:
+        return None
+    _, sym, sig = min(found)
+    return sym, sig
+
+
 @dataclass(frozen=True)
 class ExitPlan:
     symbol: str

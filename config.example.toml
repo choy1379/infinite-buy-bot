@@ -95,7 +95,9 @@ min_volume_x = 1.5           # 0 | 1.5 | 2 (돌파 봉 거래량 ≥ 범위 평�
 # 되돌림 진입 (스킬 이탈, 2026-12-19 사용자 결정). "first"=스킬 그대로(첫 돌파 봉). "retest"=첫 돌파 봉 거래량이
 # retest_min_volume_x 이상인 종목이 범위 고가까지 내려왔다 다시 위로 마감한 첫 봉에서 진입, 목표 retest_target,
 # 진입 retest_until 까지. 손절·위험 한도는 위 그대로. 누적 손실 > $300 이거나 20건 이상 승률 < 50% 면 first 로 자동 복귀.
-entry_mode = "first"         # first | retest
+# "lasthour"=마지막 1시간 (2026-12-20 사용자 결정): 15:00 에 시가 대비 +2% 이상·그날 범위 위 25% 안·QQQ 시가 위일 때
+# 가장 많이 오른 종목 하나를 사고, 손절은 그날 저점(15:55 까지만 감시), 다음 거래일 시가에 판다 (밤샘 보유). retest_* 는 안 씀.
+entry_mode = "first"         # first | retest | lasthour
 retest_target = "0.5R"       # 0.5R | 0.75R | 1R | 1.5R | 2R
 retest_min_volume_x = 1.5    # 0 | 1 | 1.5 | 2 (첫 돌파 봉 기준)
 retest_until = "12:00"       # 뉴욕 시각, 09:50~15:30

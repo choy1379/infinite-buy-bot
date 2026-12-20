@@ -13,7 +13,8 @@ from laoer.notify import Message
 REASON_MAX = 200
 REVIEW_MAX = 1500
 NOTE_MAX = 300
-EXIT_LABELS = {"target": "목표 도달", "stop": "손절", "flat": "장 마감 전 청산", "manual": "전량 매도 명령"}
+EXIT_LABELS = {"target": "목표 도달", "stop": "손절", "flat": "장 마감 전 청산", "manual": "전량 매도 명령",
+               "open": "다음 거래일 시가 매도"}
 
 
 def usd(v) -> str:
@@ -38,7 +39,9 @@ def _mmdd(date: str) -> str:
     return f"{date[5:7]}/{date[8:10]}" if len(date) >= 10 else date
 
 
-STOP_WORDS = {"or-mid": "개장 15분 범위 중간", "or-low": "개장 15분 범위 아래", "atr:1": "평균 변동폭 1배 아래"}
+STOP_WORDS = {"or-mid": "개장 15분 범위 중간", "or-low": "개장 15분 범위 아래", "atr:1": "평균 변동폭 1배 아래",
+              "day-low": "그날 저점 (15:55 까지만 감시)"}
+NEXT_OPEN = "next-open"  # 마지막 1시간 진입: 목표 없이 다음 거래일 시가에 판다
 
 
 def _r(rule) -> float | None:
@@ -51,7 +54,8 @@ def _r(rule) -> float | None:
 def rule_words(stop, target, max_loss=None, min_volume_x=None) -> str:
     """규칙을 쉬운 말·달러로. 예: 손절 개장 15분 범위 중간 · 익절은 손절까지 거리의 0.5배 (지면 최대 약 -$50, 이기면 약 +$25)"""
     r = _r(target)
-    t = f"익절은 손절까지 거리의 {r:g}배" if r is not None else f"익절 {target}"
+    t = f"익절은 손절까지 거리의 {r:g}배" if r is not None else \
+        "15:00 매수 → 다음 거래일 시가 매도 (목표가 없음)" if target == NEXT_OPEN else f"익절 {target}"
     if r is not None and max_loss:
         t += f" (지면 최대 약 -{usd(max_loss)}, 이기면 약 +{usd(Decimal(str(max_loss)) * Decimal(str(r)))})"
     out = f"손절 {STOP_WORDS.get(str(stop), stop)} · {t}"
@@ -71,6 +75,10 @@ def basis_line(b: dict | None) -> str:
     """진입 근거 한 줄. 예: 근거 10:05 봉 종가 $183.20 > 레인지 고가 $182.10 (+0.60%) · 토스 $183.18 > $182.05 · ..."""
     if not b:
         return ""
+    if b.get("entryMode") == "lasthour":
+        return " · ".join([f"근거 {b.get('bar', '')} 봉 종가 {usd(b.get('close'))} · 시가 대비 +{b.get('movePct')}% · "
+                           f"그날 고가 {usd(b.get('orHigh'))} 대비 {b.get('pctOver')}% · 저가 {usd(b.get('orLow'))}",
+                           rule_words(b.get("stopRule"), b.get("target"))])
     parts = [f"근거 {b.get('bar', '')} 봉 종가 {usd(b.get('close'))} > 레인지 고가 {usd(b.get('orHigh'))} (+{b.get('pctOver')}%)"]
     if b.get("tossClose"):
         parts.append(f"토스 {usd(b['tossClose'])} > {usd(b.get('tossOrHigh'))}")
@@ -82,8 +90,12 @@ def basis_line(b: dict | None) -> str:
 
 def entry_msg(symbol: str, qty: int, price, stop, target, risk, ai_reason: str | None, paper: bool,
               basis: dict | None = None) -> Message:
-    title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} · 목표 {usd(target)} "
-             f"(지면 -{usd(risk)} · 이기면 +{usd((Decimal(str(target)) - Decimal(str(price))) * qty)})")
+    if Decimal(str(target)) > 0:
+        title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} · 목표 {usd(target)} "
+                 f"(지면 -{usd(risk)} · 이기면 +{usd((Decimal(str(target)) - Decimal(str(price))) * qty)})")
+    else:  # 마지막 1시간 진입: 목표 없음, 손절은 15:55 까지만
+        title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} (15:55 까지, 지면 -{usd(risk)}) "
+                 "· 다음 거래일 시가에 매도")
     try:
         lines = [basis_line(basis)] if basis else []
     except Exception:  # noqa: BLE001 — 알림 한 줄 때문에 진입 처리가 멈추지 않게

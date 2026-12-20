@@ -183,7 +183,7 @@ def _ny_hm(iso) -> str | None:
         return None
 
 
-WATCH_NOTES = ("pending", "paused", "max_trades", "no_watchlist", "late")
+WATCH_NOTES = ("pending", "paused", "max_trades", "no_watchlist", "late", "no_signal")
 
 
 def daytrade_public(state_dir, dt) -> dict | None:
@@ -211,7 +211,7 @@ def daytrade_public(state_dir, dt) -> dict | None:
     def basis(b):
         if not b:
             return None
-        out = {k: b.get(k) for k in ("bar", "pctOver", "volX", "minVolX", "stopRule", "target")}
+        out = {k: b.get(k) for k in ("bar", "pctOver", "volX", "minVolX", "stopRule", "target", "entryMode", "movePct")}
         try:
             out["tossPctOver"] = str(((Decimal(b["tossClose"]) / Decimal(b["tossOrHigh"]) - 1) * 100).quantize(Decimal("0.01")))
         except (KeyError, TypeError, ArithmeticError):
@@ -460,7 +460,7 @@ def daytrade_view(state_dir, dt) -> dict | None:
         "maxLoss": _s(None if getattr(dt, "max_loss_per_trade", None) is None
                       else dt.max_loss_per_trade / (2 if led.get("mode") == "half" else 1)),
         "todayPnl": _s(sum((Decimal(t.get("pnl") or "0") for t in today), Decimal(0))),
-        "positions": [{**{k: p.get(k) for k in ("symbol", "entry", "stop", "target", "opened", "basis", "last", "last_at")},
+        "positions": [{**{k: p.get(k) for k in ("symbol", "entry", "stop", "target", "opened", "basis", "last", "last_at", "flat_by")},
                        "qty": int(p.get("qty") or 0) - int(p.get("exit_qty") or 0)}  # 남은 수량
                       for p in positions if isinstance(p, dict)],
         "trades": [{k: t.get(k) for k in ("date", "symbol", "qty", "entry", "exit", "pnl", "reason", "basis")}

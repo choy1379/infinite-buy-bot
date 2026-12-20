@@ -1792,3 +1792,89 @@ class RetestEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림 (�
         eng.state["day"]["watch"] = {"at": et(13, 0, 30).isoformat(), "until": et(15, 30).isoformat(), "items": []}
         self.at(et(13, 5, 5))
         self.assertEqual(datetime.fromisoformat(eng.state["day"]["watch"]["until"]), et(12, 0))
+
+
+def lh_bars(o, c, hi, lo):
+    return {i: {"o": o, "h": hi, "l": lo, "c": c, "v": 1000} for i in range(66)}
+
+
+LH_BARS = {"NVDA": lh_bars(100, 103, 103.2, 99.5), "AMD": lh_bars(100, 102.5, 102.6, 99.9), "QQQ": lh_bars(500, 501, 501, 500)}
+
+
+class LastHourEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
+    setUp, make, at = EngineTest.setUp, EngineTest.make, EngineTest.at
+
+    def _enter(self, dry_run=True):
+        eng = self.make(dry_run=dry_run, extra='entry_mode="lasthour"\n')
+        self.skill.today_bars = lambda sym: dict(LH_BARS.get(sym) or {})
+        self.toss.prices["NVDA"] = D("103.1")
+        self.at(et(9, 30))
+        self.at(et(14, 55, 5))
+        self.assertEqual(eng.positions, [])  # 15:00 전엔 안 본다
+        self.at(et(15, 0, 5))
+        self.assertEqual([(p.symbol, p.qty) for p in eng.positions], [("NVDA", 10)])
+        if dry_run:
+            self.assertEqual(self.broker.entered, [("NVDA", 10, D("103.21"), DAY, 1)])  # 103 × 1.002, 상승률 큰 NVDA 하나
+        p = pos1(eng)
+        self.assertEqual((p.stop, p.target, p.basis["entryMode"], p.basis["movePct"]), (D("99.50"), D("0"), "lasthour", "3.00"))
+        self.assertEqual(datetime.fromisoformat(p.flat_by), datetime(2026, 12, 16, 14, 30, 10, tzinfo=UTC))  # 다음 거래일 개장 + 10초
+        self.assertEqual(datetime.fromisoformat(p.stop_until), et(15, 55))
+        return eng
+
+    def test_holds_overnight_and_sells_next_open(self):
+        eng = self._enter()
+        self.at(et(15, 30))
+        self.toss.prices["NVDA"] = D("50")  # 15:55 뒤엔 손절가 아래라도 안 판다 (가격도 안 읽음)
+        n = self.broker.checks
+        self.at(et(15, 56))
+        self.at(et(20, 0))
+        self.assertEqual(self.broker.checks, n)
+        self.assertEqual(len(eng.positions), 1)
+        self.assertTrue(eng.state["day"]["reviewed"])  # 밤샘 보유 중에도 그날 마감 복기
+        self.toss.prices["NVDA"] = D("104")
+        self.at(datetime(2026, 12, 16, 14, 30, 10, tzinfo=UTC))
+        self.assertEqual(eng.positions, [])
+        t = eng.ledger.trades[-1]
+        self.assertEqual((t["reason"], t["date"], t["exit"]), ("open", DAY, "104.00"))
+        self.assertTrue(any("다음 거래일 시가 매도" in x for x in self.cap.titles()))
+
+    def test_stop_until_1555(self):
+        eng = self._enter()
+        self.toss.prices["NVDA"] = D("99.4")
+        self.at(et(15, 10))
+        self.assertEqual(eng.positions, [])
+        self.assertEqual(eng.ledger.trades[-1]["reason"], "stop")
+
+    def test_no_trade_when_qqq_down(self):
+        eng = self.make(extra='entry_mode="lasthour"\n')
+        bars = {**LH_BARS, "QQQ": lh_bars(500, 499, 501, 498)}
+        self.skill.today_bars = lambda sym: dict(bars.get(sym) or {})
+        self.at(et(9, 30))
+        self.at(et(15, 0, 5))
+        self.at(et(15, 1))
+        self.assertEqual(self.broker.entered, [])
+        self.assertEqual(eng.state["day"]["watch"]["note"], "no_signal")
+
+    def test_picked_one_skipped_means_no_trade(self):
+        eng = self.make(extra='entry_mode="lasthour"\n')
+        self.skill.today_bars = lambda sym: dict(LH_BARS.get(sym) or {})
+        self.skill.news_items["NVDA"] = [{"title": "earnings", "tags": ["earnings"]}]
+        self.at(et(9, 30))
+        self.at(et(15, 0, 5))
+        self.assertEqual(self.broker.entered, [])  # 2등 AMD 로 넘어가지 않는다 (백테스트와 같게)
+        self.assertIn("실적", eng.state["day"]["skipped"][-1]["reason"])
+
+    def test_live_no_broker_orders_and_quiet_night(self):
+        self.toss.place_oco = lambda **kw: self.toss.calls.append(("oco", kw["symbol"])) or "c-1"
+        self.toss.holdings["NVDA"] = Holding(0, 0)
+        self._enter(dry_run=False)
+        self.assertFalse([c for c in self.toss.calls if c[0] == "oco" or (c[0] == "place" and c[2] == "SELL")])  # 조건주문·목표 주문 없음
+        self.at(et(15, 56))
+        k = len(self.toss.calls)
+        self.at(et(20, 0))
+        self.at(datetime(2026, 12, 16, 14, 30, 5, tzinfo=UTC))
+        self.assertEqual([c for c in self.toss.calls[k:] if c[0] in ("price", "place")], [])  # 밤새 가격도 안 읽음
+        self.toss.prices["NVDA"] = D("104")
+        self.toss.holdings["NVDA"] = Holding(10, "103.21")
+        self.at(datetime(2026, 12, 16, 14, 30, 10, tzinfo=UTC))
+        self.assertTrue([c for c in self.toss.calls if c[0] == "place" and c[2] == "SELL" and c[3] == "MARKET"])

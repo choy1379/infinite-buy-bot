@@ -145,3 +145,6 @@ class RetestConfigTest(unittest.TestCase):
         self.assertEqual((dt.entry_mode, dt.retest_target, dt.retest_min_volume_x, dt.retest_until), ("retest", "1R", 1.0, "10:30"))
         for bad in ('entry_mode="x"', 'retest_target="3R"', "retest_min_volume_x=1.2", 'retest_until="16:00"', 'retest_until="9:5"'):
             self.assertIsNone(load("[daytrade]\n" + bad + "\n").daytrade)
+
+    def test_lasthour_mode(self):
+        self.assertEqual(load('[daytrade]\nentry_mode="lasthour"\n').daytrade.entry_mode, "lasthour")

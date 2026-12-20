@@ -30,7 +30,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, fields, replace
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Callable
@@ -44,7 +44,7 @@ from . import messages as M
 from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, _fill, client_id, triggered_orders
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
-from .skill import Hit, Skill, SkillError, retest_check, to_ny
+from .skill import LASTHOUR_SLOT, ExitPlan, Hit, Skill, SkillError, lasthour_pick, retest_check, to_ny
 from . import journal as J
 from .. import aigate
 from .tuning import propose_week, record_change
@@ -75,7 +75,12 @@ WATCH_MAX = WATCHLIST_MAX              # 감시 현황 카드 종목 수 = 감�
 WATCH_BARS = 24                        # 감시 현황 작은 그래프: 최근 5분봉 2시간치 (레인지 고가 대비 %)
 FAST_SEC = 60                          # 감시 현황 상위 종목 가격·배수 갱신 간격 (표시만)
 WATCH_BUDGET = timedelta(seconds=60)   # 봉 종료 뒤 이 시간이 지나면 감시 현황 계산을 멈춘다 (다음 봉 스캔 보호)
-TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
+TOSS_YAHOO_GAP = Decimal("0.005")
+# 마지막 1시간 진입 (2026-12-20 사용자 결정, entry_mode="lasthour"): 15:00 매수 → 다음 거래일 시가 매도
+LASTHOUR_AT = (15, 0)                  # 뉴욕 시각: 14:55 봉이 닫히는 때 한 번만 본다
+LASTHOUR_DAY = timedelta(hours=6, minutes=30)  # 정규 길이 세션만 (조기 폐장일은 백테스트도 뺌)
+LASTHOUR_PLAN_R = 2                    # 스킬 size·risk 용 이름뿐인 목표 (손익비 최소 1 을 넘기려고). 실제 목표 주문은 없음
+OPEN_SELL_DELAY = timedelta(seconds=10)  # 다음 거래일 개장 뒤 이만큼 지나 시장가 매도 (시계 차이 여유)      # 토스 5분 종가가 야후 종가와 이보다 벌어지면 진입하지 않는다
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
 
 
@@ -336,8 +341,13 @@ class DayTrader:
         """되돌림 진입이 켜져 있나 (config entry_mode=retest, 자동 복귀 안 됨)."""
         return self.dt.entry_mode == "retest" and not self.state.get("retest_off")
 
+    def lasthour_on(self) -> bool:
+        return self.dt.entry_mode == "lasthour"
+
     def params(self) -> dict:
         # 매매 규칙은 config.toml 만 따른다 (주간 단계는 제안만 하고 ledger.params 에 적용하지 않음)
+        if self.lasthour_on():
+            return {"stop": "day-low", "target": "next-open", "min_volume_x": 0, "entry_mode": "lasthour"}
         if self.retest_on():  # 손절은 그대로, 목표·거래량(첫 돌파 봉 기준)만 되돌림 설정
             return {"stop": self.dt.stop, "target": self.dt.retest_target,
                     "min_volume_x": self.dt.retest_min_volume_x, "entry_mode": "retest"}
@@ -346,6 +356,10 @@ class DayTrader:
     def _window(self, s) -> Window:
         """그날 창. 되돌림 진입이면 진입 마감을 retest_until 로 당긴다 (조기 폐장일은 더 이른 쪽)."""
         w = window(s)
+        if self.lasthour_on():  # 15:00 한 번 (늦게 깨면 2분까지). 조기 폐장일은 진입 없음
+            at = w.open.replace(hour=LASTHOUR_AT[0], minute=LASTHOUR_AT[1])
+            end = min(w.entry_end, at + CANDIDATE_LATE) if w.close - w.open == LASTHOUR_DAY else w.open
+            return replace(w, scan_start=at, entry_end=end)
         if not self.retest_on():
             return w
         hh, mm = map(int, self.dt.retest_until.split(":"))
@@ -454,9 +468,9 @@ class DayTrader:
         self._remember_sessions(sessions, now)
         day = self.state.get("day")
         # 하루 결과·복기(AI)와 주간 조정(느림)은 다 판 뒤에: 그동안 손절 감시가 멈추고, 결과도 청산 전에 나가지 않게
-        if day and not day.get("reviewed") and now >= _t(day["close"]) and not self.positions:
+        if day and not day.get("reviewed") and now >= _t(day["close"]) and self._all_quiet(now):
             self._close_day()
-        if self._no_session_in_progress(sessions, now) and not self.positions:
+        if self._no_session_in_progress(sessions, now) and self._all_quiet(now):
             self._stage(self._maybe_week)
         s = next((s for s in sessions if s.end > now), None)
         if s is None:
@@ -469,6 +483,15 @@ class DayTrader:
         prepped = self._prep_watchlist(w, now)
         wait = self._session_step(self.clock(), w)  # 목록 만들기가 몇 분 걸렸을 수 있다
         return wait if prepped else min(wait, WATCHLIST_RETRY)
+
+    @staticmethod
+    def _quiet(pos: Position, now: datetime) -> bool:
+        """밤샘 보유 중 손절 감시가 끝났고(stop_until) 다음 거래일 시가 매도(flat_by) 전: 할 일이 없다 (백테스트와 같게)."""
+        return bool(pos.stop_until) and _t(pos.stop_until) <= now < _t(pos.flat_by)
+
+    def _all_quiet(self, now: datetime) -> bool:
+        """포지션이 없거나 모두 밤샘 대기: 하루 마감 복기·주간 단계를 돌려도 된다 (예전엔 포지션 없음만)."""
+        return all(self._quiet(p, now) for p in self.positions)
 
     def _no_session_in_progress(self, sessions, now: datetime) -> bool:
         """주간 조정은 세션 밖에서만: 어떤 세션의 (개장 − 준비) ~ 마감 사이도 아니고, 끝난 날 복기도 끝났을 때."""
@@ -502,6 +525,8 @@ class DayTrader:
             return _secs(after_close, now)
         if now < w.scan_start:
             return _secs(w.scan_start + BAR_GRACE, now)
+        if self.lasthour_on():
+            return self._lasthour_step(now, w)
         bar_end = w.open + ((now - w.open) // BAR) * BAR
         last = self.state["day"].get("last_bar")
         if bar_end >= w.scan_start and (last is None or bar_end > _t(last)):
@@ -713,12 +738,12 @@ class DayTrader:
             day["universe_tried"] = True  # 하루 한 번만 시도 (실패해도 예전 universe 로 계속)
             self.save()
             try:
-                self.skill.refresh_universe()
+                self._guarded(self.skill.refresh_universe)  # 몇 분 걸림: 밤샘 포지션 시가 매도를 막지 않게
                 self.state["universe_week"] = key
                 self.save()
             except SkillError as e:
                 self._notify_error(e, "universe 갱신 실패: ")
-        wl = [s.upper() for s in self.skill.daily_watchlist()]
+        wl = [s.upper() for s in self._guarded(self.skill.daily_watchlist)]  # 몇 분 걸림: 밤샘 포지션 시가 매도를 막지 않게
         day["watchlist"] = wl
         self.save()
         return wl
@@ -874,6 +899,114 @@ class DayTrader:
         log.info("%s 봉 되돌림 확인 %d종목 → 후보 %s (봉 마감 뒤 %.0f초)", bar_end.strftime("%H:%M"), len(syms),
                  [h.symbol for h in out], (self.clock() - bar_end).total_seconds())
         return out
+
+    # ------------------------------------------------------------------ 마지막 1시간 진입 (entry_mode="lasthour")
+
+    def _lasthour_step(self, now: datetime, w: Window) -> float:
+        """15:00 (14:55 봉 마감) 에 하루 한 번만 고르고 산다. 결과와 상관없이 그날은 다시 안 본다."""
+        day = self.state["day"]
+        if not day.get("lasthour_done"):
+            day["lasthour_done"] = True  # 먼저 적는다: 도중에 죽었다 켜져도 같은 날 두 번 사지 않게
+            self.save()
+            self._fast_w, self._scanning = w, True
+            try:
+                self._scan_lasthour(w, w.scan_start)
+            finally:
+                self._scanning = False
+        return _secs(w.close + timedelta(minutes=1), self.clock())
+
+    def _bars_with(self, names: list[str], j: int, bar_end: datetime) -> dict:
+        """종목마다 오늘 5분봉 (야후, 병렬 8). 방금 끝난 봉 j 가 아직 없으면 봉 마감 뒤 25초 안에서 3초 간격으로 다시."""
+        def get(sym):
+            try:
+                return self.skill.today_bars(sym)
+            except SkillError as e:
+                log.info("5분봉 실패 %s", e)
+                return None
+
+        def fetch(syms):
+            with ThreadPoolExecutor(8) as ex:
+                return dict(zip(syms, ex.map(get, syms)))
+        got = self._guarded(fetch, names)
+        for _ in range(RETEST_RETRY):
+            late = [s for s, D in got.items() if D and j not in D]
+            if not late or self.clock() + timedelta(seconds=3) - bar_end > RETEST_WAIT:
+                break
+            self.sleep(3)
+            got.update(self._guarded(fetch, late))
+        return got
+
+    def _scan_lasthour(self, w: Window, bar_end: datetime) -> None:
+        """감시 목록(스킬 scan daily, 거래대금 상위 60)과 QQQ 의 오늘 5분봉으로 lasthour_pick 하나를 골라 산다.
+        백테스트(market-data analysis-lasthour-extend-2026-12-20)와 같게 그 하나가 걸러지면 그날은 거래 없음."""
+        day = self.state["day"]
+        self._scan = {"until": _iso(w.entry_end)}
+        if self.unsettled() or not self.ledger.can_enter() or day.get("entry_blocked"):
+            return self._set_watch(bar_end, "pending" if self.unsettled() else "paused")
+        if len(day["entries"]) >= self.dt.max_trades_per_day:
+            return self._set_watch(bar_end, "max_trades")
+        wl = self._watchlist(w)[:WATCHLIST_MAX]
+        if not wl:
+            return self._set_watch(bar_end, "no_watchlist")
+        t0 = time.monotonic()
+        got = self._bars_with(list(dict.fromkeys(["QQQ", *wl])), LASTHOUR_SLOT, bar_end)
+        self._scan["scanSec"] = round(time.monotonic() - t0, 1)
+        pick = lasthour_pick({s: got[s] for s in wl if got.get(s)}, got.get("QQQ") or {})
+        log.info("마지막 1시간: 5분봉 %d/%d종목 %.1f초 → %s", sum(1 for s in wl if got.get(s)), len(wl),
+                 self._scan["scanSec"], pick[0] if pick else "신호 없음")
+        if pick is None:
+            return self._set_watch(bar_end, "no_signal")
+        sym, sig = pick
+        h = self._hit = Hit(sym, bar_end, Decimal(str(sig["close"])), Decimal(str(sig["high"])), Decimal(str(sig["low"])))
+        if sym in self.blocked():
+            self._skip(sym, J.HELD + " (이미 보유 중이라 진입 안 함)")
+        else:
+            self._try_lasthour(h, w, sig)
+        self._set_watch(bar_end, None)
+
+    def _try_lasthour(self, h: Hit, w: Window, sig: dict) -> None:
+        """size → risk → 뉴스 → 주문 직전 재확인 → 지정가 매수. 손절 = 그날 저점(센트 내림), 목표 주문 없음,
+        flat_by = 다음 거래일 개장 + 10초 (그때 시장가 매도). 손절 감시는 그날 15:55 까지 (_open 이 stop_until 에 적음)."""
+        sym, p = h.symbol, self.params()
+        limit = (h.close * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
+        stop = h.range_low.quantize(CENT, ROUND_FLOOR)
+        risk = limit - stop
+        nxt = next((s for s in self._sessions() if s.start > w.close), None)
+        why = "종가 $5 미만" if h.close < 5 else \
+            "손절 폭 너무 좁음 (진입가의 0.05% 미만)" if risk <= 0 or risk < limit * Decimal("0.0005") else \
+            "다음 거래일 일정을 몰라 밤샘 보유 안 함" if nxt is None else None
+        if why:
+            return self._skip(sym, why)
+        plan = ExitPlan(sym, limit, stop, limit + risk * LASTHOUR_PLAN_R, risk, date=w.date, stop_rule="day-low")
+        cash, limits = self.cash(), self._limits()
+        try:
+            qty = int(self.skill.size(plan, cash, limits, budget=self.ledger.equity()))
+        except SkillError as e:
+            return self._skip(sym, f"size 실패: {e}")
+        if qty <= 0:
+            why = getattr(self.skill, "refusal", None)
+            return self._skip(sym, f"수량 0: {why}"[:300] if why else "수량 0")
+        why, _ = self._risk(sym, plan, qty, cash, limits)
+        if why:
+            return self._skip(sym, why)
+        try:  # 실적·거래정지 꼬리표는 밤샘 보유 전에 거른다 (스킬 trader-entry/news 규칙, 백테스트엔 없음)
+            news = self._guarded(self.skill.news, sym)
+        except SkillError as e:
+            self._news_skip(sym, "fail", f"뉴스 확인 실패 ({e})")
+            return
+        for it in news:
+            tag = next((t for t in NEWS_BLOCK if t in (it.get("tags") or [])), None)
+            if tag:
+                self._news_skip(sym, tag, f"뉴스 {NEWS_BLOCK[tag]} 꼬리표 ({tag}: {it.get('title')})")
+                return
+        if self.clock() - h.bar_end > CANDIDATE_LATE:
+            return self._skip(sym, "후보 처리 시간 초과")
+        why = self._recheck(sym, plan, qty, h, None)
+        if why:
+            return self._skip(sym, f"주문 직전 재확인: {why}")
+        basis = entry_basis(h, plan, None, p)
+        basis["movePct"] = f"{sig['move'] * 100:.2f}"
+        self._enter(sym, qty, replace(plan, target=ZERO), replace(w, flat_by=nxt.start + OPEN_SELL_DELAY), None, basis)
 
     def _set_watch(self, bar_end: datetime, note: str | None, items: list | None = None) -> None:
         """단타 탭 '감시 현황' (공개, 금액 없음): 마지막 확인 시각·봉, 못 본 이유(note), 종목별 남은 조건."""
@@ -1082,6 +1215,8 @@ class DayTrader:
             return "토스 현재가 조회 실패"
         if price <= plan.stop:
             return f"현재가 {price} ≤ 손절 {plan.stop}"
+        if self.lasthour_on():  # 마지막 1시간은 돌파 진입이 아니다
+            return None
         range_high = toss[0] if toss else h.range_high
         if price <= range_high:
             return f"돌파 깨짐: 현재가 {price} ≤ 레인지 고가 {range_high}"
@@ -1257,6 +1392,7 @@ class DayTrader:
 
     def _open(self, pos: Position, flat_by: datetime) -> Position:
         pos.flat_by = _iso(flat_by)
+        pos.stop_until = pos.stop_until or (self.state.get("day") or {}).get("flat_by")  # 그날 15:55
         self.positions.append(pos)
         self.save()
         self.awake(True)
@@ -1270,7 +1406,10 @@ class DayTrader:
     def _arm(self, pos: Position) -> Position:
         """목표 지정가 매도. 네트워크 오류는 같은 -tp ID 로 재시도(토스 중복 제거), 그래도 모르면 미체결 목록에서 찾는다.
         끝내 없으면 목표 주문 없이 둔다: 가격 감시가 목표가에서 팔고, flatten 도 묶인 수량이 없다.
-        목록에 들어 있는 (바뀐) Position 을 돌려준다."""
+        목록에 들어 있는 (바뀐) Position 을 돌려준다. 목표가 0 (마지막 1시간 진입)이면 아무 주문도 안 건다: 손절은 봇 감시가
+        15:55 까지만 한다 (토스 조건주문은 만료가 날짜 단위라 밤샘·시간외에 발동할 수 있어 백테스트와 달라짐)."""
+        if pos.target <= 0:
+            return pos
         err: Exception | None = None
         for attempt in range(ENTER_TRIES):
             try:
@@ -1371,6 +1510,8 @@ class DayTrader:
 
     def _watch_pos(self, pos: Position) -> None:
         flat_by = _t(pos.flat_by)
+        if self._quiet(pos, self.clock()):  # 밤샘 대기: 가격도 안 읽는다 (시간외 가격으로 팔지 않게)
+            return
         self._relook_target(pos, flat_by)
         self.broker.last_price, self.broker.stale = None, False  # 앞 종목 가격·상태가 섞이지 않게
         try:
@@ -1395,7 +1536,7 @@ class DayTrader:
         """목표 주문 ID 가 없는 실거래 포지션: 1분에 한 번 미체결 목록에서 이 포지션의 목표 주문을 다시 찾는다
         (접수됐는데 응답을 못 받은 주문이 수량을 묶어 손절을 막지 않게)."""
         now = self.clock()
-        if self.paper or pos.oco_id or pos.target_order_id or pos.exit_order_id or now >= flat_by:
+        if self.paper or pos.oco_id or pos.target_order_id or pos.exit_order_id or now >= flat_by or pos.target <= 0:
             return
         last = self._tp_lookup_at.get(pos.symbol)
         if last and now - last < TARGET_LOOKUP_EVERY:
@@ -1493,6 +1634,8 @@ class DayTrader:
 
     def _close(self, pos: Position, reason: str, price: Decimal) -> None:
         price = Decimal(str(price))
+        if reason == "flat" and pos.stop_until and _t(pos.stop_until) < _t(pos.flat_by):
+            reason = "open"  # 밤샘 보유를 다음 거래일 시가에 판 것
         gross = (price - pos.entry) * pos.qty
         if self.paper:  # 모의: 매수·매도 금액에 paper_fee_pct(한쪽 %) 씩
             fees = (pos.entry + price) * pos.qty * Decimal(str(self.dt.paper_fee_pct)) / 100

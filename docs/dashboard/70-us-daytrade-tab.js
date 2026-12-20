@@ -25,9 +25,9 @@
   const rtx = (t, kr = false) => kr ? t : String(t).replace(/([+-]?\d+(?:\.\d+)?)R\b/g, (_, x) => rv(x));   // 봇이 쓴 문장 속 '0.50R'
   const rUnit = kr => kr ? ' (R)' : '';
   const rNote = () => dtRUsd ? `손익은 1건 최대 손실 $${dtRUsd} 기준 대략 금액, 괄호는 R (실제 금액은 '최근 거래' 표)` : '손익은 R (질 때 잃는 돈 1건 최대 손실의 몇 배) · 비밀번호 넣으면 달러로 보여요';
-  const STOPW = { 'or-mid': '개장 15분 범위 중간', 'or-low': '개장 15분 범위 아래', 'atr:1': '평균 변동폭 1배 아래' };
+  const STOPW = { 'or-mid': '개장 15분 범위 중간', 'or-low': '개장 15분 범위 아래', 'atr:1': '평균 변동폭 1배 아래', 'day-low': '그날 저점 (15:55까지만 감시)' };
   const ruleTxt = (stop, target) => { const r = /^([\d.]+)R$/i.exec(String(target || ''));
-    return `손절 ${esc(STOPW[stop] || stop || '?')} · ${r ? `익절은 손절까지 거리의 ${esc(r[1])}배${dtRUsd ? ` (이기면 약 +$${Math.round(r[1] * dtRUsd)})` : ''}` : `익절 ${esc(target || '?')}`}`; };
+    return `손절 ${esc(STOPW[stop] || stop || '?')} · ${r ? `익절은 손절까지 거리의 ${esc(r[1])}배${dtRUsd ? ` (이기면 약 +$${Math.round(r[1] * dtRUsd)})` : ''}` : target === 'next-open' ? '15:00 매수 → 다음 거래일 시가 매도 (목표가 없음)' : `익절 ${esc(target || '?')}`}`; };
 
   // 긴 경과 시간 (분이 아니라 시간·일로) + 한국 요일·시각. 휴장 때 '2191분 전' 대신 '1일 12시간 전'
   function agoLong(sec) { const m = Math.floor(sec / 60), h = Math.floor(m / 60); return sec < 60 ? `${sec}초` : m < 60 ? `${m}분 ${sec % 60}초` : h < 24 ? `${h}시간 ${m % 60}분` : `${Math.floor(h / 24)}일 ${h % 24}시간`; }
@@ -65,7 +65,7 @@
   // J 없이 부르면 미장 공개 journal. 국장은 (krtradeLog.journal, true): 시각은 서울 그대로, 거래량 기록은 없음
   // laoer/daytrade/journal.py recaps() 와 같은 계산 (모의 줄만)
   function paperRecaps(rows) {
-    const f = v => v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v, KO = { target: '목표가', stop: '손절', flat: '마감 정리', manual: '전량 매도' };
+    const f = v => v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v, KO = { target: '목표가', stop: '손절', flat: '마감 정리', manual: '전량 매도', open: '다음 날 시가' };
     return [...new Set(rows.map(r => r.date).filter(Boolean))].map(date => {
       const T = rows.filter(r => r.date === date && r.kind === 'trade'), C = rows.filter(r => r.date === date && r.kind === 'candidate');
       const rs = T.map(r => f(r.pnl_r)).filter(x => x !== null), notes = [], why = {};
@@ -268,9 +268,9 @@
     dbOld = document.getElementById('dt-debate');   // 5초마다 다시 그려도 같은 토론이면 돌던 애니메이션을 그대로 둠
     dbT0 = dbOld?.querySelector('.db-line')?.getAnimations?.()[0]?.startTime ?? null;
     const st = s => ({ active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s] || s);
-    const why = { target: '목표가', stop: '손절', flat: '마감 정리' };
+    const why = { target: '목표가', stop: '손절', flat: '마감 정리', open: '다음 날 시가' };
     // 금액 없는 공개 기록 (복기용): 근거는 % 로만
-    const pbasis = (b, dt) => !b ? '근거 기록 없음' : '근거 ' + [`한국 ${esc(kt(dt, b.bar))}에 초반 고점(개장 15분 고가)을 넘고 마감 +${esc(b.pctOver)}%`,
+    const pbasis = (b, dt) => !b ? '근거 기록 없음' : b.entryMode === 'lasthour' ? `근거 한국 ${esc(kt(dt, b.bar))} 봉 마감 기준 시가 대비 +${esc(b.movePct)}% · 그날 고점 대비 ${esc(b.pctOver)}% · ${ruleTxt(b.stopRule, b.target)}` : '근거 ' + [`한국 ${esc(kt(dt, b.bar))}에 초반 고점(개장 15분 고가)을 넘고 마감 +${esc(b.pctOver)}%`,
       b.tossPctOver ? `토스 +${esc(b.tossPctOver)}%` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(2)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       ruleTxt(b.stopRule, b.target)].filter(Boolean).join(' · ');
@@ -284,7 +284,7 @@
     const W = L && L.watch;
     const wnote = { pending: '진입 주문 결과를 확인하는 중이라 이 봉은 건너뛰었어요', paused: '신규 진입을 멈춘 상태예요 (손실 한도 등)',
       max_trades: '오늘 진입 횟수를 다 써서 감시를 끝냈어요', no_watchlist: '오늘 감시 목록이 비었어요',
-      late: '스캔이 늦게 끝나 이 봉은 건너뛰었어요 (늦은 진입 방지)' };
+      late: '스캔이 늦게 끝나 이 봉은 건너뛰었어요 (늦은 진입 방지)', no_signal: '15:00에 조건(시가 대비 +2%·그날 고점 근처·QQQ 상승)에 맞는 종목이 없어 오늘은 안 샀어요' };
     // 엔진 진입 조건 그대로: 5분봉 종가가 타점 위로 처음 마감(돌파·첫 돌파) + 거래량 기준 + 진입 시간 안 (그 뒤 스킬 size·risk)
     const wout = !!(W && W.until && Date.now() > Date.parse(W.until));
     const wconds = it => it.error ? [] : [['돌파', it.breakout || it.spent], ['첫 돌파', !it.spent], ['거래량', it.volumeOk], ['진입 시간', !wout]].concat(it.news ? [['뉴스', false]] : []);
@@ -362,7 +362,7 @@
     const ret = num(v.budget) ? num(v.realized) / num(v.budget) : null;
     const rel = (x, base) => num(x) !== null && num(base) ? num(x) / num(base) - 1 : null;  // base 대비 (수수료 전)
     // 진입 근거 한 줄 (디스코드 진입 알림과 같은 모양). 근거를 남기기 전 거래·재시작으로 이어받은 거래는 없음
-    const basis = (b, dt) => !b ? '' : [`한국 ${esc(kt(dt, b.bar))}에 ${usd(b.close)}로 마감, 초반 고점 ${usd(b.orHigh)}보다 +${esc(b.pctOver)}%`,
+    const basis = (b, dt) => !b ? '' : b.entryMode === 'lasthour' ? `한국 ${esc(kt(dt, b.bar))}에 ${usd(b.close)}로 마감, 시가 대비 +${esc(b.movePct)}% · 그날 고점 ${usd(b.orHigh)} · 저점 ${usd(b.orLow)} · ${ruleTxt(b.stopRule, b.target)}` : [`한국 ${esc(kt(dt, b.bar))}에 ${usd(b.close)}로 마감, 초반 고점 ${usd(b.orHigh)}보다 +${esc(b.pctOver)}%`,
       b.tossClose ? `토스 ${usd(b.tossClose)} &gt; ${usd(b.tossOrHigh)}` : '',
       b.volX ? `거래량 ${num(b.volX).toFixed(2)}배 (기준 ${num(b.minVolX)}배)` : '거래량 조건 없음',
       ruleTxt(b.stopRule, b.target)].filter(Boolean).join(' · ');
@@ -393,7 +393,7 @@
           <div><dt>현재가</dt><dd class="mono">${now ? `${usd(now)} <small class="${sign(rel(now, p.entry))}">진입 대비 ${pct(rel(now, p.entry))}</small> <small class="muted">${esc(kst(p.last_at))}</small>` : '<span class="muted">아직 못 받음</span>'}</dd></div>
           ${now ? `<div><dt>평가금액</dt><dd class="mono"><strong>${usd(num(p.qty) * num(now))}</strong></dd></div>` : ''}
           <div><dt>손절</dt><dd class="mono down">${usd(p.stop)} <small>${now ? `현재가에서 ${pct(rel(p.stop, now))} · 진입 대비` : '진입가에서'} ${pct(rel(p.stop, p.entry))}</small></dd></div>
-          <div><dt>목표</dt><dd class="mono up">${usd(p.target)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.target, now || p.entry))}</small></dd></div></dl>
+          ${num(p.target) > 0 ? `<div><dt>목표</dt><dd class="mono up">${usd(p.target)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.target, now || p.entry))}</small></dd></div>` : `<div><dt>매도</dt><dd class="mono">다음 거래일 시가 <small class="muted">${esc(kst(p.flat_by))}</small></dd></div>`}</dl>
           ${now && num(p.target) > num(p.stop) ? (f => `<div class="gauge" role="img" aria-label="손절과 목표 사이 ${f}% 위치"><span style="width:${f}%"></span></div><div class="gl"><span class="down">손절</span><span class="up">목표</span></div>`)(Math.round(Math.max(0, Math.min(1, (num(now) - num(p.stop)) / (num(p.target) - num(p.stop)))) * 100)) : ''}
         <div class="muted" style="font-size:0.85rem;margin:0 0 10px">${p.basis ? `근거 ${basis(p.basis, v.date)}` : '근거 기록 없음'}</div>`; }).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}
