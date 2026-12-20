@@ -1,7 +1,6 @@
-"""주 1회 점검 (일요일 19:00, weekly-check.vbs 가 호출). 지난 7일 기록을 Claude CLI(Sonnet)에게 읽혀 "이번 주 고칠 것" 최대 3개를 **제안만** 받는다.
+"""일일 점검(매일 07:30) + 주간 총정리(토요일 10:00). weekly-check.vbs 가 호출. 기록을 Claude CLI 에게 읽혀 "고칠 것" 최대 3개를 **제안만** 받는다.
 
-  py tools/weekly_check.py            점검 실행 → C:\\mode\\weekly-check\\weekly-날짜.json 저장 + 대시보드 올리기 + ntfy 한 줄
-  py tools/weekly_check.py --no-push  파일만 저장 (올리기·알림 안 함)
+  py tools/weekly_check.py daily|weekly [--no-push]   → C:\\mode\\weekly-check\\{daily,weekly}-날짜.json 저장 + 대시보드 올리기 + ntfy 한 줄
 
 코드·설정은 절대 바꾸지 않는다 (읽기 + 결과 파일 쓰기만). Claude 는 도구 없이 글만 쓰게 한다 (--tools ""). 공개 대시보드용 글은 scrub() 로 금액·토큰·비밀값 모양을 걸러낸다.
 """
@@ -35,9 +34,9 @@ def _lines(p: Path) -> list[str]:
     return p.read_text(encoding="utf-8", errors="replace").splitlines() if p.exists() else []
 
 
-def gather(now: datetime) -> str:
-    """지난 7일 기록을 짧은 글로 (질문 제목은 읽지 않음: route 는 갈래·이유 건수만)."""
-    since = now - timedelta(days=7)
+def gather(now: datetime, days: int = 7) -> str:
+    """지난 N일 기록을 짧은 글로 (질문 제목은 읽지 않음: route 는 갈래·이유 건수만)."""
+    since = now - timedelta(days=days)
     day = since.strftime("%Y-%m-%d")
     out = [f"기간 {day} ~ {now:%Y-%m-%d}"]
     corr = [l for l in _lines(CORR) if re.match(r"\d{4}-\d\d-\d\d", l) and l[:10] >= day]
@@ -75,15 +74,15 @@ def gather(now: datetime) -> str:
     return "\n\n".join(out)
 
 
-PROMPT = """아래는 지난 7일 기록입니다. "이번 주 고칠 것"을 최대 3개 제안하세요. 제안만 하고, 코드·설정을 바꾸지 않습니다.
+PROMPT = """아래는 {scope}입니다. "{goal}"을 최대 3개 제안하세요 (없으면 {"items":[]}).{extra} 제안만 하고, 코드·설정을 바꾸지 않습니다.
 각 제안은 JSON 객체: {"what":"무엇을 (한 줄)","why":"왜 (근거 숫자·파일명 한 줄)","where":"어디를 고칠지 (파일·설정 한 줄)","money":돈·매매 규칙 관련이면 true,"public":"공개 대시보드용 한 줄 (일반 표현. 질문 제목·사람·회사 이름·금액·토큰·비밀값 쓰지 말고 "무엇을 어떻게 고치면 좋다" 같은 일반 표현만, 40자 안팎)"}
-근거가 없으면 억지로 3개 채우지 말고 적게. 출력은 {"items":[...]} JSON 하나만, 다른 글 없이.
+근거가 없으면 억지로 채우지 말고 적게. 출력은 {"items":[...]} JSON 하나만, 다른 글 없이.
 
 """
 
 
-def ask(text: str) -> list[dict]:
-    r = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", "sonnet", "--tools", ""], input=PROMPT + text, capture_output=True,
+def ask(text: str, model: str, scope: str, goal: str, extra: str = "") -> list[dict]:
+    r = subprocess.run([shutil.which("claude") or "claude", "-p", "--model", model, "--tools", ""], input=PROMPT.replace("{scope}", scope).replace("{goal}", goal).replace("{extra}", extra) + text, capture_output=True,
                        text=True, encoding="utf-8", timeout=600, cwd=tempfile.gettempdir(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode:
         raise RuntimeError((r.stderr or "claude 실패").strip()[:200])
@@ -103,7 +102,7 @@ def public(items: list[dict], now: datetime) -> dict:
             "items": [{"text": ("[돈] 승인 필요 · " if i.get("money") else "") + scrub(str(i.get("public", ""))), "money": bool(i.get("money"))} for i in items]}
 
 
-def push_dashboard(pub: dict) -> None:
+def push_dashboard(card: dict) -> None:
     home = ROOT if (ROOT / "config.toml").exists() else Path(r"C:\mode\infinite-buy-bot")  # 작업 폴더(worktree)에는 설정 파일이 없을 수 있음
     cfg = tomllib.loads((home / "config.toml").read_text(encoding="utf-8")).get("dashboard", {})
     token = cfg.get("github_token") or os.environ.get("TECL_DASHBOARD_TOKEN", "")
@@ -112,30 +111,41 @@ def push_dashboard(pub: dict) -> None:
     sys.path.insert(0, str(home))
     from laoer.dashboard import GitHubPublisher
 
-    GitHubPublisher(token, cfg.get("repo", "choy1379/infinite-buy-bot"), BRANCH, FILE).put(json.dumps(pub, ensure_ascii=False).encode("utf-8"), "weekly")
+    GitHubPublisher(token, cfg.get("repo", "choy1379/infinite-buy-bot"), BRANCH, FILE).put(json.dumps(card, ensure_ascii=False).encode("utf-8"), "weekly")
 
 
-def notify() -> None:
+def notify(msg: str) -> None:
     """ntfy 한 줄 (주제 이름은 서버 비밀 폴더에서 읽기만, 출력 안 함)."""
     tp = NTFY_TOPIC.read_text(encoding="utf-8").strip()
-    title = "=?UTF-8?B?" + __import__("base64").b64encode("주간 점검".encode()).decode() + "?="
-    urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{tp}", data="주간 점검 나옴".encode(), headers={"Title": title}), timeout=20)
+    title = "=?UTF-8?B?" + __import__("base64").b64encode("점검".encode()).decode() + "?="
+    urllib.request.urlopen(urllib.request.Request(f"https://ntfy.sh/{tp}", data=msg.encode(), headers={"Title": title}), timeout=20)
 
 
 def main() -> None:
+    mode = sys.argv[1] if len(sys.argv) > 1 and sys.argv[1] in ("daily", "weekly") else "daily"
     now = datetime.now().astimezone()
-    items = ask(gather(now))
-    pub = public(items, now)
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"weekly-{now:%Y-%m-%d}.json").write_text(json.dumps({"at": pub["at"], "items": items, "public": pub}, ensure_ascii=False, indent=1), encoding="utf-8")
+    if mode == "daily":
+        items = ask(gather(now, 1), "haiku", "지난 24시간 기록", "오늘 고칠 것")
+    else:
+        past = [json.loads(f.read_text(encoding="utf-8")) for f in sorted(OUT.glob("daily-*.json"))[-7:]]
+        digest = "\n".join(f"{d['at'][:10]}: " + " / ".join(f"{i.get('what')} (근거: {i.get('why')})" for i in d["items"]) for d in past)
+        items = ask(f"## 이번 주 일일 점검 결과\n{digest or '없음'}\n\n{gather(now, 7)}", "sonnet", "이번 주 일일 점검 결과와 지난 7일 기록",
+                    "이번 주 고칠 것", " 일일 점검에서 여러 날 반복된 것을 우선하고, why 에 며칠 반복됐는지 쓰세요.")
+    pub = public(items, now)
+    (OUT / f"{mode}-{now:%Y-%m-%d}.json").write_text(json.dumps({"at": pub["at"], "items": items, "public": pub}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(pub, ensure_ascii=False, indent=1))
+    latest = OUT / "latest.json"  # 카드에 둘 다 보이게 마지막 일일·주간 공개글을 함께 올림
+    card = json.loads(latest.read_text(encoding="utf-8")) if latest.exists() else {}
+    card[mode] = pub
+    latest.write_text(json.dumps(card, ensure_ascii=False), encoding="utf-8")
     if "--no-push" in sys.argv:
         return
-    for f in (push_dashboard, notify):  # 하나가 실패해도 다른 하나는 시도
+    for name, f in (("dashboard", lambda: push_dashboard(card)), ("ntfy", lambda: notify("일일 점검 나옴" if mode == "daily" else "주간 총정리 나옴"))):  # 하나가 실패해도 다른 하나는 시도
         try:
-            f(*([pub] if f is push_dashboard else []))
+            f()
         except Exception as e:
-            print(f"{f.__name__} 실패: {e}"[:120], file=sys.stderr)
+            print(f"{name} 실패: {e}"[:120], file=sys.stderr)
 
 
 if __name__ == "__main__":
