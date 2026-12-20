@@ -2442,6 +2442,7 @@
   const TD_WIN = [16, 8, 720, 124];   // 창 [x, y, 폭, 높이]
   const TD_WX = ['clear', 'cloud', 'rain', 'snow'], TD_WX_KEY = 'ibb-office-weather';
   let tdWx = (() => { try { const v = localStorage.getItem(TD_WX_KEY); return TD_WX.includes(v) ? v : 'clear'; } catch (e) { return 'clear'; } })();
+  const TD_NEW_ANALYST = new URLSearchParams(location.search).get('analyst') === 'new';
   let TD_IM = null, TD_OK = false, TD_BG = null;
   function tdLoad() {
     TD_IM = {};
@@ -2450,7 +2451,7 @@
     names.forEach(n => { const im = TD_IM[n] = new Image();
       im.onload = () => { if (!--left) { TD_OK = true; ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; }); } };
       im.onerror = () => document.querySelectorAll('.of-scene').forEach(s => { s.hidden = true; });
-      im.src = `${OF_ART}topdown/v2/${n}.png`; });
+      im.src = `${OF_ART}topdown/v2/${n === 'analyst' && TD_NEW_ANALYST ? 'analyst-new' : n}.png`; });   // ?analyst=new 미리보기: 나노바나나 시안 기반 새 애널리스트 시트 (기본값 아님)
   }
   function tdBg() {   // 바닥·벽·러그 (안 바뀌는 것만 한 번 그려 둠)
     const cv = TD_BG = document.createElement('canvas'), g = cv.getContext('2d'), px = (x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
