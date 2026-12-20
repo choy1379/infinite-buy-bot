@@ -1973,6 +1973,18 @@ class GapEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         self.skill.gap_daily = lambda: gap_daily()
         self.assertLessEqual(self.at(et(9, 30)), 65)
 
+    def test_gap_only_mode_no_other_entries(self):
+        eng = self.make(extra='entry_mode="none"\ngap_follow=true\n')
+        self.skill.gap_daily = lambda: gap_daily()
+        self.skill.hits = [hit("NVDA", et(10, 0))]
+        self.toss.candles = soxx_open("101")  # 갭 1%: 신호 없음
+        self.at(et(9, 30))
+        self.at(et(9, 31, 5))
+        for t in (et(9, 55, 5), et(10, 0, 5), et(15, 0, 5)):
+            self.at(t)
+        self.assertEqual((self.skill.daily_calls, self.skill.orb_calls, self.broker.entered), (0, 0, []))
+        self.assertIn("다른 진입 없음", eng.announce_start().text())
+
     def test_off_by_default(self):
         eng = self.make(extra='entry_mode="lasthour"\n')
         self.toss.candles = soxx_open("103")

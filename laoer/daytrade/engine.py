@@ -325,7 +325,8 @@ class DayTrader:
         # 사용자가 config.toml 규칙을 바꿨으면 직전 값을 장부에 남긴다 (--revert 로 확인). 실제 시작 때만: --status 가 장부를 쓰지 않게
         change = record_change(self.ledger, p, self.clock().astimezone(KST).date().isoformat())
         lines = [f"장부 {M.usd(self.ledger.equity())} (예산 {M.usd(self.dt.budget_usd)}) · 상태 {self.ledger.mode}",
-                 M._safe_rules(p, self._limits().max_loss_per_trade), ai]
+                 "다른 진입 없음 (entry_mode=none)" if self.dt.entry_mode == "none"
+                 else M._safe_rules(p, self._limits().max_loss_per_trade), ai]
         if self.dt.gap_follow:
             lines.append("갭 따라가기 켜짐: 09:31 SOXX 갭 ±2%·MACD 같은 방향이면 SOXL/SOXS, 손절 갭 절반 되돌림, 15:55 정리 · "
                          + ("스킬 위험 한도" if self.dt.gap_risk_limits else "장부 현금 전부"))
@@ -517,7 +518,7 @@ class DayTrader:
         """장 전 준비: 그날 감시 목록을 스캔 시작 전에 만든다 (scan daily 는 몇 분 걸림). 실패하면 다음 tick 에 다시,
         끝내 없으면 첫 스캔 때 만든다. 만들 필요가 없거나 다 됐으면 True."""
         day = self.state["day"]
-        if day.get("watchlist") is not None or now >= w.entry_end or day.get("entry_blocked") \
+        if self.dt.entry_mode == "none" or day.get("watchlist") is not None or now >= w.entry_end or day.get("entry_blocked") \
                 or not self.ledger.can_enter():
             return True
         t0 = time.monotonic()
@@ -529,6 +530,8 @@ class DayTrader:
 
     def _session_step(self, now: datetime, w: Window) -> float:
         after_close = w.close + timedelta(minutes=1)
+        if self.dt.entry_mode == "none":  # 갭 따라가기만 (09:31 깨우기는 _flat_step 의 gap_wait)
+            return _secs(after_close, now)
         if now >= w.entry_end or not self.ledger.can_enter():
             W = self.state["day"].get("watch")
             if now >= w.entry_end and W and W.get("until") != _iso(w.entry_end):

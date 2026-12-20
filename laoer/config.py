@@ -113,6 +113,7 @@ class DaytradeConfig:
     # 다시 위로 마감한 첫 봉에서 진입, 목표 retest_target, 진입 retest_until 까지. 손절·위험 한도는 위 설정 그대로.
     # "lasthour"=마지막 1시간 (2026-12-20 사용자 결정): 15:00 에 시가 대비 가장 많이 오른 종목 하나를 사고, 손절은 그날 저점
     # (15:55 까지만 감시), 다음 거래일 시가에 판다. 근거: market-data analysis-lasthour-extend-2026-12-20.txt
+    # "none" = 이 진입들은 안 함 (2026-12-20 사용자 결정 "갭 규칙만": gap_follow 만 돈다)
     entry_mode: str = "first"
     retest_target: str = "0.5R"
     retest_min_volume_x: float = 1.5
@@ -226,8 +227,8 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
     if not 5 <= rvd <= 40:
         raise ConfigError(f"[daytrade] rvol_days 는 5~40 이어야 합니다: {rvd!r}")
     mode = dt.get("entry_mode", "first")
-    if mode not in ("first", "retest", "lasthour"):
-        raise ConfigError(f"[daytrade] entry_mode 는 first, retest, lasthour 중 하나여야 합니다: {mode!r}")
+    if mode not in ("first", "retest", "lasthour", "none"):
+        raise ConfigError(f"[daytrade] entry_mode 는 first, retest, lasthour, none 중 하나여야 합니다: {mode!r}")
     rtg = str(dt.get("retest_target", "0.5R"))
     if rtg not in RETEST_TARGET_MENU:
         raise ConfigError(f"[daytrade] retest_target 은 {', '.join(RETEST_TARGET_MENU)} 중 하나여야 합니다: {rtg!r}")

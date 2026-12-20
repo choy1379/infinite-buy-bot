@@ -3,8 +3,9 @@
 - 그 시장 스킬이 최우선 (봇 코드·`docs/` 와 다르면 스킬). 다른 시장 규칙을 섞지 않는다.
   - 미국장 (TECL 봇·미장 단타 `laoer/daytrade`): `vendor/day-trader-skill`
   - 국장 (`laoer/krtrade`): `vendor/day-trader-skill-kr`
-  - 예외 (2026-12-20 사용자 결정): 미장 단타는 `entry_mode = "lasthour"` 규칙(15:00 에 시가 대비 +2%·그날 범위 위 25%·QQQ 시가 위인 종목 중 가장 오른 하나 매수, 손절 그날 저점 15:55 까지, 다음 거래일 시가 매도 = 밤샘 보유)이 스킬의 진입·익절·마감 정리보다 우선. 위험 한도(1R·주문 상한·하루 한도·정지)는 스킬 그대로. 근거: market-data `analysis-lasthour-extend-2026-12-20.txt`. 예전 예외 `retest`(2026-12-19)는 config 로 되돌릴 때만.
-  - 예외 (2026-12-20 사용자 결정): 미장 단타 `gap_follow = true` 규칙(09:30 SOXX 시가가 전날 종가 대비 ±2% 이상이고 전날 일봉 MACD 방향과 같으면 09:31 에 상승 SOXL·하락 SOXS 매수, 손절 SOXX 가 갭 절반 되돌리면, 15:55 정리, 하루 1번)이 스킬의 진입 시각(09:45)·종목·손절·익절보다 우선. 위험 한도는 `gap_risk_limits` 스위치: true 면 스킬 그대로, false(기본) 면 그때 단타 장부 현금 전부. 근거: market-data `analysis-soxl-daytrade-1m-2026-12-20.txt`, `analysis-lasthour-gap-mix-2026-12-20.txt`.
+  - 지금 실전 (2026-12-20 사용자 결정 "갭 규칙만"): `entry_mode = "none"` + `gap_follow = true` — 스킬의 첫 돌파 진입은 안 하고 갭 따라가기만 돈다.
+  - 예외 (2026-12-20 사용자 결정): 미장 단타 갭 따라가기 규칙(09:30 SOXX 시가가 전날 종가 대비 ±2% 이상이고 전날 일봉 MACD 방향과 같으면 09:31 에 상승 SOXL·하락 SOXS 매수, 손절 SOXX 가 갭 절반 되돌리면, 15:55 정리, 하루 1번)이 스킬의 진입 시각(09:45)·종목·손절·익절보다 우선. 위험 한도는 `gap_risk_limits` 스위치: true 면 스킬 그대로, false(기본) 면 그때 단타 장부 현금 전부. 근거: market-data `analysis-soxl-daytrade-1m-2026-12-20.txt`, `analysis-lasthour-gap-mix-2026-12-20.txt`.
+  - 꺼 둔 예외 (config 로 되돌릴 때만, 포지션 없을 때): `entry_mode = "lasthour"`(15:00 매수 → 다음 거래일 시가 매도, 근거 `analysis-lasthour-extend-2026-12-20.txt`), `"retest"`(2026-12-19 되돌림 진입).
 - `vendor/` 원본은 고치지 않는다. 어댑터(`laoer/{daytrade,krtrade}/skill.py`)와 봇 쪽에서 바꾼다.
 - 작업 하나 끝나면 새 세션, 세션이 길어지면 `/compact`.
 
