@@ -81,8 +81,8 @@ TOSS_YAHOO_GAP = Decimal("0.005")      # 토스 5분 종가가 야후 종가와 
 LASTHOUR_AT = (15, 0)                  # 뉴욕 시각: 14:55 봉이 닫히는 때 한 번만 본다
 LASTHOUR_DAY = timedelta(hours=6, minutes=30)  # 정규 길이 세션만 (조기 폐장일은 백테스트도 뺌)
 LASTHOUR_PLAN_R = 2                    # 스킬 size·risk 용 이름뿐인 목표 (손익비 최소 1 을 넘기려고). 실제 목표 주문은 없음
-# 갭 따라가기 (2026-12-20 사용자 결정, gap_follow=true): 09:31 SOXL/SOXS 매수, 손절 SOXX 갭 절반 되돌림, 15:59 정리
-GAP_FLAT_BEFORE_CLOSE = timedelta(minutes=1)  # 갭 따라가기 정리 시각 = 마감 - 1분 (15:59)
+# 갭 따라가기 (2026-12-20 사용자 결정, gap_follow=true): 09:31 SOXL/SOXS 매수, 손절 SOXX 갭 절반 되돌림, 15:58 정리
+GAP_FLAT_BEFORE_CLOSE = timedelta(minutes=2)  # 갭 따라가기 정리 시각 = 마감 - 2분 (15:58, 실패 시 재시도 여유)
 GAP_AT = timedelta(minutes=1)          # 개장 + 1분 (09:30 1분봉이 닫힌 때)
 GAP_OPEN_TRIES = 6                     # 토스 09:30 1분봉을 5초 간격으로 이만큼 찾는다
 GAP_FEE_ROOM = Decimal("0.997")        # 스위치 꺼짐(장부 현금 전부): 수수료 몫을 남겨 토스가 잔액 부족으로 거절하지 않게
@@ -329,7 +329,7 @@ class DayTrader:
                  "다른 진입 없음 (entry_mode=none)" if self.dt.entry_mode == "none"
                  else M._safe_rules(p, self._limits().max_loss_per_trade), ai]
         if self.dt.gap_follow:
-            lines.append("갭 따라가기 켜짐: 09:31 SOXX 갭 ±2%·MACD 같은 방향이면 SOXL/SOXS, 손절 갭 절반 되돌림, 15:59 정리 · "
+            lines.append("갭 따라가기 켜짐: 09:31 SOXX 갭 ±2%·MACD 같은 방향이면 SOXL/SOXS, 손절 갭 절반 되돌림, 15:58 정리 · "
                          + ("스킬 위험 한도" if self.dt.gap_risk_limits else "장부 현금 전부"))
         if change:
             lines.append(f"설정 바뀜: {change} (직전 값 기록, --revert 로 확인)")
@@ -1042,7 +1042,7 @@ class DayTrader:
                  "target": "close", "refSymbol": GAP_REF, "refStop": str(level), "refSide": side,
                  "prevClose": f"{sig['prevClose']:.2f}", "macd": sig["macd"],
                  "riskLimits": self.dt.gap_risk_limits}
-        # 정리·손절 감시 끝 = 마감 1분 전 (2026-12-20 사용자 결정, 백테스트 15:59 종가 정리와 맞춤). 다른 진입 방식은 그대로 15:55
+        # 정리·손절 감시 끝 = 마감 2분 전 (2026-12-20 사용자 결정, 백테스트 15:57~15:59 정리가 거의 같아 재시도 여유를 둠). 다른 진입 방식은 그대로 15:55
         self._enter(sym, qty, replace(plan, target=ZERO), replace(w, flat_by=w.close - GAP_FLAT_BEFORE_CLOSE), None, basis)
 
     def _ref_stopped(self, pos: Position) -> bool:
@@ -1560,7 +1560,7 @@ class DayTrader:
         su = pos.stop_until or (self.state.get("day") or {}).get("flat_by")  # 그날 15:55
         pos.stop_until = su if su and _t(su) <= flat_by else pos.flat_by  # 늦게 들인 체결: 매도 시각을 넘기지 않게
         b = pos.basis or {}
-        if b.get("entryMode") == "gap":  # 갭 따라가기는 15:59 정리까지 손절 감시 (그날 15:55 가 아니라)
+        if b.get("entryMode") == "gap":  # 갭 따라가기는 15:58 정리까지 손절 감시 (그날 15:55 가 아니라)
             pos.stop_until = pos.flat_by
         if b.get("refSymbol"):  # 갭 따라가기: SOXX 손절선 (basis 가 없는 재확인 경로면 stop 의 3배 환산값으로 판다)
             pos.ref_symbol, pos.ref_stop, pos.ref_side = b["refSymbol"], b["refStop"], int(b["refSide"])
