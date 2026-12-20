@@ -125,7 +125,6 @@ api_key = ""                 # 비우면 환경변수 ANTHROPIC_API_KEY, 그것�
 # 규칙은 vendor/day-trader-skill-kr 그대로 (09:15~14:50 진입, 15:15 정리, 호가 단위·±30%, 수수료·매도세, 투자경고·VI·거래정지 차단).
 # 주문은 봇 안의 모의 체결뿐. 토스·한국투자증권으로 주문이 나가는 경로가 없다.
 enabled = false              # true 로 해야 krtrade 가 동작 (켜는 파일: start-krtrade.cmd)
-live_orders = false          # 실거래 스위치. false 만 됨 (true 면 설정 오류로 안 켜짐 — 승인 전 켜지 않음)
 budget_krw = 5000000         # 모의 예산 (원)
 watch_sec = 5                # 손절 감시 간격(초)
 scan_sec = 300               # 스킬 today.py 스캔 간격(초)
@@ -135,10 +134,13 @@ min_volume_x = 1.5           # 신호 봉 거래량 ≥ 시가 범위 봉 평균
 # 15:18 정리, 하루 1번. 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
 gap_follow = true
 entry_mode = "none"          # "none" = 스킬 시초 돌파 진입 안 함, "first" = 스킬 그대로(그 전 규칙)
-# 2026-12-21 사용자 결정 "갭 2% 이상이면 반대로" (기본): 위 갭 → 인버스 251340, 아래 갭 → 레버리지 233740, 손절 없이 15:18 정리.
-# false 면 위 설명의 따라가기 (그때는 gap_min_pct = 1.5 로 근거와 같게)
-gap_fade = true
-gap_min_pct = 2.0            # 갭 기준 (%)
+gap_fade = false             # true = 반대로 (위 갭 → 인버스, 아래 갭 → 레버리지, 손절 없이 15:18). 실전은 false 만
+gap_min_pct = 1.5            # 갭 기준 (%)
+# 실전 (2026-12-21 사용자 결정 "따라가기 1.5% + 절반 손절 이거로 국장 실전", 100만원): 같은 토스 계좌 원화로 실제 주문.
+# 매수 = 현재가 +0.5% 지정가 20초(남은 것 취소), 손절·15:18 = 시장가 매도. 장부는 live_budget_krw 에서 따로 시작.
+# 손절은 봇이 5초마다 보는 것뿐 (토스 조건주문 없음) → 봇·PC 가 꺼지면 손절·정리가 안 된다.
+live_orders = false
+live_budget_krw = 0          # live_orders = true 면 필수 (예 1000000)
 # 키 — 실제 값은 config.toml 에만 (git 에 안 올라감). 비우면 환경변수.
 toss_client_id = ""          # 시세 읽기용. 비우면 [toss] 키를 같이 씀 (vendor 시세 클라이언트는 GET 만)
 toss_client_secret = ""

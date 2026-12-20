@@ -462,7 +462,7 @@ class KrGapTest(unittest.TestCase):
         self.assertIn("늦음", self.eng.st["gap"]["note"])
 
     def fade(self):
-        self.eng.kt = kt(gap_follow=True, entry_mode="none")  # 기본값 = 갭 2% 반대로
+        self.eng.kt = kt(gap_follow=True, entry_mode="none", gap_fade=True, gap_min_pct=2.0)
 
     def test_fade_gap_up_buys_inverse_no_stop_flat_1518(self):
         self.fade()
@@ -498,11 +498,174 @@ class KrGapTest(unittest.TestCase):
 
     def test_config_defaults_and_guards(self):
         c = _load_krtrade({"budget_krw": 1})
-        self.assertEqual((c.gap_follow, c.entry_mode, c.gap_fade, c.gap_min_pct), (True, "none", True, 2.0))
+        self.assertEqual((c.gap_follow, c.entry_mode, c.gap_fade, c.gap_min_pct, c.live_orders), (True, "none", False, 1.5, False))
+        live = _load_krtrade({"budget_krw": 1, "live_orders": True, "live_budget_krw": 1_000_000})
+        self.assertEqual((live.live_orders, live.live_budget_krw), (True, 1_000_000))
         for bad in ({"budget_krw": 1, "entry_mode": "x"}, {"budget_krw": 1, "gap_follow": "yes"},
-                    {"budget_krw": 1, "gap_fade": 1}, {"budget_krw": 1, "gap_min_pct": 0}):
+                    {"budget_krw": 1, "gap_fade": 1}, {"budget_krw": 1, "gap_min_pct": 0},
+                    {"budget_krw": 1, "live_orders": True},  # 실전 예산 없음
+                    {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "gap_fade": True},  # 반대로는 실전 불가
+                    {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "entry_mode": "first"},
+                    {"budget_krw": 1, "live_orders": "yes", "live_budget_krw": 1}):
             with self.assertRaises(ConfigError):
                 _load_krtrade(bad)
+
+
+class FakeToss:
+    def __init__(self):
+        self.bp = D(10_000_000)
+        self.held = 0
+
+    def sellable_quantity(self, sym):
+        return D(self.held)
+
+    def buying_power(self, cur):
+        assert cur == "KRW"
+        return self.bp
+
+
+class FakeBroker:
+    """DtBroker 대역: enter/flatten 만. errs 에 예외를 넣으면 그 순서대로 던진다."""
+
+    def __init__(self):
+        self.toss = FakeToss()
+        self.enters, self.flats, self.errs, self.fill_qty = [], [], [], None
+
+    def enter(self, symbol, qty, limit, timeout_sec, date, n):
+        self.enters.append((symbol, qty, limit, date, n))
+        if self.errs:
+            raise self.errs.pop(0)
+        from laoer.daytrade.broker import Position
+        q = qty if self.fill_qty is None else self.fill_qty
+        return None if q == 0 else Position(symbol, q, D("20010"), D(0), D(0), None, "2026-12-16T09:01:05", "OID", n, date=date, fees=D(30))
+
+    def flatten(self, p, reason):
+        self.flats.append(reason)
+        if self.errs:
+            p.exit_order_id = "X1"
+            raise self.errs.pop(0)
+        p.exit_qty, p.exit_amount, p.fees, p.exit_order_id = p.qty, D(19800) * p.qty, p.fees + D(1500), None
+        return D(19800)
+
+
+class KrLiveGapTest(unittest.TestCase):
+    """국장 실전 (2026-12-21 사용자 결정, 따라가기 1.5% + 절반 손절, 100만원)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.now = datetime(2026, 12, 16, 9, 1, 5)
+        self.skill = FakeSkill(self.tmp.name)
+        self.bars = [candle("2026-12-15T15:30", 10000, 10000), candle("2026-12-16T09:02", 10200, 10210)]
+        self.skill.bars_1m = lambda sym: list(reversed(self.bars))
+        self.skill.prices = {"229200": D(10190), "233740": D(20000)}
+        self.notes = Notes()
+        self.eng = self.make()
+
+    def make(self):
+        eng = E.KrTrader(kt(gap_follow=True, entry_mode="none", live_orders=True, live_budget_krw=1_000_000), self.skill, self.notes,
+                         Path(self.tmp.name), clock=lambda: self.now)
+        self.broker = eng.broker = getattr(self, "broker", None) or FakeBroker()
+        return eng
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_live_budget_and_limit_and_real_pnl(self):
+        self.assertEqual((self.eng.live, self.eng.st["cash"]), (True, 1_000_000))  # 모의 500만 장부와 따로
+        self.eng.tick()
+        [(sym, qty, limit, date, n)] = self.broker.enters
+        self.assertEqual((sym, limit, date, n), ("233740", 20100, "2026-12-16", 1))  # 현재가 +0.5% 호가 올림
+        self.assertEqual(qty, 49)  # 100만 ÷ (20,100 × 1.00015)
+        [p] = self.eng.st["positions"]
+        self.assertTrue(p["live"])
+        self.assertEqual((p["entry"], p["ref"]["level"]), (20010, 10100.0))
+        self.assertEqual(self.eng.st["cash"], 1_000_000 - 20010 * 49 - 30)
+        self.skill.prices = {"229200": D(10100), "233740": D(19800)}  # 갭 절반 되돌림 → 시장가 매도
+        self.eng.tick()
+        self.assertEqual(self.broker.flats, ["stop"])
+        [c] = self.eng.st["closed"]
+        self.assertEqual(c["pnl"], (19800 - 20010) * 49 - 1530)  # 토스 체결 금액·수수료 그대로
+        self.assertEqual(self.eng.st["cash"], 1_000_000 + (19800 - 20010) * 49 - 1530)
+        self.assertIn("[국장·실전]", self.notes.sent[-1].title)
+        self.assertFalse(J.read(Path(self.tmp.name) / "krtrade" / "journal.jsonl")[-1]["paper"])
+
+    def test_buying_power_caps_qty(self):
+        self.broker.toss.bp = D(500_000)
+        self.eng.tick()
+        self.assertEqual(self.broker.enters[0][1], 24)
+
+    def test_unfilled_entry_no_position(self):
+        self.broker.fill_qty = 0
+        self.eng.tick()
+        self.assertEqual((self.eng.st["positions"], self.eng.st["live_entry"]), ([], None))
+        self.assertIn("안 참", self.eng.st["gap"]["note"])
+
+    def test_unknown_entry_retries_same_id_then_survives_restart(self):
+        self.broker.errs = [RuntimeError("timeout")]
+        self.eng.tick()
+        self.assertEqual(self.eng.st["positions"], [])
+        self.assertEqual(self.eng.st["live_entry"]["tries"], 1)
+        self.eng = self.make()  # 재시작
+        self.now = datetime(2026, 12, 16, 9, 1, 20)
+        self.eng.tick()
+        self.assertEqual(len(self.broker.enters), 1)  # 30초 간격
+        self.now = datetime(2026, 12, 16, 9, 2)
+        self.eng.tick()
+        self.assertEqual(len(self.broker.enters), 2)
+        self.assertEqual(self.broker.enters[0], self.broker.enters[1])  # 같은 주문 ID 재료 (날짜·번호·수량·가격)
+        self.assertEqual(len(self.eng.st["positions"]), 1)
+
+    def test_unknown_entry_after_8_min_adopts_real_holding(self):
+        self.broker.errs = [RuntimeError("x")]
+        self.eng.tick()
+        self.broker.toss.held = 30
+        self.now = datetime(2026, 12, 16, 9, 10)
+        self.eng.tick()
+        self.assertIsNone(self.eng.st["live_entry"])
+        self.assertEqual(len(self.broker.enters), 1)
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["qty"], p["entry"], p["live"]), (30, 20100, True))  # 지정가 상한으로 어림
+        self.assertIn("편입", self.notes.sent[-2].title)
+
+    def test_unknown_entry_after_8_min_nothing_held(self):
+        self.broker.errs = [RuntimeError("x")]
+        self.eng.tick()
+        self.now = datetime(2026, 12, 16, 9, 10)
+        self.eng.tick()
+        self.assertEqual((self.eng.st["live_entry"], self.eng.st["positions"]), (None, []))
+
+    def test_rejected_entry_is_final(self):
+        from laoer.toss import TossError
+        self.broker.errs = [TossError(400, "insufficient", "잔고 부족")]
+        self.eng.tick()
+        self.assertIsNone(self.eng.st["live_entry"])
+        self.assertIn("거절", self.eng.st["gap"]["note"])
+
+    def test_sell_failure_keeps_position_and_retries(self):
+        self.eng.tick()
+        self.now = datetime(2026, 12, 16, 15, 18, 1)
+        self.broker.errs = [RuntimeError("net")]
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual(p["exit_order_id"], "X1")  # 이어받을 매도 주문
+        self.eng.tick()
+        self.assertEqual(self.broker.flats, ["flat", "flat"])
+        self.assertEqual(self.eng.st["positions"], [])
+
+    def test_partial_sell_failure_keeps_selling_after_price_recovers(self):
+        self.eng.tick()
+        self.skill.prices = {"229200": D(10100), "233740": D(19800)}
+        self.broker.errs = [RuntimeError("청산 미완료")]
+        self.eng.tick()
+        self.skill.prices = {"229200": D(10300), "233740": D(20500)}  # 손절선 위로 돌아와도
+        self.eng.tick()
+        self.assertEqual(self.broker.flats, ["stop", "stop"])
+        self.assertEqual(self.eng.st["closed"][0]["reason"], "stop")
+
+    def test_mode_switch_resets_ledger_only_when_flat(self):
+        self.eng.st.update(mode="paper", cash=4_000_000)
+        self.eng.save()
+        self.assertEqual(self.make().st["cash"], 1_000_000)
 
 
 class KrStaleOpenTest(unittest.TestCase):

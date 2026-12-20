@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sys
+import time
 import urllib.parse
 from decimal import Decimal
 from logging.handlers import RotatingFileHandler
@@ -255,6 +256,12 @@ def cmd_krtrade(cfg: Config, args) -> int:
         return 1
     skill = KrSkill(cfg.run.state_dir / "krtrade", kt, cfg.toss.client_id, cfg.toss.client_secret)
     eng = KrTrader(kt, skill, build_notifier(cfg), cfg.run.state_dir)
+    if kt.live_orders:  # 실거래 (갭 따라가기만): 미장과 같은 주문 클래스·같은 토큰 파일 (toss_token_path 가 국장 스킬 파일을 같이 씀)
+        from .daytrade.broker import DtBroker
+        from .krtrade.skill import kst_now
+        toss = TossClient(cfg.toss.client_id, cfg.toss.client_secret, base_url=cfg.toss.base_url,
+                          token_path=toss_token_path(cfg), account_seq=cfg.toss.account_seq)
+        eng.broker = DtBroker(toss, kst_now, time.sleep)
     from .aigate import Gate
     eng.gate = Gate("kr", cfg.run.state_dir / "krtrade", eng.notifier)
     if args.status:

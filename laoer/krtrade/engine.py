@@ -7,8 +7,9 @@ today.py 가 스캔 → 진입 확인 → 청산 계획(호가 단위·±30% 가
 → 위험 점검(09:15~14:50, 접속매매 안, 투자경고·VI·거래정지 차단) → 타임머신 을 돌리고, 이 엔진은 PASS 후보만
 DART 공시 확인 → 위험 점검 다시 → 모의 체결 한다.
 
-주문은 이 프로세스 안의 모의 체결뿐이다. 토스·한국투자증권으로 주문을 보내는 코드가 없다 (시세는 vendor 의
-GET 전용 클라이언트). 실거래 스위치([krtrade] live_orders)는 false 만 허용된다.
+주문은 기본이 이 프로세스 안의 모의 체결이다. [krtrade] live_orders = true (2026-12-21 사용자 결정, 갭 따라가기만)면
+__main__ 이 붙여 주는 self.broker(미장과 같은 daytrade.broker.DtBroker, 같은 토스 계좌·원화)로 실제 주문을 낸다.
+이 파일은 토스 주문 클라이언트를 직접 만들거나 import 하지 않는다 (시세는 vendor 의 GET 전용 클라이언트).
 
 state/krtrade/: engine.json(상태), journal.jsonl(거래·탈락 후보, 미장과 같은 append-only 형식), proposals.jsonl(주간
 제안, 적용 안 함), trader-kr/(스킬 작업 폴더), home/(스킬 토큰). 주문 번호는 KR- 로 시작한다 (미장은 DT-).
@@ -37,6 +38,10 @@ ORDER_PREFIX = "KR-"
 STALE_MINUTES = 15          # 스킬 today.py 와 같음: 신호 뒤 15분이 지나면 늦은 진입
 DAY_END = (15, 40)          # 장 마감(15:30) 뒤 하루 정리
 WARN_EVERY = 1800           # 같은 경고는 30분에 한 번
+LIVE_SLIP = Decimal("0.005")  # 실거래 매수 지정가 = 현재가 +0.5% (호가 올림): 시장가처럼 바로 차게
+LIVE_ENTRY_SEC = 20         # 그 안에 다 안 차면 남은 것 취소, 찬 만큼만 보유
+LIVE_RETRY_MIN = 8          # 매수 상태를 못 정하면 같은 주문 ID 로 이 시간 안에서만 다시 확인 (토스 멱등 10분)
+LIVE_RETRY_SEC = 30         # 그 다시 확인 간격
 # 코스닥150 갭 규칙 (2026-12-21 사용자 결정, [krtrade] gap_follow, 스킬 이탈). 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
 # gap_fade=true(기본, 2026-12-21 "갭 2% 이상이면 반대로"): 갭 ±gap_min_pct% 이상이면 반대쪽(위 갭 → 인버스, 아래 갭 → 레버리지),
 # 손절 없이 15:18 정리. gap_fade=false: 갭 방향으로 사고 코스닥150 이 갭 절반 되돌리면 손절.
@@ -96,6 +101,7 @@ class KrTrader:
         self.lab_proc = None
         self.gate: aigate.Gate | None = None  # 사기 직전 AI 토론 (__main__ 이 붙인다. 국장은 모의 체결뿐)
         self._warned: dict[str, float] = {}
+        self.broker = None          # 실거래 (live_orders=true 일 때 __main__ 이 DtBroker 를 붙인다)
         self.st = self._load()
 
     # ------------------------------------------------------------ 상태
@@ -117,7 +123,19 @@ class KrTrader:
         for k in ("positions", "orders", "closed", "logged"):
             st.setdefault(k, [])
         st.setdefault("day", None)
+        mode = "live" if self.kt.live_orders else "paper"
+        if st.get("mode", "paper") != mode and not st["positions"] and not st.get("live_entry"):
+            st["cash"] = self.kt.live_budget_krw if mode == "live" else self.kt.budget_krw  # 모의↔실전 장부를 섞지 않는다
+            st["mode"] = mode
         return st
+
+    @property
+    def live(self) -> bool:
+        return self.st.get("mode") == "live"
+
+    @property
+    def tag(self) -> str:
+        return "[국장·실전]" if self.live else "[국장·모의]"
 
     def save(self) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -147,6 +165,8 @@ class KrTrader:
         now = self.clock()
         self._new_day(now)
         self._watch(now)          # 손절 감시가 늘 먼저
+        if self.st.get("live_entry") and not self.st["live_entry"].get("stuck"):
+            self._live_enter(now)  # 매수 상태를 못 정한 채 멈췄던 것 (재시작 포함)
         if self.kt.gap_follow:
             self._gap_step(now)
         self._poll_today(now)
@@ -190,12 +210,12 @@ class KrTrader:
                     self._warn("시세 실패", f"{ref['symbol']} 현재가를 못 받아 {pos['symbol']} 환산 손절가로 감시합니다: {e}")
                 if rp is not None:
                     hit = rp <= Decimal(str(ref["level"])) if ref["side"] > 0 else rp >= Decimal(str(ref["level"]))
-            if hit:
-                self._exit(pos, "stop", sk.sell_fill(price), now)
-            elif int(pos["target"]) and price >= Decimal(pos["target"]):
-                self._exit(pos, "target", int(pos["target"]), now)  # 목표가 지정가 매도로 본다
-            elif flat:
-                self._exit(pos, "flat", sk.sell_fill(price), now)
+            reason = "stop" if hit else "target" if int(pos["target"]) and price >= Decimal(pos["target"]) else "flat" if flat else None
+            reason = pos.get("exit_reason") or reason  # 실거래 매도를 시작했으면 가격이 돌아와도 끝까지 판다
+            if reason and pos.get("live"):
+                self._live_exit(pos, reason, now)
+            elif reason:  # 모의: 손절·청산은 현재가 호가 내림, 목표는 목표가 지정가 매도로 본다
+                self._exit(pos, reason, int(pos["target"]) if reason == "target" else sk.sell_fill(price), now)
 
     def _watch_every(self, sec: float) -> None:
         t = time.monotonic()
@@ -203,19 +223,24 @@ class KrTrader:
             self._watched_mono = t
             self._watch(self.clock())
 
-    def _exit(self, pos: dict, reason: str, fill: int, now: datetime) -> None:
+    def _exit(self, pos: dict, reason: str, fill: int, now: datetime, real: dict | None = None) -> None:
+        """real = 실거래 체결 {pnl, cash_in, fees} (토스 체결 금액·수수료·세금). 없으면 모의 비용 계산."""
         cfg = self.skill.config()
         qty, entry = int(pos["qty"]), int(pos["entry"])
-        c = sk.krx.trade_costs(entry, fill, qty, cfg.get("commission_rate"), pos.get("sell_tax_rate", cfg.get("sell_tax_rate")))
-        pnl = (fill - entry) * qty - c["total"]
-        self.st["cash"] = int(self.st["cash"]) + fill * qty - c["sell_fee"] - c["sell_tax"]
+        if real:
+            c, pnl = {"total": real["fees"]}, real["pnl"]
+            self.st["cash"] = int(self.st["cash"]) + real["cash_in"]
+        else:
+            c = sk.krx.trade_costs(entry, fill, qty, cfg.get("commission_rate"), pos.get("sell_tax_rate", cfg.get("sell_tax_rate")))
+            pnl = (fill - entry) * qty - c["total"]
+            self.st["cash"] = int(self.st["cash"]) + fill * qty - c["sell_fee"] - c["sell_tax"]
         self.st["positions"].remove(pos)
         risk = Decimal(pos["risk_per_share"]) * qty
         r = lambda px: f"{((Decimal(px) - entry) * qty / risk):.2f}" if risk > 0 else None  # noqa: E731
         pnl_r = f"{(Decimal(pnl) / risk):.2f}" if risk > 0 else None
         self.st["orders"].append({"at": now.isoformat(timespec="seconds"), "date": now.date().isoformat(), "status": "placed",
                                   "symbol": pos["symbol"], "side": "sell", "kind": "exit", "qty": qty,
-                                  "order_id": pos["id"] + "-X", "paper": True})
+                                  "order_id": pos["id"] + "-X", "paper": not pos.get("live")})
         self.st["closed"].append({"date": now.date().isoformat(), "symbol": pos["symbol"], "reason": reason, "pnl": pnl,
                                   "pnl_r": pnl_r, "id": pos["id"]})
         # 화면 '최근 거래'용 금액 기록 (비밀번호 안에서만 보임). closed 는 날이 바뀌면 지워져서 따로 둔다
@@ -223,7 +248,7 @@ class KrTrader:
             "date": now.date().isoformat(), "symbol": pos["symbol"], "qty": qty, "entry": entry, "exit": fill,
             "pnl": pnl, "reason": reason}]
         journal.append(self.journal_path, {
-            "kind": "trade", "paper": True, "date": pos["date"], "symbol": pos["symbol"], "setup": pos.get("setup", "orb"),
+            "kind": "trade", "paper": not pos.get("live"), "date": pos["date"], "symbol": pos["symbol"], "setup": pos.get("setup", "orb"),
             "entry_time": pos["entry_time"], "entry_evidence": pos.get("evidence"), "timemachine_odds": pos.get("odds"), "timemachine_stats": pos.get("tm"),
             "stop_rule": pos.get("stop_rule"), "target_r": pos.get("target_r"), "approved": True,
             "fill_price": str(entry), "slippage": pos.get("slippage"), "exit_time": now.strftime("%H:%M"),
@@ -231,9 +256,9 @@ class KrTrader:
             "rule_violation": "", "reject_reason": ""})
         self.save()
         what = {"stop": "손절", "target": "목표가", "flat": "청산 시각"}[reason]
-        self._send(Message(f"[국장·모의] {pos['symbol']} {what} 매도", [
-            f"{qty}주 {entry:,} → {fill:,}원, 손익 {pnl:+,}원 (수수료·매도세 {c['total']:,}원 포함, {pnl_r}R)",
-            f"모의 장부 {self.equity():,}원"], "success" if pnl > 0 else "warn"))
+        self._send(Message(f"{self.tag} {pos['symbol']} {what} 매도", [
+            f"{qty}주 {entry:,} → {fill:,}원, 손익 {pnl:+,}원 (수수료·세금 {c['total']:,}원 포함, {pnl_r}R)",
+            f"{'실전' if self.live else '모의'} 장부 {self.equity():,}원"], "success" if pnl > 0 else "warn"))
 
     # ------------------------------------------------------------ 코스닥150 갭 따라가기 (gap_follow)
 
@@ -274,37 +299,159 @@ class KrTrader:
         if not fade and ((ref <= Decimal(str(level))) if side > 0 else (ref >= Decimal(str(level)))):
             info["note"] = f"진입 전에 이미 손절선({level:,.0f}) 밖, 안 삼"
             return
+        if self.live:
+            if self.broker is None:
+                info["note"] = "실전인데 주문 연결 없음, 안 삼"
+                self._warn("실전 주문 연결 없음", info["note"])
+                return
+            fill = sk.buy_fill(price * (1 + LIVE_SLIP))  # 지정가 상한
+            try:
+                cash = min(int(self.st["cash"]), int(self.broker.toss.buying_power("KRW")))
+            except Exception as e:  # noqa: BLE001
+                info["note"] = f"원화 매수가능 조회 실패, 안 삼: {e}"[:200]
+                self._warn("실전 매수 실패", info["note"])
+                return
+        else:
+            cash = int(self.st["cash"])
         cfg = self.skill.config()
-        fill = sk.buy_fill(price)
-        qty = int(Decimal(int(self.st["cash"])) / (fill * (1 + Decimal(str(cfg.get("commission_rate") or 0)))))
+        if not self.live:
+            fill = sk.buy_fill(price)
+        qty = int(Decimal(cash) / (fill * (1 + Decimal(str(cfg.get("commission_rate") or 0)))))
         buy_fee = sk.krx.trade_costs(fill, fill, qty, cfg.get("commission_rate"), 0)["buy_fee"]
-        while qty > 0 and fill * qty + buy_fee > int(self.st["cash"]):
+        while qty > 0 and fill * qty + buy_fee > cash:
             qty -= 1
             buy_fee = sk.krx.trade_costs(fill, fill, qty, cfg.get("commission_rate"), 0)["buy_fee"]
         if qty < 1:
-            info["note"] = "모의 현금 부족"
+            info["note"] = "현금 부족"
             return
-        # 따라가기: 표시·비상용 ETF 환산 손절가 / 반대로: 손절 없음 (0 = 안 닿음)
-        stop = 0 if fade else sk.sell_fill(Decimal(fill) * (1 - Decimal(str(mult * abs(sig["gap"]) / 2))))
-        date = now.date().isoformat()
-        oid = order_id(date, sym, 1 + sum(1 for o in self.st["orders"] if o.get("kind") == "entry"))
-        pos = {"id": oid, "symbol": sym, "name": "코스닥150 " + ("레버리지" if side > 0 else "인버스"), "date": date,
-               "entry_time": now.strftime("%H:%M"), "qty": qty, "entry": fill, "stop": stop, "target": 0, "flat_by": GAP_FLAT,
-               "risk_per_share": "0" if fade else str(fill - stop), "max_loss": qty * (fill - stop), "setup": "gap-fade" if fade else "gap",
-               "sell_tax_rate": 0, "stop_rule": "손절 없음 (15:18 정리)" if fade else "코스닥150 갭 절반 되돌림", "target_r": None,
-               "ref": None if fade else {"symbol": GAP_REF, "level": round(level, 2), "side": side},
-               "basis": {"signal_time": sig["at"], "signal_price": sig["open"], "gap": info, "entryMode": "gap"}}
         info.update(side="위" if gside > 0 else "아래", symbol=sym, fade=fade, level=None if fade else round(level, 2))
-        self.st["cash"] = int(self.st["cash"]) - fill * qty - buy_fee
+        e = {"date": now.date().isoformat(), "at": now.isoformat(timespec="seconds"), "symbol": sym,
+             "n": 1 + sum(1 for o in self.st["orders"] if o.get("kind") == "entry"), "qty": qty, "limit": fill, "mult": mult,
+             "gap": sig["gap"], "level": round(level, 2), "side": side, "fade": fade,
+             "signal_time": sig["at"], "signal_price": sig["open"], "prevClose": sig["prevClose"]}
+        if self.live:
+            self.st["live_entry"] = e
+            self.save()  # 주문 전에 남긴다: 접수 뒤 죽어도 같은 주문 ID 로 이어서 확인
+            self._live_enter(now)
+        else:
+            self._gap_hold(now, e, fill, qty, Decimal(buy_fee))
+
+    def _gap_hold(self, now: datetime, e: dict, fill, qty: int, buy_fee: Decimal, live: dict | None = None) -> None:
+        """갭 진입 체결을 장부·포지션에 적고 알린다. fill = 평균 체결가(실거래는 소수), live = 실거래 주문 정보."""
+        sym, side, fade, level = e["symbol"], e["side"], e.get("fade", False), e["level"]
+        entry = int(Decimal(str(fill)).quantize(Decimal(1)))
+        amount = Decimal(str(fill)) * qty
+        # 따라가기: 표시·비상용 ETF 환산 손절가 / 반대로: 손절 없음 (0 = 안 닿음)
+        stop = 0 if fade else sk.sell_fill(Decimal(str(fill)) * (1 - Decimal(str(e["mult"] * abs(e["gap"]) / 2))))
+        date = e["date"]
+        oid = order_id(date, sym, e["n"])
+        pos = {"id": oid, "symbol": sym, "name": "코스닥150 " + ("레버리지" if side > 0 else "인버스"), "date": date,
+               "entry_time": now.strftime("%H:%M"), "qty": qty, "entry": entry, "stop": stop, "target": 0, "flat_by": GAP_FLAT,
+               "risk_per_share": "0" if fade else str(entry - stop), "max_loss": qty * (entry - stop), "setup": "gap-fade" if fade else "gap",
+               "sell_tax_rate": 0, "stop_rule": "손절 없음 (15:18 정리)" if fade else "코스닥150 갭 절반 되돌림", "target_r": None,
+               "ref": None if fade else {"symbol": GAP_REF, "level": level, "side": side},
+               "basis": {"signal_time": e["signal_time"], "signal_price": e["signal_price"], "gap": self.st.get("gap"), "entryMode": "gap"}}
+        if live:
+            pos.update(live=True, entry_amount=str(amount), buy_fees=str(buy_fee), fees=str(buy_fee), n=e["n"], exit_qty=0,
+                       exit_amount="0", exit_order_id=None, exit_attempt=0, **live)
+        self.st["cash"] = int(self.st["cash"]) - int((amount + buy_fee).to_integral_value())
         self.st["positions"].append(pos)
-        self.st["orders"].append({"at": now.isoformat(timespec="seconds"), "date": date, "status": "placed", "symbol": sym,
-                                  "side": "buy", "kind": "entry", "qty": qty, "max_loss": pos["max_loss"], "stop": stop,
-                                  "order_id": oid, "paper": True})
+        self.st["orders"].append({"at": now.isoformat(timespec="seconds"), "date": date, "status": "filled" if live else "placed",
+                                  "symbol": sym, "side": "buy", "kind": "entry", "qty": qty, "max_loss": pos["max_loss"], "stop": stop,
+                                  "order_id": oid, "paper": not live})
+        self.save()  # 체결을 먼저 남긴다 (알림 실패·재시작에도 포지션이 감시되게)
+        self._send(Message(f"{self.tag} 갭 {'반대로' if fade else '따라가기'} {sym} {pos['name']} 매수", [
+            f"KODEX 코스닥150 시가 {e['signal_price']:,.0f} (전날 {e['prevClose']:,.0f}, 갭 {e['gap'] * 100:+.2f}%)",
+            f"{qty}주 @ {entry:,}원" + (f" (지정가 상한 {int(e['limit']):,}원, 수수료 {buy_fee:,.0f}원)" if live else "") + ", "
+            + (f"손절 없음, {GAP_FLAT} 정리" if fade else f"손절 = 코스닥150 {level:,.0f} 되돌리면 (ETF 환산 약 {stop:,}), {GAP_FLAT} 정리")],
+            "info"))
+
+    # ------------------------------------------------------------ 실거래 (live_orders = true, 갭 따라가기만)
+
+    def _live_enter(self, now: datetime) -> None:
+        """지정가 매수(현재가 +0.5%, 20초, 남은 것 취소). 상태를 못 정하면 같은 주문 ID(토스 멱등 10분)로 8분 안에서만 다시 본다."""
+        e = self.st["live_entry"]
+        info = self.st.get("gap") if (self.st.get("gap") or {}).get("date") == e["date"] else {}
+        if (now - datetime.fromisoformat(e["at"])).total_seconds() > LIVE_RETRY_MIN * 60:
+            if not e.get("tries"):  # 한 번도 안 보냄 (주문 직전 꺼졌다 늦게 켜짐): 그냥 안 산다
+                self.st["live_entry"] = None
+                info["note"] = "늦게 켜져 주문 안 냄"
+            else:
+                self._live_adopt(now, e, info)
+            self.save()
+            return
+        if e.get("next_try") and now < datetime.fromisoformat(e["next_try"]):
+            return
+        e["tries"] = e.get("tries", 0) + 1
+        e["next_try"] = (now + timedelta(seconds=LIVE_RETRY_SEC)).isoformat(timespec="seconds")
         self.save()
-        self._send(Message(f"[국장·모의] 갭 {'반대로' if fade else '따라가기'} {sym} {pos['name']} 매수", [
-            f"KODEX 코스닥150 시가 {sig['open']:,.0f} (전날 {sig['prevClose']:,.0f}, 갭 {sig['gap'] * 100:+.2f}%)",
-            f"{qty}주 @ {fill:,}원, " + (f"손절 없음, {GAP_FLAT} 정리" if fade else
-                                       f"손절 = 코스닥150 {level:,.0f} 되돌리면 (ETF 환산 약 {stop:,}), {GAP_FLAT} 정리")], "info"))
+        try:
+            p = self.broker.enter(e["symbol"], int(e["qty"]), Decimal(str(e["limit"])), LIVE_ENTRY_SEC, e["date"], int(e["n"]))
+        except Exception as err:  # noqa: BLE001
+            status = getattr(err, "status", None)
+            if isinstance(status, int) and 400 <= status < 500 and status not in (408, 409, 429):  # 확정 거절: 안 산 것
+                self.st["live_entry"] = None
+                info["note"] = f"매수 거절: {err}"[:200]
+                self._send(Message(f"{self.tag} {e['symbol']} 매수 거절", [str(err)[:300]], "warn"))
+            else:
+                self._warn("실전 매수 확인 중", f"{e['symbol']} 매수 상태를 못 정했습니다 ({err}). 같은 주문 ID 로 다시 확인합니다.")
+            self.save()
+            return
+        self.st["live_entry"] = None
+        if p is None:
+            info["note"] = f"지정가 {int(e['limit']):,}원에 {LIVE_ENTRY_SEC}초 안에 안 참, 안 삼"
+            self._send(Message(f"{self.tag} {e['symbol']} 매수 안 됨", [info["note"]], "info"))
+            self.save()
+            return
+        self._gap_hold(now, e, p.entry, int(p.qty), p.fees, live={"entry_order_id": p.entry_order_id, "opened": p.opened})
+
+    def _live_adopt(self, now: datetime, e: dict, info: dict) -> None:
+        """매수 상태를 끝내 못 정함: 계좌 매도가능 수량으로 실제 보유를 보고, 있으면 (지정가 상한을 매수가로 어림해) 포지션으로
+        넣어 손절·15:18 정리를 받게 한다. 없으면 안 산 것으로 닫는다. 조회도 실패하면 멈추고 사람에게 알린다."""
+        try:
+            held = int(self.broker.toss.sellable_quantity(e["symbol"]))
+        except Exception as err:  # noqa: BLE001
+            e["stuck"] = True
+            self._send(Message(f"{self.tag} ⚠️ {e['symbol']} 매수 확인 필요", [
+                f"매수 주문 상태를 {LIVE_RETRY_MIN}분 동안 못 정했고 보유 조회도 실패했습니다 ({err}).",
+                f"토스 앱에서 {e['symbol']} 보유·미체결을 확인하고 직접 정리하세요. 봇은 이 주문을 더 건드리지 않습니다."], "warn"))
+            return
+        self.st["live_entry"] = None
+        if held <= 0:
+            info["note"] = "매수 상태 확인 실패, 보유 0주라 안 산 것으로 봄"
+            self._send(Message(f"{self.tag} {e['symbol']} 매수 안 됨 (확인)", [info["note"]], "warn"))
+            return
+        qty = min(held, int(e["qty"]))
+        info["note"] = f"매수 상태 확인 실패, 계좌 보유 {held}주 중 {qty}주를 지정가 상한 {int(e['limit']):,}원으로 어림해 편입"
+        self._send(Message(f"{self.tag} ⚠️ {e['symbol']} 보유 편입 (어림값)", [info["note"], "손익은 토스 앱 기록이 정확합니다."], "warn"))
+        self._gap_hold(now, e, Decimal(str(e["limit"])), qty, Decimal(0), live={"entry_order_id": None, "opened": now.isoformat()})
+
+    def _live_exit(self, pos: dict, reason: str, now: datetime) -> None:
+        """남은 수량 시장가 매도 (DtBroker.flatten). 실패하면 진행 상태를 pos 에 남기고 다음 바퀴(5초)에 그 주문부터 다시."""
+        from ..daytrade.broker import Position  # 실거래일 때만
+        pos["exit_reason"] = pos.get("exit_reason") or reason
+        reason = pos["exit_reason"]
+        p = Position(pos["symbol"], int(pos["qty"]), Decimal(pos["entry_amount"]) / int(pos["qty"]), Decimal(0), Decimal(0), None,
+                     pos["opened"], pos["entry_order_id"], int(pos["n"]), exit_qty=int(pos["exit_qty"]),
+                     exit_amount=Decimal(pos["exit_amount"]), date=pos["date"], exit_order_id=pos.get("exit_order_id"),
+                     exit_attempt=int(pos["exit_attempt"]), fees=Decimal(pos["fees"]))
+        try:
+            avg = self.broker.flatten(p, reason)
+        except Exception as err:  # noqa: BLE001
+            ok = False
+            self._warn("실전 매도 실패", f"{pos['symbol']} {reason} 매도를 못 끝냈습니다 ({err}). 5초마다 다시 합니다. 계속되면 토스 앱에서 직접 파세요.")
+        else:
+            ok = True
+        pos.update(exit_qty=p.exit_qty, exit_amount=str(p.exit_amount), exit_order_id=p.exit_order_id,
+                   exit_attempt=p.exit_attempt, fees=str(p.fees))
+        self.save()
+        if not ok:
+            return
+        sell_fees = p.fees - Decimal(pos["buy_fees"])
+        pnl = p.exit_amount - Decimal(pos["entry_amount"]) - p.fees
+        self._exit(pos, reason, int(avg.quantize(Decimal(1))), now,
+                   real={"pnl": int(pnl.to_integral_value()), "cash_in": int((p.exit_amount - sell_fees).to_integral_value()),
+                         "fees": int(p.fees.to_integral_value())})
 
     # ------------------------------------------------------------ 스캔 (today.py)
 
@@ -536,8 +683,9 @@ class KrTrader:
         if (g := self.st.get("gap") or {}).get("date") == today and g.get("note"):
             lines.append(f"갭 따라가기: {g['note']}")
         lines.append(f"탈락 후보 {len(self.st['logged'])}건 (journal 에 사유)")
-        lines.append(f"모의 장부 {self.equity():,}원 (예산 {self.kt.budget_krw:,}원)")
-        self._send(Message(f"[국장·모의] {today} 하루 정리", lines, "info"))
+        budget = self.kt.live_budget_krw if self.live else self.kt.budget_krw
+        lines.append(f"{'실전' if self.live else '모의'} 장부 {self.equity():,}원 (예산 {budget:,}원)")
+        self._send(Message(f"{self.tag} {today} 하루 정리", lines, "info"))
         try:
             self._whatif(today)
         except Exception:  # noqa: BLE001 — 기록용이라 실패해도 봇은 계속
@@ -635,7 +783,8 @@ class KrTrader:
     # ------------------------------------------------------------ 시작 · 상태
 
     def status(self) -> Message:
-        lines = [f"모의 장부 {self.equity():,}원 (현금 {int(self.st['cash']):,}, 예산 {self.kt.budget_krw:,})",
+        budget = self.kt.live_budget_krw if self.live else self.kt.budget_krw
+        lines = [f"{'실전' if self.live else '모의'} 장부 {self.equity():,}원 (현금 {int(self.st['cash']):,}, 예산 {budget:,})",
                  f"오늘 {self.st['day'] or '-'}: 진입 {sum(1 for o in self.st['orders'] if o.get('kind') == 'entry')}건, "
                  f"탈락 후보 {len(self.st['logged'])}건"]
         for p in self.st["positions"]:
@@ -644,11 +793,11 @@ class KrTrader:
                          + 
                          f"{p['flat_by']} 정리 ({p['id']})")
         dart = "켜짐" if self.kt.dart_api_key else "꺼짐 → 진입 안 함 (DART 확인 실패로 탈락)"
-        lines.append(f"주문: 모의만 (실거래 경로 없음). DART 키: {dart}")
+        lines.append(("주문: 실전 (갭 따라가기만, 토스 원화)" if self.live else "주문: 모의") + f". DART 키: {dart}")
         return Message("[국장] 단타 상태", lines, "info")
 
     def run_forever(self) -> None:
-        self._send(Message("[국장] 단타 시작 (모의)", self.status().lines, "info"))
+        self._send(Message(f"[국장] 단타 시작 ({'실전' if self.live else '모의'})", self.status().lines, "info"))
         while True:
             try:
                 wait = self.tick()

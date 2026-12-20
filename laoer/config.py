@@ -149,7 +149,10 @@ class KrtradeConfig:
     dart_api_key: str = field(default="", repr=False)
     watch_sec: int = 5          # 손절 감시 간격(초)
     scan_sec: int = 300         # today.py 스캔 간격(초)
-    live_orders: bool = False   # 실거래 스위치. 지금은 켜면 설정 오류 (실거래 경로 없음, 승인 전 금지)
+    # 실거래 스위치 (2026-12-21 사용자 결정 "따라가기 1.5% + 절반 손절 이거로 국장 실전", 100만원). 갭 따라가기만 실거래:
+    # true 면 gap_follow=true·entry_mode="none"·gap_fade=false 여야 하고, 장부는 live_budget_krw 에서 시작 (모의 budget_krw 와 따로)
+    live_orders: bool = False
+    live_budget_krw: int = 0
     min_volume_x: float = 1.5   # 신호 봉 거래량 ≥ 시가 범위 봉 평균의 N배 (스킬 entry --min-volume-x). 0 = 안 봄
     # 2026-12-21 사용자 결정 "갭따라가기로 바꿔 모의 해보자" (스킬 이탈): 코스닥150 갭 따라가기만 돈다.
     # 09:00 KODEX 코스닥150(229200) 시가가 전날 종가 대비 ±1.5% 이상이면 09:01 에 위 233740(레버리지)·아래 251340(인버스),
@@ -157,10 +160,10 @@ class KrtradeConfig:
     # entry_mode "first" = 스킬 그대로(시초 돌파), "none" = 스킬 진입 안 함
     gap_follow: bool = True
     entry_mode: str = "none"
-    # 2026-12-21 사용자 결정 "갭 2% 이상이면 반대로": true 면 위 갭 → 인버스, 아래 갭 → 레버리지, 손절 없이 15:18 정리.
-    # false 면 위의 따라가기(갭 방향, 갭 절반 손절; 그때 근거 기준은 1.5%). 근거 같은 파일 '갭거스르기 갭2.0%'
-    gap_fade: bool = True
-    gap_min_pct: float = 2.0
+    # gap_fade=true 면 반대로 (위 갭 → 인버스, 아래 갭 → 레버리지, 손절 없이 15:18 정리; 2026-12-21 잠깐 모의, 실거래 불가).
+    # 기본은 따라가기 1.5% (2026-12-21 최종 결정). 근거 같은 파일 '갭따라가기 갭1.5% MACDX 손절절반'
+    gap_fade: bool = False
+    gap_min_pct: float = 1.5
 
 
 @dataclass(frozen=True)
@@ -319,8 +322,14 @@ def _try_daytrade(raw: dict) -> tuple[DaytradeConfig | None, str | None]:
 def _load_krtrade(kt: dict) -> KrtradeConfig:
     if not isinstance(kt, dict):
         raise ConfigError(f"[krtrade] 는 표(섹션)여야 합니다: {kt!r}")
-    if kt.get("live_orders", False) is not False:
-        raise ConfigError("[krtrade] live_orders 는 false 만 됩니다. 국장 실거래 주문 경로는 아직 없고, 승인 전에는 켜지 않습니다.")
+    live = kt.get("live_orders", False)
+    if not isinstance(live, bool):
+        raise ConfigError(f"[krtrade] live_orders 는 true/false 여야 합니다: {live!r}")
+    if live and not (kt.get("gap_follow", True) is True and kt.get("entry_mode", "none") == "none" and kt.get("gap_fade", False) is False):
+        raise ConfigError("[krtrade] live_orders = true 는 갭 따라가기만 됩니다 (gap_follow = true, entry_mode = \"none\", gap_fade = false).")
+    lb = kt.get("live_budget_krw", 0)
+    if isinstance(lb, bool) or not isinstance(lb, int) or lb < 0 or (live and lb <= 0):
+        raise ConfigError(f"[krtrade] live_orders = true 면 live_budget_krw(실전 예산, 원) 를 0 보다 큰 정수로 넣으세요: {lb!r}")
     skill = kt.get("skill", {})
     if not isinstance(skill, dict):
         raise ConfigError(f"[krtrade] skill 은 표([krtrade.skill])여야 합니다: {skill!r}")
@@ -354,13 +363,15 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         min_volume_x=float(mv),
         gap_follow=_kbool(kt, "gap_follow", True),
         entry_mode=_kmode(kt),
-        gap_fade=_kbool(kt, "gap_fade", True),
+        gap_fade=_kbool(kt, "gap_fade", False),
         gap_min_pct=_kpct(kt),
+        live_orders=live,
+        live_budget_krw=lb,
     )
 
 
 def _kpct(kt: dict) -> float:
-    v = kt.get("gap_min_pct", 2.0)
+    v = kt.get("gap_min_pct", 1.5)
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 30:
         raise ConfigError(f"[krtrade] gap_min_pct 는 0 보다 크고 30 보다 작은 % 숫자여야 합니다: {v!r}")
     return float(v)
