@@ -2458,6 +2458,7 @@
     const names = [...TD_CAST, ...TD_DESKS, 'chair', 'chair-s', 'chair-e', 'chair-w', 'table', 'sofa', 'lowtable', 'chart', 'shelf', 'cooler', 'counter', 'armchair', 'board', 'plant'];
     let left = names.length;
     names.forEach(n => { const im = TD_IM[n] = new Image();
+      if (TD_CAST.includes(n)) im.crossOrigin = 'anonymous';   // moonz 는 그림을 github.io 에서 받음(허용 헤더 *): 게임할 때 손 픽셀을 읽으려고
       im.onload = () => { if (!--left) { TD_OK = true; ['ofc', 'ofk'].forEach(id => { const cv = el(id); if (cv) delete cv.dataset.drawn; }); } };
       im.onerror = () => document.querySelectorAll('.of-scene').forEach(s => { s.hidden = true; if (!s.nextElementSibling || !s.nextElementSibling.classList.contains('of-fail')) s.insertAdjacentHTML('afterend', '<p class="of-fail muted" style="margin:6px 0">그림을 못 불러왔어요 (아래 목록은 그대로 보여요)</p>'); });
       im.src = `${OF_ART}topdown/v2/${n === 'analyst' && TD_NEW_ANALYST ? 'analyst-new' : n}.png`; });   // 새 애널리스트 시트 = 나노바나나 시안 기반 (analyst.png 는 예전 것)
@@ -2570,7 +2571,9 @@
       if (!im.complete || !im.naturalWidth) return false;
       const mk = () => Object.assign(document.createElement('canvas'), { width: 192, height: 192 }), base = mk(), b = base.getContext('2d');
       b.drawImage(im, 0, 768, 192, 192, 0, 0, 192, 192);
-      const d = b.getImageData(0, 0, 192, 192), P = d.data, skin = new Uint8Array(192 * 192), hand = new Uint8Array(192 * 192);
+      let d; try { d = b.getImageData(0, 0, 192, 192); } catch { TD_GAMER[i] = { base }; }   // 그림이 다른 주소(moonz → github.io)면 픽셀을 못 읽음 → 손 없이 몸만 고정
+      if (!d) return tdGamer(g, i, x, y);
+      const P = d.data, skin = new Uint8Array(192 * 192), hand = new Uint8Array(192 * 192);
       for (let yy = 100; yy < 132; yy++) for (let xx = 0; xx < 192; xx++) { const o = (yy * 192 + xx) * 4, [r, gg, bb, a] = [P[o], P[o + 1], P[o + 2], P[o + 3]];
         if ((xx < 86 || xx > 106) && a > 200 && r > 170 && gg > 110 && gg < 215 && bb > 60 && bb < 175 && r > gg && gg > bb) skin[yy * 192 + xx] = 1; }
       for (let k = 0; k < skin.length; k++) if (skin[k]) for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const q = k + v * 192 + u; if (q >= 0 && q < hand.length && P[q * 4 + 3] > 0) hand[q] = 1; }
@@ -2584,7 +2587,7 @@
     }
     const s = TD_GAMER[i]; if (s === 'no') return false;
     const lean = (OF.t + i * 37) % 160 < 24 ? -1 : 0, tap = Math.floor(OF.t / 3 + i) % 2;   // 숙임: 약 5초에 한 번 0.8초
-    g.drawImage(s.base, x, y + lean); g.drawImage(s.L, x, y + lean - tap); g.drawImage(s.R, x, y + lean - 1 + tap);
+    g.drawImage(s.base, x, y + lean); if (s.L) { g.drawImage(s.L, x, y + lean - tap); g.drawImage(s.R, x, y + lean - 1 + tap); }
     return true;
   }
   // 일하는 사람 모니터의 움직이는 차트: 몇 초마다 캔들 한 칸씩 왼쪽으로 흐르고 마지막 캔들·가격선이 출렁임. 실제 시세 아님(장식)
