@@ -1,6 +1,6 @@
   function krOfficeHtml(K) {
     if (!K) return '';
-    const [day, nm, wd] = ofNy(undefined, 'Asia/Seoul'), today = K.date === day, pos = K.positions || [], sk = K.skipped || [];
+    const KM = K.paper === false ? '실전' : '모의', [day, nm, wd] = ofNy(undefined, 'Asia/Seoul'), today = K.date === day, pos = K.positions || [], sk = K.skipped || [];
     // 서울 장 09:00~15:20, 엔진 진입·위험 점검 09:15~14:50 (laoer/krtrade/engine.py). shortcut: 한국 휴장일은 공개 데이터에 없어 평일이면 장 날로 봄
     const ph = /Sat|Sun/.test(wd) ? 'off' : nm < 420 || nm >= 1200 ? 'night' : nm < 540 ? 'pre' : nm >= 720 && nm < 780 ? 'lunch' : nm < 920 ? 'open' : 'post';
     const on = today && ph !== 'off' && nm >= 540 && nm < 920, win = on && nm >= 555 && nm < 890;   // 엔진이 오늘 날짜로 돌고 있을 때만
@@ -12,12 +12,12 @@
     const last = pos[pos.length - 1], odds = koOdds(last && last.odds), newsSkip = sk.filter(k => /^DART/.test(k.reason || '')).slice(-1)[0];
     const lines = [
       [!today ? '장 시작 전 · 대기' : on ? '후보 훑는 중' : '오늘 스캔 끝', on],
-      [win ? `오늘 모의 진입 ${K.entries}건` : '진입 시간 밖 (09:15~14:50)', win],
+      [win ? `오늘 ${KM} 진입 ${K.entries}건` : '진입 시간 밖 (09:15~14:50)', win],
       [pos.length ? `${pos.map(p => p.name || p.symbol).join('·')} 손절·목표 지킴` : '보유 없음 · 대기', pos.length > 0],
       [odds && last ? `${last.name || last.symbol} 과거 비슷한 날 다시 돌려 봄: ${odds}` : '후보마다 과거 비슷한 날 다시 돌려 봄', false],
-      [`오늘 모의 진입 ${K.entries}건`, false],
+      [`오늘 ${KM} 진입 ${K.entries}건`, false],
       [win ? '위험 종목 지정·급등락 멈춤(VI)·거래정지 확인' : '쉬는 중', win],
-      [pos.length ? pos.map(p => `${p.name || p.symbol} ${p.flat_by || ''} 정리`).join('·') : `오늘 모의 주문 ${K.entries}건`, false],
+      [pos.length ? pos.map(p => `${p.name || p.symbol} ${p.flat_by || ''} 정리`).join('·') : `오늘 ${KM} 주문 ${K.entries}건`, false],
       [newsSkip ? `${newsSkip.symbol || ''} ${krWhy(newsSkip.reason) || newsSkip.reason}` : '쉬는 중', false],
     ];
     let idle = 0;
@@ -247,7 +247,7 @@
       ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
     return `${krOfficeHtml(K)}${debateHtml(null, null, K)}${infraHtml()}
       <section class="card">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill idle">모의</span></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill ${K.paper === false ? 'ok' : 'idle'}">${K.paper === false ? '실전' : '모의'}</span></div>
         <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>${money4}
       </section>
       <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}${v && dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</small></h2>${nHold ? hold + (v ? '' : '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">🔒 현재가·수익률·손절가·목표가·수량은 미장처럼 무한매수 탭에서 비밀번호를 넣으면 보여요</p>') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>

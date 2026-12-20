@@ -364,7 +364,7 @@ def krtrade_public(state_dir, kt) -> dict | None:
         if isinstance(n, str) and n:
             names[s] = n
     return {
-        "market": "KR", "paper": True, "tz": "Asia/Seoul", "date": day,
+        "market": "KR", "paper": not kt.live_orders, "tz": "Asia/Seoul", "date": day,
         "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
         "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "tm", "evidence")}
                       for p in eng.get("positions") or []],
@@ -374,7 +374,7 @@ def krtrade_public(state_dir, kt) -> dict | None:
                      **({"risk": r["risk_why"]} if r.get("risk_why") else {}),
                      "ageMin": r.get("age_min"), "rrNet": r.get("rr_net")}
                     for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
-        "recaps": dt_journal.recaps(rows, paper=True, limit=10),
+        "recaps": dt_journal.recaps(rows, paper=not kt.live_orders, limit=10),
         "ai": aigate.public(d),
         "aiScore": aigate.score(d),
         "weekly": aigate.latest_proposal(d),
