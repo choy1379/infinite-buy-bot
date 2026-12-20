@@ -3512,7 +3512,7 @@
     return {
       claude: [cl.state === 'debate' ? `토론 ${n(cl.round)}/${n(cl.max) || 3}` : cl.writing ? '답 쓰는 중' : '대기', cl.state === 'debate' || cl.writing],
       muse: [mu.state === 'writing' ? '답 쓰는 중' : n(mu.waiting) ? `대기 ${n(mu.waiting)}` : '쉬는 중', mu.state === 'writing'],
-      wait: [wa.watching ? `감시 중${lim ? ` · 한도 ${n(lim.pct)}%` : ''}` : '감시 멈춤', false, !wa.watching],
+      wait: [wa.watching ? `감시 중${lim ? ` · 계정 5시간 사용량 ${n(lim.pct)}%` : ''}` : '감시 멈춤', false, !wa.watching],
       duet: [`승인 대기 ${n(du.approvals)}`, n(du.approvals) > 0 || n(du.handoffs) > 0],
     };
   }
