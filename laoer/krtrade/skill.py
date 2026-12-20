@@ -31,6 +31,9 @@ if str(VENDOR) not in sys.path:
     sys.path.insert(0, str(VENDOR))
 
 from krcommon import krx  # noqa: E402  (vendor: 호가 단위·비용·한국 시간. GET 전용 토스 시세 클라이언트도 vendor 것)
+from .today_run import patch_session_slots  # noqa: E402
+
+patch_session_slots()  # 봇 안에서 쓰는 session_slots(감시 현황·'샀다면'·손절 정황)도 첫 체결 전 거래량 0 봉을 버림
 
 SKILL_KEYS = set(krx.CONFIG_DEFAULTS)
 NEWS_TIMEOUT = 30
@@ -123,10 +126,9 @@ class KrSkill:
         f = self.trader / "today.json"
         if f.exists():
             f.unlink()  # 지난 결과를 이번 결과로 읽지 않게
-        script, args = "trader-kr-today/today.py", ["--max", "3", "--sim", "3"]  # PASS 후보마다 타임머신
-        if self.kt.min_volume_x:  # today.py 에 없는 옵션이라 같은 today.py 를 감싸 부른다 (절대 경로)
-            script, args = str(Path(__file__).with_name("today_run.py")), [f"{self.kt.min_volume_x:g}", *args]
-        return self._start(script, args, "today.log")
+        # today.py 를 감싸 부른다 (절대 경로): 거래량 조건(today.py 에 없는 옵션) + 첫 체결 전 거래량 0 봉 버리기
+        args = [f"{self.kt.min_volume_x:g}", "--max", "3", "--sim", "3"]  # PASS 후보마다 타임머신
+        return self._start(str(Path(__file__).with_name("today_run.py")), args, "today.log")
 
     def read_today(self) -> dict:
         f = self.trader / "today.json"

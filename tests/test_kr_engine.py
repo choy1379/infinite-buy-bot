@@ -379,10 +379,35 @@ class KrVolumeTest(unittest.TestCase):
                 s.start_today()
         self.assertTrue(calls[0][1].endswith("today_run.py"))
         self.assertEqual(calls[0][2], "1.5")
-        self.assertTrue(calls[1][1].endswith("today.py"))
+        self.assertTrue(calls[1][1].endswith("today_run.py"))  # 0 이어도 감싼다 (첫 체결 전 거래량 0 봉 버리기)
+        self.assertEqual(calls[1][2], "0")
         self.assertEqual(_load_krtrade({"budget_krw": 1}).min_volume_x, 1.5)
         with self.assertRaises(ConfigError):
             _load_krtrade({"budget_krw": 1, "min_volume_x": -1})
+
+
+class KrStaleOpenTest(unittest.TestCase):
+    """토스가 첫 체결 전 분을 전날 종가·거래량 0 으로 채운 봉은 시가 범위에서 빠져야 한다."""
+
+    def test_drop_only_zero_volume_before_first_trade(self):
+        from laoer.krtrade.today_run import drop_stale_open
+        o = 1000
+        bars = [{"t": o - 60, "v": 0}, {"t": o, "v": 0, "h": 84000}, {"t": o + 60, "v": 0, "h": 84000},
+                {"t": o + 120, "v": 5, "h": 72000}, {"t": o + 180, "v": 0, "h": 72000}]
+        self.assertEqual([b["t"] for b in drop_stale_open(bars, o)], [o - 60, o + 120, o + 180])
+        allzero = [{"t": o, "v": 0}, {"t": o + 60, "v": 0}]
+        self.assertEqual(drop_stale_open(allzero, o), allzero)  # 합성·오프라인 자료는 그대로
+
+    def test_session_slots_patched_first_slot_incomplete(self):
+        from krcommon import bars as kbars, krx
+        from laoer.krtrade import skill  # noqa: F401  (불러오면 패치됨)
+        s = krx.Session(krx.parse_day("2026-03-09"))
+        o = krx.ts_of(s.open_dt)
+        day = [{"t": o + 60 * i, "o": 1, "h": 9 if i < 2 else 1, "l": 1, "c": 1, "v": 0 if i < 2 else 10} for i in range(10)]
+        slots = kbars.session_slots(day, s)
+        self.assertFalse(slots[0]["complete"])
+        self.assertEqual(slots[0]["h"], 1)
+        self.assertTrue(slots[1]["complete"])
 
 
 class KrSeparationTest(unittest.TestCase):
