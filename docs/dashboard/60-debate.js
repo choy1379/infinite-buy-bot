@@ -271,7 +271,7 @@
       <div class="ctl"><label for="dbDay">날짜</label><span class="db-sel"><span aria-hidden="true">${esc(dayLabel(day))}</span><select id="dbDay">${days.map(x => `<option value="${esc(x)}"${x === day ? ' selected' : ''}>${esc(dayLabel(x))}</option>`).join('')}</select></span></div>
       <div class="ctl"><label for="dbPick">판단 <small>(${zone} 시각)</small></label><span class="db-sel"><span aria-hidden="true">${esc(label(d))}</span><select id="dbPick">${(opt => opt(list.filter(x => x.time)) + (nt => nt.length ? `<optgroup label="신호 시각 없이 건너뜀 (${nt.length}건)">${opt(nt)}</optgroup>` : '')(list.filter(x => !x.time)))(xs => xs.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join(''))}</select></span>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
-      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의투자) ' : '규칙대로 '}판단하며 남긴 근거를 담당별로 읽어 줘요 · 'AI'라고 적힌 말만 Claude가 한 토론</small></div>
+      <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의) ' : '규칙대로 '}남긴 판단 근거 · 'AI' 표시만 Claude 토론</small></div>
       ${scene}
       <div><div class="db-gl"><span style="color:var(--sell)">찬성</span><span style="font-weight:600">찬성·반대 근거</span><span style="color:var(--buy)">반대</span></div>
         <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};--w:${w}%"></i>`).join('')}</div></div>

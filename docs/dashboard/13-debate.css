@@ -13,7 +13,7 @@
   .db select { position: absolute; inset: 0; width: 100%; min-width: 0; opacity: 0; font-size: 1rem; background: var(--surface); color: var(--ink); cursor: pointer; }
   .db-scene .of-tags span { font-size: 13px; padding: 2px 4px; }
   .db-strip { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; background: #1f2a44; color: #fff8e7; padding: 4px 8px; font-size: 0.8rem; }
-  .db-strip small { color: #f2b533; }
+  .db-strip small { color: #ffd77a; font-size: max(12px, 0.8rem); flex-basis: 100%; }
   .db-scene { margin: 4px; max-width: 640px; justify-self: center; width: calc(100% - 8px); }   /* 회의실 그림·이름표는 픽셀 오피스(.of-scene, .of-tags) 그대로 */
   .db-scene canvas { image-rendering: auto; }
   .db-sign { position: absolute; top: 5.5%; width: 15%; padding: 2px 0; text-align: center; color: #fff8e7; font-weight: 800; font-size: clamp(12px, 2.8vw, 1rem);

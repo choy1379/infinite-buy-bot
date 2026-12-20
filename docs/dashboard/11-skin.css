@@ -41,8 +41,8 @@
   button { box-shadow: inset -3px -3px 0 rgb(0 0 0 / .28); }
   button.ghost, button.theme { box-shadow: 0 0 0 2px var(--frame), inset -2px -2px 0 rgb(0 0 0 / .15); }
   .tabs { background: var(--tab-bg); padding: 4px; box-shadow: none; }
-  .tabs button { box-shadow: none; color: var(--tab-off); }
-  .tabs button[aria-selected="true"] { background: var(--tab-on); color: #1f2a44; box-shadow: inset -3px -3px 0 #c98d1c; }
+  .tabs button { box-shadow: none; color: var(--tab-off); background: transparent; border: 1px solid rgb(201 205 230 / .4); font-weight: 500; }
+  .tabs button[aria-selected="true"] { background: var(--tab-on); color: #1f2a44; border-color: var(--tab-on); font-weight: 800; box-shadow: inset -3px -3px 0 #c98d1c; }
   .pill { font-weight: 700; }
   .bar, .gauge { height: 12px; background: var(--frame); padding: 2px; }
   .bar > span { background: repeating-linear-gradient(90deg, var(--accent) 0 6px, color-mix(in srgb, var(--accent), #000 25%) 6px 8px); }

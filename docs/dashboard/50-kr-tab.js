@@ -265,7 +265,7 @@
           <div class="muted" style="font-size:0.85rem">${skipLine(d, J || [], r => krWhy(r) || r, true)}</div></div>`).join('')
         : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>
       <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(sk, k => k.time || '')}건</small></h2>
-        <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 국장 규칙대로 판단하며 남긴 사유를 쉬운 말로 읽어 줘요 · AI가 지어낸 의견 아님</small></div>${sk.length
+        <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 규칙대로 남긴 판단 사유 · AI 의견 아님</small></div>${sk.length
         ? skipTable(sk.slice().reverse(), k => k.time || '', k => why(k.reason) + (k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''))
         : '<p class="muted" style="margin:0">없음</p>'}</section>
       `;
