@@ -351,6 +351,28 @@
       if (Math.floor(t / 10) % 2) px(0, -3, 2, 2, '#e8b896');
     }
   }
+  // 쉬는 사람 모니터의 작은 게임 화면 (v: 0 점프 게임 · 1 블록 쌓기 · 2 자동차 경주). 봇 데이터와 무관한 장식
+  function tdGame(g, x, y, w, h, v, t) {
+    const px = (dx, dy, pw, ph, c) => { g.fillStyle = c; g.fillRect(x + dx, y + dy, pw, ph); };
+    g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+    if (v === 0) {
+      px(0, 0, w, h, '#5c94fc'); px(0, h - 5, w, 5, '#3aa83a'); px(0, h - 5, w, 1, '#7ad27a');
+      const s = Math.floor(t / 3) % 24;
+      for (let k = -1; k < w / 24 + 1; k++) { px(k * 24 - s + 6, h - 14, 6, 9, '#2f8f2f'); px(k * 24 - s + 16, 5, 6, 2, '#fff'); px(k * 24 - s + 12, h - 19, 3, 3, Math.floor(t / 10) % 2 ? '#ffd23f' : '#e0a800'); }
+      const j = Math.abs(Math.sin(t / 14)) * 10; px(8, h - 11 - j, 5, 6, '#e23c3c'); px(9, h - 12 - j, 3, 2, '#f4c08a');
+    } else if (v === 1) {
+      px(0, 0, w, h, '#14121f'); const cw = 4, cols = Math.floor(w / cw), C = ['#ff5a5a', '#ffd23f', '#58d68d', '#5dade2', '#bb8fce'];
+      for (let r = 0; r < 3; r++) for (let c = 0; c < cols; c++) if ((c * 7 + r * 3) % 5) px(c * cw, h - (r + 1) * cw, cw - 1, cw - 1, C[(c + r) % 5]);
+      const fy = (Math.floor(t / 12) % Math.max(1, Math.floor(h / cw) - 3)) * cw, fc = Math.floor(t / 150) % cols;
+      [[0, 0], [1, 0], [1, 1], [2, 1]].forEach(([a, b]) => px((fc + a) % cols * cw, fy + b * cw, cw - 1, cw - 1, C[Math.floor(t / 150) % 5]));
+    } else {
+      px(0, 0, w, h, '#3b7d3b'); px(6, 0, w - 12, h, '#555'); px(6, 0, 1, h, '#ddd'); px(w - 7, 0, 1, h, '#ddd');
+      const s = Math.floor(t / 2) % 8; for (let r = -8; r < h; r += 8) px((w >> 1) - 1, r + s, 2, 4, '#f5f5f5');
+      const cx = (w >> 1) - 3 + Math.round(Math.sin(t / 30) * (w / 5)); px(cx, h - 10, 6, 8, '#e23c3c'); px(cx + 1, h - 8, 4, 2, '#9ad');
+      px((w >> 1) + 4 - Math.round(Math.sin(t / 40) * (w / 6)), ((t >> 1) % (h + 20)) - 10, 6, 8, '#3c7de2');
+    }
+    g.restore();
+  }
   function tdDraw(cv) {
     if (!TD_IM) tdLoad();
     if (!TD_OK) return;
@@ -363,8 +385,10 @@
     TD_ITEMS.forEach(([s, x, y, key]) => list.push([key, () => g.drawImage(I[s], x, y)]));
     OF_SEAT.forEach(([c, r], i) => {
       const [dx, dy] = [c * 16 - 64, r * 16 - 144], glow = cutGlow(OF.want[i]);   // 모니터 = 봇 상태 (단면과 같은 표). 일하지 않으면 화면이 어두움
-      list.push([dy + 128.1, () => { [[14, 9, 51, 30], [81, 8, 54, 29], ...(TD_DESKS[TD_DESK.findIndex(d => d[0] === dx && d[1] === dy)] === 'desk-trader' ? [[57, -22, 37, 24]] : [])].forEach(([a, b, w, h]) => {
-        if (glow === 'idle' || glow === 'off') { g.fillStyle = 'rgb(8 10 18 / .78)'; g.fillRect(dx + a, dy + b, w, h); }
+      const ch = OF.chars[i], play = OF.want[i].at === 'life' && ch && !ch.path.length && tdAt(ch, [OF_SEAT[i]]);   // 쉬는 시간에 자기 책상에 앉음 → 게임 화면
+      list.push([dy + 128.1, () => { [[14, 9, 51, 30], [81, 8, 54, 29], ...(TD_DESKS[TD_DESK.findIndex(d => d[0] === dx && d[1] === dy)] === 'desk-trader' ? [[57, -22, 37, 24]] : [])].forEach(([a, b, w, h], k) => {
+        if (play) tdGame(g, dx + a, dy + b, w, h - 3, (i + k) % 3, OF.t + i * 53);   // 아래 3px 상태 줄은 그대로
+        else if (glow === 'idle' || glow === 'off') { g.fillStyle = 'rgb(8 10 18 / .78)'; g.fillRect(dx + a, dy + b, w, h); }
         g.fillStyle = CUT_GLOW[glow] || '#888'; g.fillRect(dx + a, dy + b + h - 3, w, 3); }); }]);
       if (!taken.includes(`${c},${r}`)) list.push([r * 16 + 4, () => g.drawImage(I.chair, c * 16 + 8 - (I.chair.width >> 1), r * 16 + 12 - I.chair.height)]);
     });
