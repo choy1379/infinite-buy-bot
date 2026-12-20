@@ -1978,3 +1978,37 @@ class GapEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         self.toss.candles = soxx_open("103")
         self.at(et(9, 31, 5))
         self.assertNotIn("gap", eng.state["day"])
+
+    def test_soxx_price_outage_falls_back_to_etf_stop(self):
+        eng = self._go()
+        del self.toss.prices["SOXX"]
+        self.toss.default_price = None
+        self.toss.prices["SOXL"] = D("47")  # 환산 손절 47.91 아래
+        self.at(et(10, 0))
+        self.assertEqual(len(eng.positions), 1)  # 60초 전엔 기다린다
+        self.at(et(10, 1, 5))
+        self.assertEqual(eng.ledger.trades[-1]["reason"], "stop")
+
+    def test_daily_retry_then_trade(self):
+        eng = self.make(extra='entry_mode="retest"\ngap_follow=true\n')
+        fails = [SkillError("429")]
+        self.skill.gap_daily = lambda: (_ for _ in ()).throw(fails.pop()) if fails else gap_daily()
+        self.toss.candles = soxx_open("103")
+        self.toss.prices.update({"SOXX": D("103"), "SOXL": D("50")})
+        self.assertLessEqual(self.at(et(9, 30)), 65)  # 되돌림 진입(09:50) 이어도 09:31 에 깬다
+        self.at(et(9, 31, 5))
+        self.assertEqual(pos1(eng).symbol, "SOXL")
+
+    def test_unknown_entry_keeps_soxx_stop(self):
+        eng = self.make(extra='gap_follow=true\n')
+        eng.state["day"] = None
+        self.skill.gap_daily = lambda: gap_daily()
+        self.toss.candles = soxx_open("103")
+        self.toss.prices.update({"SOXX": D("103"), "SOXL": D("50")})
+        self.broker.enter_err["SOXL"] = [BrokerError("모름", order_id="oid-x")]
+        self.toss.orders["oid-x"] = {"symbol": "SOXL", "side": "BUY", "qty": 88, "price": D("50.10"), "status": "FILLED",
+                                     "filled": 88, "avg": D("50.10"), "cid": "c"}
+        self.at(et(9, 30))
+        self.at(et(9, 31, 5))
+        p = pos1(eng)
+        self.assertEqual((p.symbol, p.ref_symbol, D(p.ref_stop)), ("SOXL", "SOXX", D("101.5")))
