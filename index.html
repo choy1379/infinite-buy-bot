@@ -2561,6 +2561,18 @@
     }
     g.restore();
   }
+  // 일하는 사람 모니터의 움직이는 차트: 몇 초마다 캔들 한 칸씩 왼쪽으로 흐르고 마지막 캔들·가격선이 출렁임. 실제 시세 아님(장식)
+  function tdChart(g, x, y, w, h, s, t, alert) {
+    const px = (dx, dy, pw, ph, c) => { g.fillStyle = c; g.fillRect(x + dx, y + dy, pw, ph); };
+    const P = n => h * (.5 + Math.sin(n * .37 + s * 1.7) * .22 + Math.sin(n * 1.31 + s) * .1 + Math.sin(n * .11 + s * .5) * .1);
+    const step = Math.floor(t / 90) + s * 7, cols = Math.ceil(w / 4) + 1, live = Math.sin(t / 9 + s) * 2;
+    px(0, 0, w, h, alert ? '#2a0f18' : '#0b1a2e');
+    for (let r = 6; r < h; r += 8) px(0, r, w, 1, '#13284a');
+    for (let c = 0; c < cols; c++) { const n = step - cols + c + 1, o = P(n - 1), cl = P(n) + (c === cols - 1 ? live : 0), up = cl < o;
+      const top = Math.round(Math.min(o, cl)), bot = Math.round(Math.max(o, cl));
+      px(c * 4 + 1, top - 2, 1, bot - top + 4, '#5a7090'); px(c * 4, top, 3, Math.max(1, bot - top), up ? '#4ee08a' : '#ff5a6a'); }
+    const last = Math.round(P(step) + live); for (let a = 0; a < w; a += 4) px(a, last, 2, 1, '#ffd23f');
+  }
   function tdDraw(cv) {
     if (!TD_IM) tdLoad();
     if (!TD_OK) return;
@@ -2577,9 +2589,11 @@
       list.push([dy + 128.1, () => { [...TD_SCR, ...(TD_DESKS[TD_DESK.findIndex(d => d[0] === dx && d[1] === dy)] === 'desk-trader' ? [[[57, -22], [94, -22], [94, 2], [57, 2]]] : [])].forEach((q, k) => {
         const p = q.map(([a, b]) => [dx + a, dy + b]), up = n => p.map(([a, b], j) => [a, j > 1 ? b - n : b]);   // 아래 3px 는 상태 줄
         const clip = pts => { g.beginPath(); pts.forEach(([a, b]) => g.lineTo(a, b)); g.closePath(); };
-        if (play || glow === 'idle' || glow === 'off') { g.save(); clip(up(3)); g.clip();
-          if (play) { const xs = p.map(v => v[0]), ys = p.map(v => v[1]), x0 = Math.min(...xs), y0 = Math.min(...ys); tdGame(g, x0, y0, Math.max(...xs) - x0, Math.max(...ys) - y0, (i + k) % 3, OF.t + i * 53); }
-          else { g.fillStyle = 'rgb(8 10 18 / .78)'; g.fill(); }
+        { g.save(); clip(up(3)); g.clip();
+          const xs = p.map(v => v[0]), ys = p.map(v => v[1]), x0 = Math.min(...xs), y0 = Math.min(...ys), bw = Math.max(...xs) - x0, bh = Math.max(...ys) - y0;
+          if (play) tdGame(g, x0, y0, bw, bh, (i + k) % 3, OF.t + i * 53);
+          else if (glow === 'idle' || glow === 'off') { g.fillStyle = 'rgb(8 10 18 / .78)'; g.fill(); }
+          else tdChart(g, x0, y0, bw, bh, i * 3 + k, OF.t, glow === 'alert');   // 일하는 중 → 캔들이 흘러가는 차트
           g.restore(); }
         clip([up(3)[3], up(3)[2], p[2], p[3]]); g.fillStyle = CUT_GLOW[glow] || '#888'; g.fill(); }); }]);
       if (!taken.includes(`${c},${r}`)) list.push([r * 16 + 4, () => g.drawImage(I.chair, c * 16 + 8 - (I.chair.width >> 1), r * 16 + 12 - I.chair.height)]);
