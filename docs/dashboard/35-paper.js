@@ -24,7 +24,7 @@
 
   function render() {
     if (!data) return;
-    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); try { renderPaper(); } catch (e) { el('paper').innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">불러오기 실패 (그리는 중 오류)</p>'; } renderUsage();
+    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); try { renderPaper(); } catch (e) { el('paper').innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">불러오기 실패 (그리는 중 오류)</p>'; } renderUsage(); renderWeekly();
     updateLed(); tickClock();
   }
 

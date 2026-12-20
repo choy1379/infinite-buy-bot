@@ -723,6 +723,7 @@
 
   <section class="card gap" id="gap" hidden></section>
   <section class="card" id="usage" hidden></section>
+  <section class="card" id="weekly" hidden></section>
   <dialog id="stk" aria-labelledby="stk-t"></dialog>
 
   <section class="card lock" id="lock">
@@ -2157,7 +2158,7 @@
 
   function render() {
     if (!data) return;
-    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); try { renderPaper(); } catch (e) { el('paper').innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">불러오기 실패 (그리는 중 오류)</p>'; } renderUsage();
+    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); try { renderPaper(); } catch (e) { el('paper').innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">불러오기 실패 (그리는 중 오류)</p>'; } renderUsage(); renderWeekly();
     updateLed(); tickClock();
   }
 
@@ -2189,6 +2190,17 @@
       <p class="src">위 막대는 Claude 실제 사용률, 아래 블록 한도 %는 추정치 · 서버 PC 기준 · 갱신 ${esc(ago(u.at))}</p>`;
   }
 
+  // ---- 주간 점검: 서버 PC 의 tools/weekly_check.py 가 일요일 19:00 에 weekly-data 브랜치에 올림. 제안 3개 한 줄씩 (질문 제목·금액·토큰·비밀값 없음, 제안만 · 자동 반영 안 함)
+  let weekly = null;
+  function renderWeekly() {
+    const box = el('weekly');
+    if (!box) return;
+    box.hidden = !weekly || !(weekly.items || []).length;
+    if (box.hidden) return;
+    box.innerHTML = `<h2>주간 점검 <small class="muted">${esc(kst(weekly.at))}</small></h2>
+      <ol style="margin:6px 0 0;padding-left:20px">${weekly.items.slice(0, 3).map(x => `<li style="padding:2px 0">${esc(x.text)}</li>`).join('')}</ol>
+      <p class="src">AI 가 지난 7일 기록을 보고 낸 제안이에요 · 제안만 하고 자동으로 고치지 않아요</p>`;
+  }
   // ---- 트레이딩룸 장식: 전광판은 공개 데이터(T값·감시 종목 %)와 선물 시세 줄, 벽시계 짧은 바늘은 한국 시각
   function updateLed() {
     const box = el('led');
@@ -4067,6 +4079,10 @@
       try {   // Claude 사용량: 없어도 나머지 화면은 그대로 (카드는 숨김)
         const ur = await fetch(`${source('usage-data', 'usage.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (ur.ok) usage = await ur.json();
+      } catch (e) {}
+      try {   // 주간 점검(제안만): 없어도 나머지 화면은 그대로 (카드는 숨김)
+        const wr = await fetch(`${source('weekly-data', 'weekly.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (wr.ok) weekly = await wr.json();
       } catch (e) {}
       try {   // 비교 종가는 없어도 나머지 화면은 그대로
         const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });

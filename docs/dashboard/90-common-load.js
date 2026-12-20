@@ -24,6 +24,10 @@
         const ur = await fetch(`${source('usage-data', 'usage.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (ur.ok) usage = await ur.json();
       } catch (e) {}
+      try {   // 주간 점검(제안만): 없어도 나머지 화면은 그대로 (카드는 숨김)
+        const wr = await fetch(`${source('weekly-data', 'weekly.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (wr.ok) weekly = await wr.json();
+      } catch (e) {}
       try {   // 비교 종가는 없어도 나머지 화면은 그대로
         const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (ar.ok) { alt = await ar.json(); pollPerp(); }
