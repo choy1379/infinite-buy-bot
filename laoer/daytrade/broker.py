@@ -451,27 +451,103 @@ class DtBroker(_Base):
         return od
 
 
+def walk_book(levels: list[dict], qty: int, limit: Decimal | None = None, *, buy: bool, used: dict | None = None) -> tuple[int, Decimal]:
+    """호가를 위(살 때는 낮은 매도호가부터, 팔 때는 높은 매수호가부터)에서 수량만큼 먹은 (체결 수량, 체결 금액).
+    limit 이 있으면 그 가격까지만 (살 때 ≤ limit, 팔 때 ≥ limit). 수량 > 호가 잔량이면 있는 만큼만 돌려준다.
+    used 를 주면 (가격 → 이미 먹은 수량) 같은 잔량을 다시 먹지 않는다 (같은 주문을 여러 번 호가창에 비춰 볼 때, 보수적으로)."""
+    got, amount = 0, ZERO
+    for lv in levels:
+        px, vol = _d(lv.get("price")), int(_d(lv.get("volume")))
+        vol -= used.get(px, 0) if used is not None else 0
+        if px <= 0 or vol <= 0 or (limit is not None and (px > limit if buy else px < limit)):
+            continue
+        take = min(vol, qty - got)
+        if used is not None:
+            used[px] = used.get(px, 0) + take
+        got, amount = got + take, amount + px * take
+        if got >= qty:
+            break
+    return got, amount
+
+
 class PaperBroker(_Base):
-    """모의. 주문을 내지 않는다. 진입은 지정가에 즉시 체결, 청산은 토스 현재가로."""
+    """모의. 주문을 내지 않는다. realistic=False(옛 방식): 진입은 지정가에 즉시 체결, 청산은 토스 현재가로.
+    realistic=True(모의 실험실): 토스 호가창으로 가상 체결 — 진입은 매도 호가를 위에서부터 먹고 timeout 안에 못 채우면 미체결,
+    익절은 현재가가 목표를 넘어야(같으면 호가 확인) 목표가에, 손절·정리는 매수 호가를 아래로 먹은 평균가에."""
+
+    def __init__(self, toss, clock, sleep, realistic: bool = False):
+        super().__init__(toss, clock, sleep)
+        self.realistic = realistic
+        self.last_entry_info: dict | None = None   # 마지막 진입의 체결 정보 (엔진이 거래 기록 basis 에 붙임)
+        self.last_theory_exit: Decimal | None = None  # 마지막 청산을 일으킨 가격 (손절선 닿은 현재가·목표가·정리 때 현재가)
 
     def enter(self, symbol: str, qty: int, limit: Decimal, timeout_sec: int, date: str, n: int) -> Position | None:
-        return Position(symbol, qty, Decimal(limit), ZERO, ZERO, None, self.clock().isoformat(), None, n, date=date)
+        if not self.realistic:
+            return Position(symbol, qty, Decimal(limit), ZERO, ZERO, None, self.clock().isoformat(), None, n, date=date)
+        start = self.clock()
+        got, amount, first_ask, used = 0, ZERO, None, {}
+        while True:
+            try:
+                asks = self.toss.orderbook(symbol).get("asks") or []
+                if first_ask is None and asks:
+                    first_ask = _d(asks[0].get("price"))
+                q, a = walk_book(asks, qty - got, Decimal(limit), buy=True, used=used)
+                got, amount = got + q, amount + a
+            except Exception as err:  # noqa: BLE001 — 호가를 못 읽어도 timeout 까지 다시 본다
+                log.warning("%s 모의 진입 호가 조회 실패: %s", symbol, err)
+            waited = (self.clock() - start).total_seconds()
+            if got >= qty or waited >= timeout_sec:
+                break
+            self.sleep(ENTRY_POLL_SEC)
+        self.last_entry_info = {"waitSec": int(waited), "ask0": None if first_ask is None else str(first_ask),
+                                "filledQty": got, "wantQty": int(qty)}
+        if got <= 0:
+            return None
+        avg = (amount / got).quantize(Decimal("0.0001"))
+        return Position(symbol, got, avg, ZERO, ZERO, None, self.clock().isoformat(), None, n, date=date)
 
     def arm_target(self, pos: Position) -> Position:
         return pos
+
+    def _bid_fill(self, symbol: str, qty: int, fallback: Decimal) -> Decimal:
+        """매수 호가를 아래로 먹은 평균가. 잔량이 모자라면 남은 수량은 가장 낮은 매수 호가로, 호가를 못 읽으면 fallback."""
+        try:
+            bids = self.toss.orderbook(symbol).get("bids") or []
+        except Exception as err:  # noqa: BLE001
+            log.warning("%s 모의 청산 호가 조회 실패 — 현재가로: %s", symbol, err)
+            return fallback
+        got, amount = walk_book(bids, qty, buy=False)
+        if got <= 0:
+            return fallback
+        if got < qty:
+            amount += _d(bids[-1].get("price")) * (qty - got)
+        return amount / qty
 
     def check(self, pos: Position, flat_by: datetime) -> tuple[str, Decimal] | None:
         flat = self.clock() >= flat_by
         p = self._read_price(pos.symbol)
         if p is None:
             return None
+        rem = pos.qty - pos.exit_qty
         if flat:
-            return "flat", p
+            self.last_theory_exit = p
+            return "flat", self._bid_fill(pos.symbol, rem, p) if self.realistic else p
         if pos.stop > 0 and not pos.ref_symbol and p <= pos.stop:
-            return "stop", p
+            self.last_theory_exit = p
+            return "stop", self._bid_fill(pos.symbol, rem, p) if self.realistic else p
         if pos.target > 0 and p >= pos.target:
+            if self.realistic and p == pos.target:  # 같은 가격은 줄 서기 뒤라 안 친 것으로: 매수 호가가 목표 이상일 때만
+                try:
+                    bids = self.toss.orderbook(pos.symbol).get("bids") or []
+                except Exception:  # noqa: BLE001
+                    return None
+                if not bids or _d(bids[0].get("price")) < pos.target:
+                    return None
+            self.last_theory_exit = pos.target
             return "target", pos.target
         return None
 
     def flatten(self, pos: Position, reason: str) -> Decimal:
-        return self.toss.price(pos.symbol)
+        p = self.toss.price(pos.symbol)
+        self.last_theory_exit = p
+        return self._bid_fill(pos.symbol, pos.qty - pos.exit_qty, p) if self.realistic else p

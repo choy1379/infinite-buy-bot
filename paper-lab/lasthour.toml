@@ -1,0 +1,29 @@
+# 모의 실험실: 마지막 1시간(lasthour) 진입을 실전과 같은 조건으로 모의 (설계: docs/design-paper-lab-2026-12-20.md)
+# 실전 설정(../config.toml)을 그대로 읽고 아래 차이만 겹쳐 씀. 비밀 값은 복사하지 않는다.
+# 토큰 파일은 실전과 같은 것을 읽기만 하고, 호출은 시세 조회뿐 (laoer/daytrade/papertoss.py). 주문 기능 없음.
+# 실행: paper-lab.ps1 start   (py -3 -m laoer -c paper-lab\lasthour.toml daytrade)
+[base]
+path = "../config.toml"
+
+[paper]
+name = "lasthour"
+min_gap_sec = 3        # 토스 시세 호출 사이 최소 간격(초)
+yield_gap_sec = 10     # 실전이 바쁜 시각(뉴욕 09:29~09:33, 15:56~16:00)과 429 뒤 10분은 이 간격
+
+[run]
+state_dir = "../state-paper/lasthour"   # 반드시 state-paper/<이름> (아니면 시작 거부)
+
+[daytrade]
+enabled = true
+dry_run = true
+gap_follow = false
+entry_mode = "lasthour"
+budget_usd = 7200          # 규칙마다 가상 $7,200
+paper_fee_pct = 0.1        # 한쪽 0.1% (백테스트와 같은 가정)
+entry_timeout_sec = 120    # 지정가 120초 안에 못 채우면 미체결
+watch_sec = 5
+fast_watch_n = 0           # 표시용 가격 갱신 끔 (토스 호출 줄임)
+reserve_tecl = false
+
+[daytrade.ai]
+enabled = false            # 모의는 AI 토론을 안 부른다 (비용·시간)

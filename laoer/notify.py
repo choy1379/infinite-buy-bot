@@ -10,7 +10,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import __version__
@@ -257,3 +257,55 @@ class Notifier:
                 ch.send(msg)
             except Exception as e:  # 알림 실패가 매매를 멈추면 안 된다
                 log.warning("%s 알림 실패: %s", getattr(ch, "name", ch), e)
+
+
+class PaperNotifier(Notifier):
+    """모의 실험실 알림: 건별 알림은 로그와 파일(`outbox`)에만 쌓고, 지난 거래일 것을 하루 요약 1통(디스코드)으로 보낸다.
+    거래일 = 한국 시각에서 7시간 뺀 날짜 (미장이 한국 아침 6시에 끝나므로 07:00 KST 에 하루가 바뀐다). 재시작해도 쌓인 건 남는다."""
+
+    def __init__(self, channels, name: str, outbox: Path, now=lambda: datetime.now(timezone.utc)):
+        super().__init__(channels)
+        self.name, self.outbox, self._now = name, Path(outbox), now
+
+    def _day(self, t: datetime) -> str:
+        return (t.astimezone(timezone.utc) + timedelta(hours=9 - 7)).date().isoformat()
+
+    def _rows(self) -> list[dict]:
+        try:
+            return [json.loads(x) for x in self.outbox.read_text(encoding="utf-8").splitlines() if x.strip()]
+        except (OSError, ValueError):
+            return []
+
+    def send(self, msg: Message) -> None:
+        log.info("[모의 알림] %s | %s", msg.title, " / ".join(msg.lines))
+        try:
+            self.outbox.parent.mkdir(parents=True, exist_ok=True)
+            with self.outbox.open("a", encoding="utf-8") as f:
+                f.write(json.dumps({"day": self._day(self._now()), "title": msg.title, "lines": msg.lines[:3], "level": msg.level}, ensure_ascii=False) + "\n")
+        except OSError as e:
+            log.warning("모의 알림 기록 실패: %s", e)
+
+    def flush_summaries(self) -> int:
+        """오늘(거래일) 이전 날짜의 쌓인 알림을 날짜마다 1통씩 보내고 지운다. 보낸 통 수."""
+        today = self._day(self._now())
+        rows = self._rows()
+        old = sorted({r["day"] for r in rows if r.get("day") and r["day"] < today})
+        for day in old:
+            mine = [r for r in rows if r.get("day") == day]
+            counts: dict[str, int] = {}
+            for r in mine:
+                counts[r["title"][:80]] = counts.get(r["title"][:80], 0) + 1
+            bad = sum(r.get("level") in ("warn", "error") for r in mine)
+            lines = [f"알림 {len(mine)}건 (경고·오류 {bad}건)"] + [f"{t}" + (f" ×{n}" if n > 1 else "") for t, n in list(counts.items())[:12]]
+            msg = Message(f"[모의] {self.name} {day} 하루 요약", lines, "warn" if bad else "info")
+            for ch in self.channels:
+                try:
+                    ch.send(msg)
+                except Exception as e:  # noqa: BLE001 — 알림 실패가 매매를 멈추면 안 된다
+                    log.warning("모의 요약 알림 실패: %s", e)
+        if old:
+            keep = [r for r in rows if r.get("day") not in old]
+            tmp = self.outbox.with_suffix(".tmp")
+            tmp.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in keep), encoding="utf-8")
+            replace_file(tmp, self.outbox)
+        return len(old)

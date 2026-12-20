@@ -190,8 +190,43 @@ class TossClient:
         if cached and cached != stale:
             self._access_token = cached
         else:
-            self._access_token = self._issue_token()
+            self._access_token = self._issue_token_once(stale)
         return self._access_token
+
+    def _issue_token_once(self, stale: str | None) -> str:
+        """새 토큰 받기는 한 프로세스만: 토큰 파일 옆 잠금 파일을 잡고, 그 사이 다른 프로세스가 받아 뒀으면 그걸 쓴다.
+        잠금을 못 잡아도(20초) 막히지 않고 그냥 받는다 (실전 손절·주문이 우선)."""
+        if not self.token_path:
+            return self._issue_token()
+        lock = self.token_path.with_name(self.token_path.name + ".lock")
+        lock.parent.mkdir(parents=True, exist_ok=True)
+        fd = None
+        deadline = time.monotonic() + 20
+        while fd is None:
+            try:
+                fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                try:
+                    if time.time() - lock.stat().st_mtime > 60:  # 죽은 프로세스가 남긴 잠금
+                        lock.unlink()
+                        continue
+                except OSError:
+                    continue
+                if time.monotonic() > deadline:
+                    log.warning("토큰 잠금을 못 잡아 그냥 받음")
+                    return self._issue_token()
+                time.sleep(0.2)
+            except OSError:
+                return self._issue_token()
+        try:
+            cached = self._load_cached_token()
+            return cached if cached and cached != stale else self._issue_token()
+        finally:
+            os.close(fd)
+            try:
+                lock.unlink()
+            except OSError:
+                pass
 
     # ------------------------------------------------------------------ http
     def _http(self, method: str, url: str, headers: dict, data: bytes | None):

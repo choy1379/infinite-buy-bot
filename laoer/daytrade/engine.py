@@ -228,7 +228,7 @@ class DayTrader:
         skill = Skill(state_dir / "daytrade")
         ledger = Ledger(state_dir / "daytrade.json", dt.budget_usd, dt.dry_run,
                         stop_equity_pct=dt.stop_equity_pct, pause_days=dt.pause_days)
-        broker = (PaperBroker if dt.dry_run else DtBroker)(toss, clock, sleep)
+        broker = PaperBroker(toss, clock, sleep, realistic=getattr(cfg, "paper", None) is not None) if dt.dry_run else DtBroker(toss, clock, sleep)
         eng = cls(cfg, toss, notifier, skill, AI(dt.ai, now=clock), ledger, broker, clock, sleep)
         eng.gate = aigate.Gate("us", state_dir / "daytrade", notifier, paper=bool(dt.dry_run))
         return eng
@@ -1485,6 +1485,9 @@ class DayTrader:
             self._skip(sym, "미체결 취소")
             return "stop"
         self.state["pending_entry"] = None
+        info = getattr(self.broker, "last_entry_info", None)  # 모의 실험실: 호가 기준 체결 정보 (대기 초·첫 매도 호가·체결 수량)
+        if info:
+            basis = {**(basis or {}), "paperFill": info}
         pos = self._arm(self._open(replace(pos, stop=plan.stop, target=plan.target, basis=basis), w.flat_by))
         self._send(M.entry_msg(sym, pos.qty, pos.entry, plan.stop, plan.target,
                                (pos.entry - plan.stop) * pos.qty, reason, self.paper, basis))
@@ -1831,13 +1834,21 @@ class DayTrader:
         notes = self.ledger.record_exit(trade, pnl)
         try:
             fb = pos.flat_by
-            J.append(self.journal_path, J.trade_row(
+            row = J.trade_row(
                 trade, ny_time=lambda t: to_ny(_t(t)).strftime("%H:%M") if t else None,
-                flat_by=_t(fb) if fb else None, max_loss=Decimal(str(self._limits().max_loss_per_trade)), pnl=gross))
+                flat_by=_t(fb) if fb else None, max_loss=Decimal(str(self._limits().max_loss_per_trade)), pnl=gross)
+            if getattr(self.cfg, "paper", None):  # 모의 실험실: 어느 규칙인지 + 이론가(결정 순간 가격) 대비 체결 차이
+                theory = getattr(self.broker, "last_theory_exit", None)
+                pf = (pos.basis or {}).get("paperFill") or {}
+                row.update(rule=self.cfg.paper.name, entry_wait_sec=pf.get("waitSec"), entry_ask0=pf.get("ask0"),
+                           exit_theory=None if theory is None else str(theory),
+                           exit_diff_pct=None if not theory else str(((price / Decimal(str(theory)) - 1) * 100).quantize(Decimal("0.001"))),
+                           fee_pct=str(self.dt.paper_fee_pct))
+            J.append(self.journal_path, row)
         except Exception:  # noqa: BLE001 — 기록 실패가 장부·알림을 막지 않게
             log.exception("journal 기록 실패")
         self.positions = [p for p in self.positions if p is not pos]
-        if (pos.basis or {}).get("entryMode") == "retest":
+        if (pos.basis or {}).get("entryMode") == "retest" and not getattr(self.cfg, "paper", None):  # 모의 실험실은 끝까지 재서 판정한다 (자동 복귀 없음)
             self._retest_guard(pnl)
         self.save()
         self.awake(self.busy())

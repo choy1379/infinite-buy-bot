@@ -154,6 +154,15 @@ class KrtradeConfig:
 
 
 @dataclass(frozen=True)
+class PaperLab:
+    """모의 실험실 프로세스 (설정 파일의 [base]·[paper]). 실전과 토큰 파일만 같이 쓰고 나머지는 전부 따로."""
+    name: str
+    live_state_dir: Path  # 실전 state_dir — 토큰 파일이 여기 있다 (읽기만)
+    min_gap_sec: float = 3.0    # 토스 시세 호출 사이 최소 간격
+    yield_gap_sec: float = 10.0  # 실전이 바쁜 시각·429 뒤 10분의 간격
+
+
+@dataclass(frozen=True)
 class Config:
     toss: TossConfig
     symbol: str
@@ -169,6 +178,7 @@ class Config:
     daytrade_error: str | None = None  # [daytrade] 설정 오류 — daytrade 명령만 멈춘다 (TECL 봇은 그대로)
     krtrade: KrtradeConfig | None = None
     krtrade_error: str | None = None   # [krtrade] 설정 오류 — krtrade 명령만 멈춘다
+    paper: PaperLab | None = None      # 모의 실험실이면 (없으면 실전 설정 그대로)
 
 
 def _val(section: dict, key: str, env: str | None = None, default=None):
@@ -347,6 +357,56 @@ def _try_krtrade(raw: dict) -> tuple[KrtradeConfig | None, str | None]:
         return None, f"[krtrade] 설정을 읽지 못했습니다: {type(e).__name__}: {e}"
 
 
+def _merge(base: dict, over: dict) -> dict:
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def _overlay_paper(raw: dict, here: Path) -> tuple[dict, PaperLab]:
+    """모의 설정 파일([base] path = 실전 설정) → (겹친 설정, PaperLab). 안전 조건이 하나라도 어긋나면 시작하지 않는다."""
+    b, p = raw.get("base"), raw.get("paper")
+    if not isinstance(b, dict) or not b.get("path") or not isinstance(p, dict) or not p.get("name"):
+        raise ConfigError("모의 설정에는 [base] path 와 [paper] name 이 필요합니다.")
+    base_path = (here / str(b["path"])).resolve()
+    if not base_path.exists():
+        raise ConfigError(f"[base] path 의 실전 설정이 없습니다: {base_path}")
+    with base_path.open("rb") as f:
+        base = tomllib.load(f)
+    if "base" in base or "paper" in base:
+        raise ConfigError("[base] 는 모의 설정이 아닌 실전 설정을 가리켜야 합니다.")
+    name = str(p["name"])
+    if not re.fullmatch(r"[a-z0-9_-]{1,20}", name):
+        raise ConfigError(f"[paper] name 은 영소문자·숫자·-_ 20자 이하: {name!r}")
+    live_state = Path(base.get("run", {}).get("state_dir", "state"))
+    live_state = (live_state if live_state.is_absolute() else base_path.parent / live_state).resolve()
+    over = {k: v for k, v in raw.items() if k not in ("base", "paper")}
+    mine = over.get("run", {}).get("state_dir")
+    if not mine:
+        raise ConfigError("모의 설정에는 [run] state_dir 이 필요합니다 (실전 state 와 다른 폴더).")
+    mine = Path(mine)
+    mine = (mine if mine.is_absolute() else here / mine).resolve()
+    if mine.parent.name != "state-paper" or mine == live_state or live_state in mine.parents:
+        raise ConfigError(f"모의 state_dir 은 'state-paper/<이름>' 이어야 합니다 (실전 장부를 건드리지 않게): {mine}")
+    over["run"] = {**over.get("run", {}), "state_dir": str(mine), "dry_run": True}
+    merged = _merge(base, over)
+    dt = merged.get("daytrade")
+    if not isinstance(dt, dict) or dt.get("dry_run") is not True or dt.get("gap_follow"):
+        raise ConfigError("모의 설정의 [daytrade] 는 dry_run = true 이고 gap_follow = false 여야 합니다 (갭 규칙은 실전만).")
+    n = merged.setdefault("notify", {})
+    n["kakao"] = {}  # 카카오 끔 (토큰도 state_dir 기준이라 꼬일 수 있음)
+    d = dict(n.get("discord") or {})
+    d["username"] = f"[모의] {name}"
+    n["discord"] = d
+    merged["dashboard"] = {}  # 공개 데이터는 만지지 않는다
+    merged["live"] = {"port": 0}
+    lab = PaperLab(name, live_state, float(p.get("min_gap_sec", 3)), float(p.get("yield_gap_sec", 10)))
+    if lab.min_gap_sec < 1 or lab.yield_gap_sec < lab.min_gap_sec:
+        raise ConfigError("[paper] min_gap_sec 는 1 이상, yield_gap_sec 는 그보다 같거나 커야 합니다.")
+    return merged, lab
+
+
 def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
     path = Path(path)
     if not path.exists():
@@ -354,6 +414,9 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
     with path.open("rb") as f:
         raw = tomllib.load(f)
     base_dir = path.resolve().parent
+    paper = None
+    if "base" in raw:  # 모의 실험실: 실전 설정(비밀 값 포함)을 읽어 차이만 겹쳐 쓴다 (복사본을 만들지 않음)
+        raw, paper = _overlay_paper(raw, base_dir)
 
     t = raw.get("toss", {})
     toss = TossConfig(
@@ -469,4 +532,5 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
         daytrade_error=daytrade_error,
         krtrade=krtrade,
         krtrade_error=krtrade_error,
+        paper=paper,
     )

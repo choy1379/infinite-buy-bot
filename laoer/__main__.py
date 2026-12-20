@@ -25,6 +25,7 @@ from .notify import (
     KakaoTokenStore,
     Message,
     Notifier,
+    PaperNotifier,
     NotifyError,
     kakao_authorize_url,
     kakao_exchange_code,
@@ -78,9 +79,10 @@ def toss_token_path(cfg: Config) -> Path:
     """토스 토큰은 키당 하나만 유효 (새로 받으면 앞 토큰이 무효). 국장 스킬과 키가 같으면 스킬 파일(~/.tossinvest/token.json,
     HOME=state/krtrade/home)을 TECL·미장도 같이 써서 서로 밀어내지 않게 한다. 스킬 원본은 고치지 않으니 이쪽이 맞춘다."""
     kt = getattr(cfg, "krtrade", None)
+    state = cfg.paper.live_state_dir if getattr(cfg, "paper", None) else cfg.run.state_dir  # 모의 실험실은 실전의 토큰 파일을 같이 쓴다
     if kt is not None and kt.enabled and (kt.toss_client_id or cfg.toss.client_id) == cfg.toss.client_id:
-        return cfg.run.state_dir / "krtrade" / "home" / ".tossinvest" / "token.json"
-    return cfg.run.state_dir / "toss_token.json"
+        return state / "krtrade" / "home" / ".tossinvest" / "token.json"
+    return state / "toss_token.json"
 
 
 def build_bot(cfg: Config) -> Bot:
@@ -178,14 +180,29 @@ def cmd_daytrade(cfg: Config, args) -> int:
     if not (args.status or args.revert) and live:  # --sell-all 도 여기서 막힌다
         print(f"단타가 이미 실행 중입니다 (PID {live}). 중복 실행하지 않습니다.")
         return 1
-    toss = TossClient(
-        cfg.toss.client_id,
-        cfg.toss.client_secret,
-        base_url=cfg.toss.base_url,
-        token_path=toss_token_path(cfg),
-        account_seq=cfg.toss.account_seq,
-    )
-    eng = DayTrader.create(cfg, toss, build_notifier(cfg))
+    lab = getattr(cfg, "paper", None)
+    if lab and (args.sell_all or args.revert):
+        print("모의 실험실에서는 쓰지 않는 명령입니다 (주문 기능 없음).")
+        return 2
+    kw = dict(base_url=cfg.toss.base_url, token_path=toss_token_path(cfg), account_seq=cfg.toss.account_seq)
+    if lab:  # 시세 조회만·토큰은 읽기만·호출 간격 늘림 (papertoss.py). 주문 API 는 이 객체로 부를 수 없다
+        from .daytrade.papertoss import QuoteOnlyToss
+        toss = QuoteOnlyToss(cfg.toss.client_id, cfg.toss.client_secret, min_gap=lab.min_gap_sec, yield_gap=lab.yield_gap_sec, **kw)
+        notifier = PaperNotifier(build_notifier(cfg).channels, lab.name, cfg.run.state_dir / "outbox.jsonl")
+    else:
+        toss = TossClient(cfg.toss.client_id, cfg.toss.client_secret, **kw)
+        notifier = build_notifier(cfg)
+    eng = DayTrader.create(cfg, toss, notifier)
+    if lab and not (args.status or args.once):
+        import threading, time as _time
+        def _summaries():
+            while True:
+                try:
+                    notifier.flush_summaries()
+                except Exception:  # noqa: BLE001 — 요약 실패가 모의를 멈추지 않게
+                    log.exception("모의 하루 요약 실패")
+                _time.sleep(600)
+        threading.Thread(target=_summaries, daemon=True, name="paper-summary").start()
     if args.revert:
         print(revert(eng.ledger))
     elif args.status:
