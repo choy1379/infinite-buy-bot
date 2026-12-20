@@ -179,6 +179,6 @@ node tools/office.mjs <pa 폴더> .                                             
 | 5행 의자 앞·옆, 소파 | `edit_image_pro_flash` → `rotate_image` (위는 타이핑 마지막 프레임), 소파는 의자 지움 | job `bd6a0a45`, `777e7cb9`, `1843cad8` |
 | 5행 서 있기 | 브이 포즈 정면 그림 (후보 #0 그대로) | job `c1cbcd05` |
 
-## 애널리스트 새 시트 미리보기 (`topdown/v2/analyst-new.png`)
+## 애널리스트 새 시트 (`topdown/v2/analyst-new.png`, 2026-12-20 기본값)
 
-2026-12-20 나노바나나(제미나이) 시안 → 픽셀랩 v3 (키 97px 로 맞춤). 같은 192px 칸 6×6 시트. 주소 뒤에 `?analyst=new` 를 붙일 때만 쓴다(기본은 `analyst.png`). 책상은 지운 앉기 그림, 타이핑은 `animate_image_pixminimax`. 오른쪽 앉기 손이 캔버스 끝에서 잘림(왼쪽은 오른쪽을 뒤집음).
+2026-12-20 나노바나나(제미나이) 시안 → 픽셀랩 v3 (키 97px 로 맞춤). 같은 192px 칸 6×6 시트. 기본 화면에서 쓴다. 예전 `analyst.png` 로 보려면 주소 뒤에 `?analyst=old`. 책상은 지운 앉기 그림, 타이핑은 `animate_image_pixminimax`. 오른쪽 앉기 손이 캔버스 끝에서 잘림(왼쪽은 오른쪽을 뒤집음).
