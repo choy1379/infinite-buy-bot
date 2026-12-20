@@ -2587,8 +2587,9 @@
     if (sp) { const x = Math.round(sp.x) + 36, y = Math.round(sp.y) - 96; g.fillStyle = '#fff8e7'; g.fillRect(x, y, 36, 24); g.fillRect(x + 4, y + 24, 8, 4);
       g.fillStyle = '#1f2a44'; [4, 16, 28].forEach((d, k) => { if (Math.floor(OF.t / 8) % 4 > k) g.fillRect(x + d, y + 8, 4, 8); }); }
     if (OF.ph === 'night') { g.fillStyle = 'rgb(20 12 30 / .3)'; g.fillRect(0, 144, OF_W, OF_H - 144); }
+    // 책상에 앉으면 이름표를 모니터 위(벽 쪽)에: 모니터·쉬는 시간 게임 화면을 가리지 않게 (트레이더는 셋째 모니터 위)
     // 회의 윗줄·양 끝 자리는 머리 위에 차트·화이트보드·화분이 있어 이름표를 발밑(테이블·러그 위)에
-    pxTags(cv, OF_W, OF.chars.map((c, i) => ({ o: c.y, x: c.x + 8 + tdOff(c, poses[i])[0], up: poses[i] === 'sofa', down: poses[i] === 'meet' && c.face !== 'up', y: c.y + 12 + (poses[i] === 'meet' && c.face !== 'up' ? 4 : poses[i] === 'walk' || poses[i] === 'stand' ? -104 : -116 + tdOff(c, poses[i])[1]), b: c.y + 34, cls: !c.path.length && c.alert ? 'alert' : c === sp ? 'say' : '' })), true);
+    pxTags(cv, OF_W, OF.chars.map((c, i) => ({ o: c.y, x: c.x + 8 + tdOff(c, poses[i])[0], up: poses[i] === 'sofa', down: poses[i] === 'meet' && c.face !== 'up', y: c.y + 12 + (poses[i] === 'meet' && c.face !== 'up' ? 4 : poses[i] === 'walk' || poses[i] === 'stand' ? -104 : poses[i] === 'type' ? -158 - (TD_DESKS[TD_DESK.findIndex(d => d[0] === Math.round(c.x / 16) * 16 - 64 && d[1] === Math.round(c.y / 16) * 16 - 144)] === 'desk-trader' ? 26 : 0) : -116 + tdOff(c, poses[i])[1]), b: c.y + 34, cls: !c.path.length && c.alert ? 'alert' : c === sp ? 'say' : '' })), true);
   }
   // ---- 단면(cutaway) 사무실 (?cutaway=1): pixtuoid 처럼 옆에서 본 사무실. 위층 = 업무 공간(책상 줄), 아래층 = 회의 공간 · 휴게 공간
   // 상태·동작 계산(ofSet·ofLife·탑다운 길찾기)은 그대로 돌리고, 목표 칸(c.goal)만 단면 자리 [층, x(캐릭터 가운데), 방향]으로 바꿔 그림. 층 사이는 왼쪽 엘리베이터
