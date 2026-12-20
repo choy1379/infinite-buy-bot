@@ -1,5 +1,5 @@
 """국장 단타 엔진 (python -m laoer krtrade). TECL 봇·미장 단타(laoer/daytrade)와 별도 프로세스·별도 상태.
-2026-12-21 부터 기본은 코스닥150 갭 따라가기만 ([krtrade] gap_follow=true, entry_mode="none", 사용자 결정, 아래 _gap_step).
+2026-12-21 부터 기본은 코스닥150 갭 규칙만 ([krtrade] gap_follow=true, entry_mode="none", 기본 gap_fade=true 갭 2% 반대로, 사용자 결정, 아래 _gap_step).
 entry_mode="first" 면 예전처럼 스킬 시초 돌파:
 
 규칙은 vendor/day-trader-skill-kr 가 정한다 (CLAUDE.md: 국장은 국장 스킬 최우선, 미장 규칙을 섞지 않음):
@@ -37,9 +37,11 @@ ORDER_PREFIX = "KR-"
 STALE_MINUTES = 15          # 스킬 today.py 와 같음: 신호 뒤 15분이 지나면 늦은 진입
 DAY_END = (15, 40)          # 장 마감(15:30) 뒤 하루 정리
 WARN_EVERY = 1800           # 같은 경고는 30분에 한 번
-# 코스닥150 갭 따라가기 (2026-12-21 사용자 결정, [krtrade] gap_follow, 스킬 이탈). 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
+# 코스닥150 갭 규칙 (2026-12-21 사용자 결정, [krtrade] gap_follow, 스킬 이탈). 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
+# gap_fade=true(기본, 2026-12-21 "갭 2% 이상이면 반대로"): 갭 ±gap_min_pct% 이상이면 반대쪽(위 갭 → 인버스, 아래 갭 → 레버리지),
+# 손절 없이 15:18 정리. gap_fade=false: 갭 방향으로 사고 코스닥150 이 갭 절반 되돌리면 손절.
 GAP_REF, GAP_LONG, GAP_SHORT = "229200", "233740", "251340"  # KODEX 코스닥150 / 레버리지 2배 / 인버스 1배
-GAP_MIN, GAP_FROM, GAP_UNTIL, GAP_FLAT = 0.015, "09:01", "09:10", "15:18"
+GAP_FROM, GAP_UNTIL, GAP_FLAT = "09:01", "09:10", "15:18"
 
 
 def gap_signal(candles: list[dict], today: str) -> dict | None:
@@ -251,23 +253,25 @@ class KrTrader:
             return  # 아직 첫 체결 전 (또는 휴장) → 09:10 까지 다시
         self.st["gap_day"] = today  # 먼저 적는다: 도중에 죽었다 켜져도 같은 날 두 번 사지 않게
         info = self.st["gap"] = {"date": today, "open": sig["open"], "prevClose": sig["prevClose"], "gapPct": f"{sig['gap'] * 100:.2f}"}
-        if abs(sig["gap"]) < GAP_MIN:
-            info["note"] = f"갭 {sig['gap'] * 100:+.2f}% < ±{GAP_MIN * 100:g}%, 안 삼"
+        fade, th = self.kt.gap_fade, self.kt.gap_min_pct
+        if abs(sig["gap"]) * 100 < th:
+            info["note"] = f"갭 {sig['gap'] * 100:+.2f}% < ±{th:g}%, 안 삼"
             self.save()
             return
-        side = 1 if sig["gap"] > 0 else -1
+        gside = 1 if sig["gap"] > 0 else -1
+        side = -gside if fade else gside  # 산 쪽: +1 레버리지, -1 인버스
         sym, mult = (GAP_LONG, 2) if side > 0 else (GAP_SHORT, 1)
         level = sig["prevClose"] + (sig["open"] - sig["prevClose"]) / 2
         try:
-            ref, price = self.skill.price(GAP_REF), self.skill.price(sym)
+            ref, price = (None if fade else self.skill.price(GAP_REF)), self.skill.price(sym)
         except Exception as e:  # noqa: BLE001
             info["note"] = f"현재가 실패: {e}"[:200]
             self._warn("갭 시세 실패", info["note"])
             return
-        if ref is None or price is None:
+        if price is None or (ref is None and not fade):
             info["note"] = "현재가 없음"
             return
-        if (ref <= Decimal(str(level))) if side > 0 else (ref >= Decimal(str(level))):
+        if not fade and ((ref <= Decimal(str(level))) if side > 0 else (ref >= Decimal(str(level)))):
             info["note"] = f"진입 전에 이미 손절선({level:,.0f}) 밖, 안 삼"
             return
         cfg = self.skill.config()
@@ -280,25 +284,27 @@ class KrTrader:
         if qty < 1:
             info["note"] = "모의 현금 부족"
             return
-        stop = sk.sell_fill(Decimal(fill) * (1 - Decimal(str(mult * abs(sig["gap"]) / 2))))  # 표시·비상용 ETF 환산 손절가
+        # 따라가기: 표시·비상용 ETF 환산 손절가 / 반대로: 손절 없음 (0 = 안 닿음)
+        stop = 0 if fade else sk.sell_fill(Decimal(fill) * (1 - Decimal(str(mult * abs(sig["gap"]) / 2))))
         date = now.date().isoformat()
         oid = order_id(date, sym, 1 + sum(1 for o in self.st["orders"] if o.get("kind") == "entry"))
         pos = {"id": oid, "symbol": sym, "name": "코스닥150 " + ("레버리지" if side > 0 else "인버스"), "date": date,
                "entry_time": now.strftime("%H:%M"), "qty": qty, "entry": fill, "stop": stop, "target": 0, "flat_by": GAP_FLAT,
-               "risk_per_share": str(fill - stop), "max_loss": qty * (fill - stop), "setup": "gap", "sell_tax_rate": 0,
-               "stop_rule": "코스닥150 갭 절반 되돌림", "target_r": None,
-               "ref": {"symbol": GAP_REF, "level": round(level, 2), "side": side},
+               "risk_per_share": "0" if fade else str(fill - stop), "max_loss": qty * (fill - stop), "setup": "gap-fade" if fade else "gap",
+               "sell_tax_rate": 0, "stop_rule": "손절 없음 (15:18 정리)" if fade else "코스닥150 갭 절반 되돌림", "target_r": None,
+               "ref": None if fade else {"symbol": GAP_REF, "level": round(level, 2), "side": side},
                "basis": {"signal_time": sig["at"], "signal_price": sig["open"], "gap": info, "entryMode": "gap"}}
-        info.update(side="위" if side > 0 else "아래", symbol=sym, level=round(level, 2))
+        info.update(side="위" if gside > 0 else "아래", symbol=sym, fade=fade, level=None if fade else round(level, 2))
         self.st["cash"] = int(self.st["cash"]) - fill * qty - buy_fee
         self.st["positions"].append(pos)
         self.st["orders"].append({"at": now.isoformat(timespec="seconds"), "date": date, "status": "placed", "symbol": sym,
                                   "side": "buy", "kind": "entry", "qty": qty, "max_loss": pos["max_loss"], "stop": stop,
                                   "order_id": oid, "paper": True})
         self.save()
-        self._send(Message(f"[국장·모의] 갭 따라가기 {sym} {pos['name']} 매수", [
+        self._send(Message(f"[국장·모의] 갭 {'반대로' if fade else '따라가기'} {sym} {pos['name']} 매수", [
             f"KODEX 코스닥150 시가 {sig['open']:,.0f} (전날 {sig['prevClose']:,.0f}, 갭 {sig['gap'] * 100:+.2f}%)",
-            f"{qty}주 @ {fill:,}원, 손절 = 코스닥150 {level:,.0f} 되돌리면 (ETF 환산 약 {stop:,}), {GAP_FLAT} 정리"], "info"))
+            f"{qty}주 @ {fill:,}원, " + (f"손절 없음, {GAP_FLAT} 정리" if fade else
+                                       f"손절 = 코스닥150 {level:,.0f} 되돌리면 (ETF 환산 약 {stop:,}), {GAP_FLAT} 정리")], "info"))
 
     # ------------------------------------------------------------ 스캔 (today.py)
 

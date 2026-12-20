@@ -403,7 +403,8 @@ class KrGapTest(unittest.TestCase):
                      candle("2026-12-16T09:02", 10200, 10210)]
         self.skill.bars_1m = lambda sym: list(reversed(self.bars))
         self.notes = Notes()
-        self.eng = E.KrTrader(kt(gap_follow=True, entry_mode="none"), self.skill, self.notes, Path(self.tmp.name), clock=lambda: self.now)
+        self.eng = E.KrTrader(kt(gap_follow=True, entry_mode="none", gap_fade=False, gap_min_pct=1.5), self.skill, self.notes,
+                              Path(self.tmp.name), clock=lambda: self.now)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -460,10 +461,46 @@ class KrGapTest(unittest.TestCase):
         self.assertEqual(self.eng.st["positions"], [])
         self.assertIn("늦음", self.eng.st["gap"]["note"])
 
+    def fade(self):
+        self.eng.kt = kt(gap_follow=True, entry_mode="none")  # 기본값 = 갭 2% 반대로
+
+    def test_fade_gap_up_buys_inverse_no_stop_flat_1518(self):
+        self.fade()
+        self.bars[-1] = candle("2026-12-16T09:02", 10250, 10250)  # +2.5%
+        self.skill.prices = {"251340": D(5000)}
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["symbol"], p["stop"], p["ref"], p["setup"]), ("251340", 0, None, "gap-fade"))
+        self.skill.prices = {"251340": D(3000)}  # 크게 빠져도 손절 없음
+        self.now = datetime(2026, 12, 16, 15, 17)
+        self.eng.tick()
+        self.assertEqual(len(self.eng.st["positions"]), 1)
+        self.now = datetime(2026, 12, 16, 15, 18, 1)
+        self.eng.tick()
+        [c] = self.eng.st["closed"]
+        self.assertEqual((c["reason"], c["pnl_r"]), ("flat", None))
+
+    def test_fade_gap_down_buys_leverage_and_small_gap_skips(self):
+        self.fade()
+        self.skill.prices = {"233740": D(20000)}
+        self.eng.tick()  # +2.0% 갭은 기준(2%) 이상 → 반대로 인버스 가격 없음
+        self.assertEqual(self.eng.st["positions"], [])
+        self.eng.st["gap_day"] = None
+        self.bars[-1] = candle("2026-12-16T09:02", 9790, 9790)  # -2.1%
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual(p["symbol"], "233740")
+        self.eng.st["gap_day"], self.eng.st["positions"] = None, []
+        self.bars[-1] = candle("2026-12-16T09:02", 9850, 9850)  # -1.5% < 2%
+        self.eng.tick()
+        self.assertEqual(self.eng.st["positions"], [])
+        self.assertIn("< ±2%", self.eng.st["gap"]["note"])
+
     def test_config_defaults_and_guards(self):
         c = _load_krtrade({"budget_krw": 1})
-        self.assertEqual((c.gap_follow, c.entry_mode), (True, "none"))
-        for bad in ({"budget_krw": 1, "entry_mode": "x"}, {"budget_krw": 1, "gap_follow": "yes"}):
+        self.assertEqual((c.gap_follow, c.entry_mode, c.gap_fade, c.gap_min_pct), (True, "none", True, 2.0))
+        for bad in ({"budget_krw": 1, "entry_mode": "x"}, {"budget_krw": 1, "gap_follow": "yes"},
+                    {"budget_krw": 1, "gap_fade": 1}, {"budget_krw": 1, "gap_min_pct": 0}):
             with self.assertRaises(ConfigError):
                 _load_krtrade(bad)
 

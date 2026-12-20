@@ -157,6 +157,10 @@ class KrtradeConfig:
     # entry_mode "first" = 스킬 그대로(시초 돌파), "none" = 스킬 진입 안 함
     gap_follow: bool = True
     entry_mode: str = "none"
+    # 2026-12-21 사용자 결정 "갭 2% 이상이면 반대로": true 면 위 갭 → 인버스, 아래 갭 → 레버리지, 손절 없이 15:18 정리.
+    # false 면 위의 따라가기(갭 방향, 갭 절반 손절; 그때 근거 기준은 1.5%). 근거 같은 파일 '갭거스르기 갭2.0%'
+    gap_fade: bool = True
+    gap_min_pct: float = 2.0
 
 
 @dataclass(frozen=True)
@@ -350,7 +354,16 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         min_volume_x=float(mv),
         gap_follow=_kbool(kt, "gap_follow", True),
         entry_mode=_kmode(kt),
+        gap_fade=_kbool(kt, "gap_fade", True),
+        gap_min_pct=_kpct(kt),
     )
+
+
+def _kpct(kt: dict) -> float:
+    v = kt.get("gap_min_pct", 2.0)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 30:
+        raise ConfigError(f"[krtrade] gap_min_pct 는 0 보다 크고 30 보다 작은 % 숫자여야 합니다: {v!r}")
+    return float(v)
 
 
 def _kbool(kt: dict, key: str, default: bool) -> bool:

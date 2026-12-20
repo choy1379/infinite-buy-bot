@@ -135,6 +135,10 @@ min_volume_x = 1.5           # 신호 봉 거래량 ≥ 시가 범위 봉 평균
 # 15:18 정리, 하루 1번. 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
 gap_follow = true
 entry_mode = "none"          # "none" = 스킬 시초 돌파 진입 안 함, "first" = 스킬 그대로(그 전 규칙)
+# 2026-12-21 사용자 결정 "갭 2% 이상이면 반대로" (기본): 위 갭 → 인버스 251340, 아래 갭 → 레버리지 233740, 손절 없이 15:18 정리.
+# false 면 위 설명의 따라가기 (그때는 gap_min_pct = 1.5 로 근거와 같게)
+gap_fade = true
+gap_min_pct = 2.0            # 갭 기준 (%)
 # 키 — 실제 값은 config.toml 에만 (git 에 안 올라감). 비우면 환경변수.
 toss_client_id = ""          # 시세 읽기용. 비우면 [toss] 키를 같이 씀 (vendor 시세 클라이언트는 GET 만)
 toss_client_secret = ""
