@@ -146,5 +146,14 @@ class RetestConfigTest(unittest.TestCase):
         for bad in ('entry_mode="x"', 'retest_target="3R"', "retest_min_volume_x=1.2", 'retest_until="16:00"', 'retest_until="9:5"'):
             self.assertIsNone(load("[daytrade]\n" + bad + "\n").daytrade)
 
+    def test_gap_follow(self):
+        dt = load("[daytrade]\n").daytrade
+        self.assertEqual((dt.gap_follow, dt.gap_risk_limits), (False, False))
+        dt = load('[daytrade]\nentry_mode="lasthour"\ngap_follow=true\ngap_risk_limits=true\n').daytrade
+        self.assertEqual((dt.entry_mode, dt.gap_follow, dt.gap_risk_limits), ("lasthour", True, True))
+        cfg = load('[daytrade]\ngap_follow="false"\n')
+        self.assertIsNone(cfg.daytrade)
+        self.assertIn("gap_follow", cfg.daytrade_error)
+
     def test_lasthour_mode(self):
         self.assertEqual(load('[daytrade]\nentry_mode="lasthour"\n').daytrade.entry_mode, "lasthour")

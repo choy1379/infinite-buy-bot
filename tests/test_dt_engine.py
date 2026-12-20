@@ -1880,3 +1880,101 @@ class LastHourEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         self.toss.holdings["NVDA"] = Holding(10, "103.21")
         self.at(datetime(2026, 12, 16, 14, 30, 10, tzinfo=UTC))
         self.assertTrue([c for c in self.toss.calls if c[0] == "place" and c[2] == "SELL" and c[3] == "MARKET"])
+
+
+def gap_daily(last="100", rising=True):
+    """80 거래일 일봉 (마지막 = 2026-12-14). 꾸준히 오르면 전날 MACD 가 시그널 위."""
+    d0 = datetime(2026, 12, 14).date()
+    rows = []
+    for i in range(80):
+        c = float(last) + (i - 79) * (0.5 if rising else -0.5)
+        rows.append(((d0 - timedelta(days=79 - i)).isoformat(), c, c))
+    return rows
+
+
+def soxx_open(price):
+    return [{"timestamp": "2026-12-15T23:29:00+09:00", "openPrice": "99"},  # 프리마켓 봉은 시각으로 거른다
+            {"timestamp": "2026-12-15T23:30:00+09:00", "openPrice": price}]
+
+
+class GapEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
+    setUp, make, at = EngineTest.setUp, EngineTest.make, EngineTest.at
+
+    def _go(self, open_="103", extra="", rising=True):
+        eng = self.make(extra='entry_mode="lasthour"\ngap_follow=true\n' + extra)
+        self.skill.gap_daily = lambda: gap_daily(rising=rising)
+        self.toss.candles = soxx_open(open_)
+        self.toss.prices.update({"SOXX": D(open_), "SOXL": D("50"), "SOXS": D("20")})
+        self.skill.today_bars = lambda sym: {}  # 15:00 1시간 규칙은 신호 없음
+        self.at(et(9, 30))
+        self.assertEqual(eng.positions, [])
+        self.at(et(9, 31, 5))
+        return eng
+
+    def test_gap_up_buys_soxl_whole_ledger_and_stops_on_soxx(self):
+        eng = self._go()
+        p = pos1(eng)
+        # 장부 4440 × 0.997 ÷ 50.10 = 88주, 손절 SOXX 100 × 1.015 = 101.5, 환산 50.10 × (1 − 3 × 1.5/103)
+        self.assertEqual((p.symbol, p.qty, p.entry, p.target), ("SOXL", 88, D("50.10"), D("0")))
+        self.assertEqual((p.ref_symbol, D(p.ref_stop), p.ref_side, p.stop), ("SOXX", D("101.5"), 1, D("47.91")))
+        self.assertEqual(datetime.fromisoformat(p.flat_by), et(15, 55))
+        self.assertEqual(eng.state["day"]["gap"]["gapPct"], "3.00")
+        self.assertTrue(any("손절 SOXX" in x for x in self.cap.titles()))
+        self.toss.prices.update({"SOXX": D("101.6"), "SOXL": D("40")})  # ETF 환산 손절 아래라도 SOXX 기준이 아니면 안 판다
+        self.at(et(10, 0))
+        self.assertEqual(len(eng.positions), 1)
+        self.toss.prices["SOXX"] = D("101.5")
+        self.at(et(10, 1))
+        self.assertEqual(eng.positions, [])
+        self.assertEqual((eng.ledger.trades[-1]["reason"], eng.ledger.trades[-1]["exit"]), ("stop", "40.00"))
+        self.at(et(10, 31, 5))
+        self.assertEqual(len(self.broker.entered), 1)  # 하루 한 번
+
+    def test_held_until_1555(self):
+        eng = self._go()
+        self.toss.prices["SOXL"] = D("55")
+        self.assertLess(eng.cash(), D("50"))  # 15:00 1시간 규칙이 쓸 현금: 갭이 장부를 거의 다 쓰고 있음 (스킬 size 가 0주)
+        self.at(et(15, 0, 5))
+        self.at(et(15, 55))
+        self.assertEqual([t["reason"] for t in eng.ledger.trades], ["flat"])
+
+    def test_gap_down_against_macd_no_trade(self):
+        eng = self._go(open_="97")
+        self.assertEqual(eng.positions, [])
+        self.assertEqual((eng.state["day"]["gap"]["side"], eng.state["day"]["gap"]["macd"]), (0, 1))
+
+    def test_gap_down_with_macd_down_buys_soxs(self):
+        eng = self._go(open_="97", rising=False)
+        p = pos1(eng)
+        self.assertEqual((p.symbol, p.ref_side, D(p.ref_stop)), ("SOXS", -1, D("98.5")))
+        self.toss.prices["SOXX"] = D("98.5")
+        self.at(et(10, 0))
+        self.assertEqual(eng.ledger.trades[-1]["reason"], "stop")
+
+    def test_small_gap_no_trade(self):
+        eng = self._go(open_="101.9")
+        self.assertEqual(eng.positions, [])
+
+    def test_risk_limits_switch_uses_skill_with_0930_window(self):
+        eng = self._go(extra="gap_risk_limits=true\n")
+        self.assertEqual(pos1(eng).qty, 10)  # FakeSkill.size
+        self.assertEqual(self.skill.sizes[-1][2].no_entries_before, "09:30")
+
+    def test_late_wake_skips(self):
+        eng = self.make(extra="gap_follow=true\n")
+        self.skill.gap_daily = lambda: gap_daily()
+        self.toss.candles = soxx_open("103")
+        self.at(et(9, 34))
+        self.assertEqual(eng.positions, [])
+        self.assertEqual(eng.state["day"]["gap"], {"note": "late"})
+
+    def test_wakes_for_0931_while_lasthour_waits(self):
+        self.make(extra='entry_mode="lasthour"\ngap_follow=true\n')
+        self.skill.gap_daily = lambda: gap_daily()
+        self.assertLessEqual(self.at(et(9, 30)), 65)
+
+    def test_off_by_default(self):
+        eng = self.make(extra='entry_mode="lasthour"\n')
+        self.toss.candles = soxx_open("103")
+        self.at(et(9, 31, 5))
+        self.assertNotIn("gap", eng.state["day"])

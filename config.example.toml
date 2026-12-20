@@ -101,6 +101,10 @@ entry_mode = "first"         # first | retest | lasthour
 retest_target = "0.5R"       # 0.5R | 0.75R | 1R | 1.5R | 2R
 retest_min_volume_x = 1.5    # 0 | 1 | 1.5 | 2 (첫 돌파 봉 기준)
 retest_until = "12:00"       # 뉴욕 시각, 09:50~15:30
+# 갭 따라가기 (2026-12-20 사용자 결정, entry_mode 와 따로 켬): 09:30 SOXX 시가가 전날 종가 대비 ±2% 이상이고 전날 일봉
+# MACD(12,26,9) 방향과 같으면 09:31 에 위로는 SOXL·아래로는 SOXS 매수. 손절 = SOXX 가 갭 절반 되돌리면, 15:55 정리, 하루 1번.
+gap_follow = false
+gap_risk_limits = false      # true = 스킬 위험 한도(1R·주문 상한·비중·하루 손실), false = 그때 단타 장부 현금 전부
 # 자동 정지/재개
 stop_equity_pct = 80         # 장부 < 예산의 80% → 정지
 pause_days = 5               # 정지 후 N 거래일 쉬고 자동 재개

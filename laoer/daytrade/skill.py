@@ -172,6 +172,50 @@ def lasthour_pick(bars: dict[str, dict], qqq: dict, j: int = LASTHOUR_SLOT) -> t
     return sym, sig
 
 
+# 갭 따라가기 (스킬 이탈, 2026-12-20 사용자 결정). 근거 market-data analysis-soxl-daytrade-1m-2026-12-20.txt (E6 +MACD방향)
+GAP_REF, GAP_LONG, GAP_SHORT = "SOXX", "SOXL", "SOXS"
+GAP_MIN = 0.02
+GAP_DAILY_URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}?range=2y&interval=1d"
+
+
+def _ema(xs: list[float], n: int) -> list[float]:
+    out, a = [xs[0]], 2 / (n + 1)
+    for x in xs[1:]:
+        out.append(out[-1] + a * (x - out[-1]))
+    return out
+
+
+def gap_signal(daily: list[tuple[str, float, float]], today: str, open_: float) -> dict:
+    """daily = [(뉴욕 날짜, 종가, 수정종가)] 오름차순, open_ = 오늘 SOXX 09:30 1분봉 시가.
+    백테스트와 같게: 갭 = 시가 ÷ 전날 종가 − 1, |갭| ≥ 2% 이고 전날 일봉 MACD(12,26,9, 수정종가) 방향(MACD > 시그널 = 위)과
+    같은 쪽이면 side=+1(SOXL)·-1(SOXS), 손절선 = 전날 종가 × (1 + 갭/2). 오늘 행(장중 값)은 안 쓴다.
+    -> {side(0=신호 없음), gap, prevClose, prevDate, macd(+1/-1), level}"""
+    rows = [r for r in daily if r[0] < today]
+    if len(rows) < 60:
+        raise ValueError(f"일봉이 {len(rows)}개뿐 (60개 이상 필요)")
+    ac = [r[2] for r in rows]
+    m = [a - b for a, b in zip(_ema(ac, 12), _ema(ac, 26))]
+    macd = 1 if m[-1] > _ema(m, 9)[-1] else -1
+    pc = rows[-1][1]
+    g = open_ / pc - 1
+    side = (1 if g > 0 else -1) if abs(g) >= GAP_MIN else 0
+    return {"side": side if side == macd else 0, "gap": g, "prevClose": pc, "prevDate": rows[-1][0], "macd": macd,
+            "level": pc * (1 + g / 2)}
+
+
+def parse_daily(chart: dict) -> list[tuple[str, float, float]]:
+    """야후 일봉 chart 응답 → [(뉴욕 날짜, 종가, 수정종가)]. 빈 값(휴장·장중 미확정)은 뺀다."""
+    r = chart["chart"]["result"][0]
+    q = r["indicators"]["quote"][0]["close"]
+    ac = ((r["indicators"].get("adjclose") or [{}])[0]).get("adjclose") or q
+    out = []
+    for ts, c, a in zip(r.get("timestamp") or [], q, ac):
+        if c is not None and a is not None:
+            d = to_ny(_dt.datetime.fromtimestamp(ts, _dt.timezone.utc)).date().isoformat()
+            out.append((d, float(c), float(a)))
+    return out
+
+
 @dataclass(frozen=True)
 class ExitPlan:
     symbol: str
@@ -196,6 +240,7 @@ class Limits:
     max_order_usd: Decimal
     max_position_pct: int
     cash_buffer_pct: int
+    no_entries_before: str | None = None  # 갭 따라가기만 "09:30" (스킬 기본 09:45, 사용자 결정 예외)
 
 
 # ---------------------------------------------------------------- New York time without tzdata
@@ -341,6 +386,8 @@ class Skill:
         }
         if budget is not None:
             cfg["budget"] = _num(budget)
+        if limits.no_entries_before:
+            cfg["no_entries_before"] = limits.no_entries_before
         self._write("config.json", cfg)
 
     def _plan_doc(self, plan: ExitPlan) -> dict:
@@ -452,6 +499,18 @@ class Skill:
             return D[today][bar]["v"] / (sum(past) / len(past)) if len(past) >= 0.8 * days else None
         except Exception:  # noqa: BLE001
             return None
+
+    def gap_daily(self, symbol: str = GAP_REF) -> list[tuple[str, float, float]]:
+        """야후 일봉 2년 [(뉴욕 날짜, 종가, 수정종가)] (갭 따라가기 MACD·전날 종가). 실패하면 SkillError."""
+        import urllib.request
+        try:
+            if "gapdaily" in self.offline:
+                return parse_daily(json.loads(Path(self.offline["gapdaily"]).read_text(encoding="utf-8")))
+            req = urllib.request.Request(GAP_DAILY_URL.format(symbol), headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                return parse_daily(json.load(r))
+        except Exception as e:  # noqa: BLE001
+            raise SkillError(f"{symbol} 일봉 실패: {e}"[:300]) from e
 
     def today_bars(self, symbol: str) -> dict:
         """오늘 끝난 정규장 5분봉 {slot: bar} (야후, 스킬 timemachine 파서). 실패하면 SkillError."""

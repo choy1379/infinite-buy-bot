@@ -86,6 +86,11 @@ class Position:
     flat_by: str | None = None    # 이 포지션을 다 팔 시각 (ISO). 여러 종목을 같이 들어서 포지션마다
     oco_id: str | None = None     # 토스에 걸린 목표·손절 조건주문 (실거래)
     stop_until: str | None = None  # 손절 감시를 그만둘 시각 (그날 15:55). flat_by 가 이보다 늦으면 그 사이는 밤샘 보유: 아무것도 안 함
+    # 갭 따라가기: 손절을 든 종목 대신 ref_symbol(SOXX) 가격으로 본다. ref_side=+1 이면 ref ≤ ref_stop, -1 이면 ref ≥ ref_stop 에서 판다.
+    # 이게 있으면 stop(3배 환산값, 크기·기록용)으로는 팔지 않는다. 엔진 _watch_pos 가 본다.
+    ref_symbol: str | None = None
+    ref_stop: str | None = None
+    ref_side: int = 0
 
 
 def client_id(date: str, symbol: str, n: int, leg: str) -> str:
@@ -271,7 +276,7 @@ class DtBroker(_Base):
         p = self._read_price(pos.symbol)
         if p is None:
             return None
-        if p <= pos.stop:
+        if not pos.ref_symbol and p <= pos.stop:
             return "stop", self.flatten(pos, "stop")
         if not pos.target_order_id and not pos.oco_id and pos.target > 0 and p >= pos.target:
             return "target", self.flatten(pos, "target")
@@ -462,7 +467,7 @@ class PaperBroker(_Base):
             return None
         if flat:
             return "flat", p
-        if pos.stop > 0 and p <= pos.stop:
+        if pos.stop > 0 and not pos.ref_symbol and p <= pos.stop:
             return "stop", p
         if pos.target > 0 and p >= pos.target:
             return "target", pos.target

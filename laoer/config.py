@@ -117,6 +117,12 @@ class DaytradeConfig:
     retest_target: str = "0.5R"
     retest_min_volume_x: float = 1.5
     retest_until: str = "12:00"
+    # 갭 따라가기 (2026-12-20 사용자 결정, entry_mode 와 따로 켬): 09:30 SOXX 시가가 전날 종가 대비 ±2% 이상이고 전날 일봉
+    # MACD 방향과 같으면 09:31 에 위로는 SOXL·아래로는 SOXS 를 산다. 손절 = SOXX 가 갭 절반을 되돌리면, 15:55 정리, 하루 1번.
+    # gap_risk_limits=true 면 스킬 위험 한도(1R·주문 상한·비중·하루 손실), false 면 그때 단타 장부 현금 전부. 근거:
+    # market-data analysis-soxl-daytrade-1m-2026-12-20.txt, analysis-lasthour-gap-mix-2026-12-20.txt
+    gap_follow: bool = False
+    gap_risk_limits: bool = False
 
     def limits(self):
         from .daytrade.skill import Limits  # 지연 import: 순환 방지
@@ -194,6 +200,13 @@ def _int(v, name: str) -> int:
         raise ConfigError(f"[daytrade] {name} 값이 정수가 아닙니다: {v!r}") from e
 
 
+def _bool(d: dict, name: str, default: bool) -> bool:
+    v = d.get(name, default)
+    if not isinstance(v, bool):  # "false" 같은 문자열이 켜짐으로 읽히지 않게
+        raise ConfigError(f"[daytrade] {name} 는 true 또는 false 여야 합니다: {v!r}")
+    return v
+
+
 def _load_daytrade(dt: dict) -> DaytradeConfig:
     if not isinstance(dt, dict):
         raise ConfigError(f"[daytrade] 는 표(섹션)여야 합니다: {dt!r}")
@@ -258,6 +271,8 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         retest_target=rtg,
         retest_min_volume_x=rmv,
         retest_until=rut,
+        gap_follow=_bool(dt, "gap_follow", False),
+        gap_risk_limits=_bool(dt, "gap_risk_limits", False),
         paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:

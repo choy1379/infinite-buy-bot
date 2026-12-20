@@ -75,6 +75,12 @@ def basis_line(b: dict | None) -> str:
     """진입 근거 한 줄. 예: 근거 10:05 봉 종가 $183.20 > 레인지 고가 $182.10 (+0.60%) · 토스 $183.18 > $182.05 · ..."""
     if not b:
         return ""
+    if b.get("entryMode") == "gap":
+        up = int(b.get("refSide") or 0) > 0
+        return (f"근거 SOXX 09:30 시가 갭 {float(b.get('movePct') or 0):+.2f}% (전날 종가 {usd(b.get('prevClose'))}) · "
+                f"전날 MACD {'위' if int(b.get('macd') or 0) > 0 else '아래'} · 손절 SOXX {usd(b.get('refStop'))} "
+                f"{'이하' if up else '이상'} (갭 절반 되돌림) · 15:55 정리 · "
+                f"{'스킬 위험 한도' if b.get('riskLimits') else '장부 현금 전부'}")
     if b.get("entryMode") == "lasthour":
         return " · ".join([f"근거 {b.get('bar', '')} 봉 종가 {usd(b.get('close'))} · 시가 대비 +{b.get('movePct')}% · "
                            f"그날 고가 {usd(b.get('orHigh'))} 대비 {b.get('pctOver')}% · 저가 {usd(b.get('orLow'))}",
@@ -93,6 +99,9 @@ def entry_msg(symbol: str, qty: int, price, stop, target, risk, ai_reason: str |
     if Decimal(str(target)) > 0:
         title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} · 목표 {usd(target)} "
                  f"(지면 -{usd(risk)} · 이기면 +{usd((Decimal(str(target)) - Decimal(str(price))) * qty)})")
+    elif (basis or {}).get("entryMode") == "gap":  # 갭 따라가기: 손절은 SOXX 기준, 목표 없음, 15:55 정리
+        title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 SOXX {usd(basis.get('refStop'))} "
+                 f"(환산 {usd(stop)}, 지면 약 -{usd(risk)}) · 15:55 정리")
     else:  # 마지막 1시간 진입: 목표 없음, 손절은 15:55 까지만
         title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} (15:55 까지, 지면 -{usd(risk)}) "
                  "· 다음 거래일 시가에 매도")
