@@ -237,7 +237,7 @@
       return { role: r, side: from === 'mid' ? 'mod' : from, seat: free[from].shift() }; })];
     const who = r => people.find(x => x.role === r);
     dbS = { people: people.map(x => [DB_ROLES[x.role], ...x.seat]), spk: lines.map(l => people.indexOf(who(l.role))) };
-    const av = r => `<i class="db-av" style="background-image:url(${OF_ART}topdown/v2/${TD_CAST[DB_ROLES[r]]}.png)" aria-hidden="true"></i>`;
+    const av = r => `<i class="db-av" style="background-image:url(${OF_ART}topdown/v2/${TD_CAST[DB_ROLES[r]] === 'analyst' && TD_NEW_ANALYST ? 'analyst-new' : TD_CAST[DB_ROLES[r]]}.png)" aria-hidden="true"></i>`;
     const talk = lines.map((l, i) => { const [cls, word] = tag(l), side = l.stance === 'neutral' ? who(l.role).side : l.stance;
       const say = `<div class="db-say"><div class="db-who"><b>${OF_TAG[DB_ROLES[l.role]]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}${l.tech ? ` <small class="db-tech">(${esc(l.tech)})</small>` : ''}</p></div>`;
       return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + av(l.role) : av(l.role) + say}</div>`; }).join('');
