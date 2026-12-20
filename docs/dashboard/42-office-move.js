@@ -49,8 +49,8 @@
     ch.path = ofPath(at[0], at[1], c, r, avoid);
   }
   const ofSpots = (k, i) => { const [c, r, f] = OF_SEAT[i];
-    if (OF_TD && i === 4) return [[c, r, f, 'type']];   // 탑다운: 펀드매니저는 쉬는 때도 자기 책상에 앉아 일함 (통로에 세우지 않음)
-    if (OF_TD && ['calc', 'phone', 'bag', 'quiet'].includes(k)) return [...OF_LIFE.sofa, ...OF_LIFE.rest, ...OF_LIFE.pace];   // 탑다운: 책상에 앉은 사람 = 헤더의 '근무 중' 이라 쉬는 사람은 안 앉힘   // 자기 책상에서 하는 생활 동작 (모니터는 꺼진 채)
+    // 탑다운: 쉬는 때 창가에 세우지 않고 자기 책상에 앉아 타이핑 (사용자 요청 2026-12-20). 펀드매니저는 늘 책상
+    if (OF_TD && (i === 4 || ['calc', 'phone', 'bag', 'quiet', 'rest'].includes(k))) return [[c, r, f, 'type']];
     return { calc: [[c, r, f, 'type', 'calc']], phone: [[c, r, f, 'sit', 'phone']], bag: [[c, r, f, 'sit', 'bag']], quiet: [[c, r, f, 'sit']] }[k] || OF_LIFE[k]; };
   function ofPick(ch, i, keys) {   // 다른 사람·고양이가 안 쓰는 칸. 같은 동작이 이어지면 다른 칸 (서성이기)
     const used = new Set(OF.chars.filter(o => o !== ch && o.goal).map(o => o.goal.join()));

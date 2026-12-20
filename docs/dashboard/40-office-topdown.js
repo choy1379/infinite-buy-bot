@@ -67,9 +67,8 @@
   const OF_LIFE = OF_TD ? {   // 책상 바로 뒤에는 세우지 않음 (반대로 앉은 것처럼 보임)
     coffee: [], water: [],   // 커피머신·정수기 앞은 1인 소파와 붙어 있어 세우면 끼어 보임
     sofa: OF_SOFA.map(s => [...s, 'sit']), paper: OF_SOFA.map(s => [...s, 'read']), lunch: OF_SOFA.slice(2).map(s => [...s, 'sit']),
-    board: [[71, 9, 'up', 'stand']], shelf: [[67, 32, 'up', 'read']], plant: [[5, 12, 'left', 'stand']],
-    pace: [[4, 23, 'up', 'stand'], [4, 34, 'up', 'stand']],
-    rest: [[19, 10, 'up', 'stand'], [32, 10, 'up', 'stand'], [6, 42, 'left', 'stand']],   // 창가 2 · 왼쪽 아래 화분 (차트 앞은 의자·테이블에 겹침)
+    board: [[71, 9, 'up', 'stand']], shelf: [[67, 32, 'up', 'read']], plant: [],   // 왼쪽 위 화분 앞은 화분에 가려 안 씀
+    pace: [[4, 23, 'up', 'stand'], [4, 34, 'up', 'stand']],   // 'rest'(쉬는 사람 남는 자리) 는 ofSpots 에서 자기 책상
     floor: [[45, 13, 'down', 'stand'], [45, 26, 'down', 'stand'], [45, 40, 'down', 'stand']],   // 통로: 다른 자리가 다 찼을 때만
   } : {
     coffee: [[18, 10, 'down', 'stand', 'cup']], water: [[19, 10, 'up', 'stand', 'cup']],
@@ -335,6 +334,23 @@
     if (pose === 'sofa') return [4, 5];
     return c.face === 'down' || !(c.face in TD_ROW) ? [5, 5] : [0, TD_ROW[c.face]];
   }
+  // 소파에 앉은 사람 손에 소품 (사람마다 책·커피·핸드폰 중 하나). (x, y) = 무릎 가운데
+  function tdSofaProp(g, i, x, y) {
+    const px = (dx, dy, w, h, c) => { g.fillStyle = c; g.fillRect(x + dx, y + dy, w, h); }, t = OF.t + i * 97;
+    const kind = ['book', 'cup', 'phone'][i % 3];
+    if (kind === 'book') {   // 펼친 책, 가끔 책장 넘김
+      px(-9, -3, 18, 10, '#5a3a22'); px(-8, -3, 7, 8, '#f3ead6'); px(1, -3, 7, 8, '#f3ead6'); px(0, -3, 1, 9, '#8a6a4a');
+      for (let k = 0; k < 3; k++) { px(-7, -1 + k * 2, 5, 1, '#b9ad98'); px(2, -1 + k * 2, 5, 1, '#b9ad98'); }
+      if (t % 300 < 20) px(1 - Math.floor((t % 300) / 3), -4, 3, 8, '#fffaf0');
+    } else if (kind === 'cup') {   // 머그잔: 가끔 입으로 들어 올림, 김
+      const up = t % 360 < 70 ? -16 : 0;
+      px(-3, -5 + up, 7, 8, '#f2f2f2'); px(-3, -5 + up, 7, 2, '#6b4226'); px(4, -3 + up, 2, 4, '#d8d8d8');
+      if (Math.floor(t / 20) % 2) px(-1, -9 + up, 1, 2, 'rgb(255 255 255 / .5)'); else px(1, -10 + up, 1, 2, 'rgb(255 255 255 / .5)');
+    } else {   // 핸드폰: 화면 불빛, 엄지 톡톡
+      px(-3, -8, 7, 11, '#1b1d24'); px(-2, -7, 5, 8, Math.floor(t / 45) % 3 ? '#7fc4ff' : '#a6e3a1');
+      if (Math.floor(t / 10) % 2) px(0, -3, 2, 2, '#e8b896');
+    }
+  }
   function tdDraw(cv) {
     if (!TD_IM) tdLoad();
     if (!TD_OK) return;
@@ -357,7 +373,8 @@
     OF.chars.forEach((c, i) => { const [col, row] = tdCell(c, poses[i]), x = Math.round(c.x) + 8, y = Math.round(c.y) + 12;
       const [ox, oy] = tdOff(c, poses[i]);
       list.push([y, () => { if (poses[i] === 'walk' || poses[i] === 'stand') { g.fillStyle = 'rgb(0 0 0 / .25)'; g.beginPath(); g.ellipse(x, y - 2, 22, 7, 0, 0, 7); g.fill(); }
-        g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96 + ox, y - 178 + oy, 192, 192); }]); });
+        g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96 + ox, y - 178 + oy, 192, 192);
+        if (poses[i] === 'sofa') tdSofaProp(g, i, x + ox, y - 40 + oy); }]); });
     list.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
     const sp = ofSpeaker();
     if (sp) { const x = Math.round(sp.x) + 36, y = Math.round(sp.y) - 96; g.fillStyle = '#fff8e7'; g.fillRect(x, y, 36, 24); g.fillRect(x + 4, y + 24, 8, 4);
