@@ -210,6 +210,9 @@ class KrTrader:
                     self._warn("시세 실패", f"{ref['symbol']} 현재가를 못 받아 {pos['symbol']} 환산 손절가로 감시합니다: {e}")
                 if rp is not None:
                     hit = rp <= Decimal(str(ref["level"])) if ref["side"] > 0 else rp >= Decimal(str(ref["level"]))
+            if hit and not pos.get("exit_reason"):
+                log.info("%s 손절 판정: 현재가 %s, 손절가 %s%s", pos["symbol"], price, pos["stop"],
+                         f" · {ref['symbol']} 현재가 {rp}, 손절선 {ref['level']}" if pos.get("ref") and rp is not None else "")
             reason = "stop" if hit else "target" if int(pos["target"]) and price >= Decimal(pos["target"]) else "flat" if flat else None
             reason = pos.get("exit_reason") or reason  # 실거래 매도를 시작했으면 가격이 돌아와도 끝까지 판다
             if reason and pos.get("live"):
@@ -255,12 +258,19 @@ class KrTrader:
             "exit_reason": reason, "pnl_r": pnl_r, "mae_r": r(pos.get("low", entry)), "mfe_r": r(pos.get("high", entry)),
             "rule_violation": "", "reject_reason": ""})
         self.save()
+        log.info("%s 청산 기록: 사유 %s, %s → %s × %s주, 손익 %+d원 (수수료·세금 %s원, %s)", pos["symbol"], reason, f"{entry:,}", f"{fill:,}", qty, pnl,
+                 c["total"], "실전" if pos.get("live") else "모의")
         what = {"stop": "손절", "target": "목표가", "flat": "청산 시각"}[reason]
         self._send(Message(f"{self.tag} {pos['symbol']} {what} 매도", [
             f"{qty}주 {entry:,} → {fill:,}원, 손익 {pnl:+,}원 (수수료·세금 {c['total']:,}원 포함, {pnl_r}R)",
             f"{'실전' if self.live else '모의'} 장부 {self.equity():,}원"], "success" if pnl > 0 else "warn"))
 
     # ------------------------------------------------------------ 코스닥150 갭 따라가기 (gap_follow)
+
+    @staticmethod
+    def _note(info: dict, text: str) -> None:
+        info["note"] = text
+        log.info("갭 메모: %s", text)
 
     def _gap_step(self, now: datetime) -> None:
         today = now.date().isoformat()
@@ -279,8 +289,10 @@ class KrTrader:
         self.st["gap_day"] = today  # 먼저 적는다: 도중에 죽었다 켜져도 같은 날 두 번 사지 않게
         info = self.st["gap"] = {"date": today, "open": sig["open"], "prevClose": sig["prevClose"], "gapPct": f"{sig['gap'] * 100:.2f}"}
         fade, th = self.kt.gap_fade, self.kt.gap_min_pct
+        log.info("갭 판정: %s 시가 %s · 전날 종가 %s · 갭 %+.2f%% (기준 ±%g%%) · %s", GAP_REF, sig["open"], sig["prevClose"], sig["gap"] * 100, th,
+                 "반대로" if fade else "따라가기")
         if abs(sig["gap"]) * 100 < th:
-            info["note"] = f"갭 {sig['gap'] * 100:+.2f}% < ±{th:g}%, 안 삼"
+            self._note(info, f"갭 {sig['gap'] * 100:+.2f}% < ±{th:g}%, 안 삼")
             self.save()
             return
         gside = 1 if sig["gap"] > 0 else -1
@@ -290,25 +302,25 @@ class KrTrader:
         try:
             ref, price = (None if fade else self.skill.price(GAP_REF)), self.skill.price(sym)
         except Exception as e:  # noqa: BLE001
-            info["note"] = f"현재가 실패: {e}"[:200]
+            self._note(info, f"현재가 실패: {e}"[:200])
             self._warn("갭 시세 실패", info["note"])
             return
         if price is None or (ref is None and not fade):
-            info["note"] = "현재가 없음"
+            self._note(info, "현재가 없음")
             return
         if not fade and ((ref <= Decimal(str(level))) if side > 0 else (ref >= Decimal(str(level)))):
-            info["note"] = f"진입 전에 이미 손절선({level:,.0f}) 밖, 안 삼"
+            self._note(info, f"진입 전에 이미 손절선({level:,.0f}) 밖, 안 삼")
             return
         if self.live:
             if self.broker is None:
-                info["note"] = "실전인데 주문 연결 없음, 안 삼"
+                self._note(info, "실전인데 주문 연결 없음, 안 삼")
                 self._warn("실전 주문 연결 없음", info["note"])
                 return
             fill = sk.buy_fill(price * (1 + LIVE_SLIP))  # 지정가 상한
             try:
                 cash = min(int(self.st["cash"]), int(self.broker.toss.buying_power("KRW")))
             except Exception as e:  # noqa: BLE001
-                info["note"] = f"원화 매수가능 조회 실패, 안 삼: {e}"[:200]
+                self._note(info, f"원화 매수가능 조회 실패, 안 삼: {e}"[:200])
                 self._warn("실전 매수 실패", info["note"])
                 return
         else:
@@ -322,13 +334,15 @@ class KrTrader:
             qty -= 1
             buy_fee = sk.krx.trade_costs(fill, fill, qty, cfg.get("commission_rate"), 0)["buy_fee"]
         if qty < 1:
-            info["note"] = "현금 부족"
+            self._note(info, "현금 부족")
             return
         info.update(side="위" if gside > 0 else "아래", symbol=sym, fade=fade, level=None if fade else round(level, 2))
         e = {"date": now.date().isoformat(), "at": now.isoformat(timespec="seconds"), "symbol": sym,
              "n": 1 + sum(1 for o in self.st["orders"] if o.get("kind") == "entry"), "qty": qty, "limit": fill, "mult": mult,
              "gap": sig["gap"], "level": round(level, 2), "side": side, "fade": fade,
              "signal_time": sig["at"], "signal_price": sig["open"], "prevClose": sig["prevClose"]}
+        log.info("갭 진입 결정: %s %s주 지정가 상한 %s, 손절선 %s (%s), %s", sym, qty, fill, round(level, 2), GAP_REF,
+                 "실전" if self.live else "모의")
         if self.live:
             self.st["live_entry"] = e
             self.save()  # 주문 전에 남긴다: 접수 뒤 죽어도 같은 주문 ID 로 이어서 확인

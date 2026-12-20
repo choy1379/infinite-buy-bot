@@ -184,6 +184,7 @@ class DtBroker(_Base):
         주문 거절(TossError)은 그대로 올라간다. 접수 뒤 상태를 확정 못 하면 BrokerError(order_id=...)."""
         oid = self.toss.place_order(symbol=symbol, side="BUY", tif="DAY", qty=qty, price=limit,
                                     client_order_id=client_id(date, symbol, n, "buy"))
+        log.info("%s 진입 주문 접수: 지정가 %s × %s주, 주문 %s, 제한 %s초", symbol, limit, qty, oid, timeout_sec)
         start = self.clock()
         od = None
         while True:  # 조회 오류는 넘기고 시간 초과까지 계속 본다
@@ -205,6 +206,8 @@ class DtBroker(_Base):
             if od.get("status") in OPEN_STATUSES:
                 raise BrokerError(f"진입 주문 {oid} 취소 미확인 ({od.get('status')})", order_id=oid)
         filled, amount = _fill(od)
+        log.info("%s 진입 주문 %s 결과: 상태 %s, 체결 %s/%s주, 평균 %s, 대기 %.0f초", symbol, oid, od.get("status"), filled, qty,
+                 (amount / filled).quantize(Decimal("0.0001")) if filled else "-", (self.clock() - start).total_seconds())
         if filled <= 0:
             return None
         return Position(symbol, filled, amount / filled, ZERO, ZERO, None, self.clock().isoformat(), oid, n, date=date,
@@ -394,6 +397,9 @@ class DtBroker(_Base):
             self._settle_exit(pos, reason)
             if pos.exit_qty < pos.qty:
                 raise BrokerError(f"{pos.symbol} 청산 미완료: {pos.qty}주 중 {pos.exit_qty}주만 팔림 (매도 {oid})", order_id=oid)
+        if pos.exit_qty:
+            log.info("%s 청산(%s) 체결: %s/%s주, 평균 %s", pos.symbol, reason, pos.exit_qty, pos.qty,
+                     self._exit_price(pos).quantize(Decimal("0.0001")))
         return self._exit_price(pos)
 
     def _settle_exit(self, pos: Position, reason: str) -> None:

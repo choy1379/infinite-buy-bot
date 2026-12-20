@@ -44,7 +44,7 @@ from . import messages as M
 from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, _fill, client_id, triggered_orders
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
-from .skill import (GAP_LONG, GAP_REF, GAP_SHORT, LASTHOUR_SLOT, ExitPlan, Hit, Skill, SkillError, gap_signal,
+from .skill import (GAP_LONG, GAP_MIN, GAP_REF, GAP_SHORT, LASTHOUR_SLOT, ExitPlan, Hit, Skill, SkillError, gap_signal,
                     lasthour_pick, retest_check, to_ny)
 from . import journal as J
 from .. import aigate
@@ -999,6 +999,11 @@ class DayTrader:
         if prev and sig["prevDate"] != prev:  # 야후 일봉이 전날 장을 아직 안 실었다: 그저께 종가로 갭을 재면 안 됨
             return self._skip(GAP_REF, f"갭 따라가기: 야후 일봉 마지막 {sig['prevDate']} ≠ 전 거래일 {prev}")
         if not sig["side"]:
+            why = f"갭 {sig['gap'] * 100:+.2f}% (기준 ±2% 미만)" if abs(sig["gap"]) < GAP_MIN else \
+                f"갭 {sig['gap'] * 100:+.2f}% 와 전날 MACD 방향({'위' if sig['macd'] > 0 else '아래'})이 달라"
+            info["note"] = why
+            self.save()
+            self._send(Message("[단타] 오늘 갭 신호 없음", [f"SOXX 시가 {open_} · 전날 종가 {sig['prevClose']:.2f} · {why}"], "info"))
             return
         self._try_gap(w, at, sig)
 
@@ -1064,7 +1069,10 @@ class DayTrader:
             except Exception:  # noqa: BLE001
                 return False
         self._ref_fail.pop(pos.ref_symbol, None)
-        return (ref - Decimal(pos.ref_stop)) * pos.ref_side <= 0
+        hit = (ref - Decimal(pos.ref_stop)) * pos.ref_side <= 0
+        if hit:
+            log.info("%s 손절 판정: %s 현재가 %s, 손절선 %s (방향 %s)", pos.symbol, pos.ref_symbol, ref, pos.ref_stop, pos.ref_side)
+        return hit
 
     # ------------------------------------------------------------------ 마지막 1시간 진입 (entry_mode="lasthour")
 
@@ -1435,7 +1443,7 @@ class DayTrader:
             bk = self.toss.orderbook(sym)
             ask, bid = (bk.get("asks") or [{}])[0], (bk.get("bids") or [{}])[0]
             row = {"at": _iso(self.clock()), "date": date, "n": n, "symbol": sym, "qty": int(qty), "limit": str(plan.entry),
-                   "ask": ask.get("price"), "ask_vol": ask.get("volume"), "bid": bid.get("price"), "bid_vol": bid.get("volume")}
+                   "client_id": client_id(date, sym, n, "buy"), "ask": ask.get("price"), "ask_vol": ask.get("volume"), "bid": bid.get("price"), "bid_vol": bid.get("volume")}
             with open(self.journal_path.with_name("book.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
         except Exception as e:  # shortcut: 호가 기록은 덤, 어떤 오류도 삼킴
@@ -1833,6 +1841,8 @@ class DayTrader:
                  "n": pos.n, "paper": self.paper, "gross": str(gross.quantize(CENT)), "fees": str(fees),
                  "basis": pos.basis, "lo": pos.lo, "hi": pos.hi}
         notes = self.ledger.record_exit(trade, pnl)
+        log.info("%s 청산 기록: 사유 %s, 진입 %s → 청산 %s × %s주, 수수료 %s, 손익 %s (%s)", pos.symbol, reason, trade["entry"],
+                 trade["exit"], trade["qty"], fees, pnl, "모의" if self.paper else "실거래")
         try:
             fb = pos.flat_by
             row = J.trade_row(
