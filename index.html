@@ -2602,6 +2602,16 @@
       px(c * 4 + 1, top - 2, 1, bot - top + 4, '#5a7090'); px(c * 4, top, 3, Math.max(1, bot - top), up ? '#4ee08a' : '#ff5a6a'); }
     const last = Math.round(P(step) + live); for (let a = 0; a < w; a += 4) px(a, last, 2, 1, '#ffd23f');
   }
+  // 벽 TV (그림 chart.png 의 화면 안쪽만 덮어 그림): 캔들 차트가 흐르고, 원그래프·막대는 가끔 조금씩 변함. 실제 시세·금액 아님(장식)
+  function tdTv(g, x, y, t) {
+    const px = (dx, dy, w, h, c) => { g.fillStyle = c; g.fillRect(x + dx, y + dy, w, h); };
+    g.save(); g.beginPath(); g.rect(x + 20, y + 17, 98, 52); g.clip(); tdChart(g, x + 20, y + 17, 98, 52, 40, t, false); g.restore();   // 차트 칸 (그림의 테두리 안쪽)
+    px(128, 19, 34, 34, '#04152b');   // 원그래프: 조각 크기가 천천히 변함
+    const a = .27 + .04 * Math.sin(t / 170), b = a + .16 + .03 * Math.sin(t / 230 + 1), q = Math.PI * 2, o = -Math.PI / 2;
+    [[0, a, '#d19a3a'], [a, b, '#a89f8a'], [b, 1, '#5aa6c4']].forEach(([f, e, c]) => { g.fillStyle = c; g.beginPath(); g.moveTo(x + 145, y + 36); g.arc(x + 145, y + 36, 15, o + f * q, o + e * q); g.fill(); });
+    px(127, 56, 31, 27, '#04152b');   // 아래 막대 여섯 줄: 색 막대 길이만 가끔 변함
+    ['#e0503f', '#d9a03a', '#4ee08a', '#d9a03a', '#4ee08a', '#5aa6c4'].forEach((c, k) => { px(128, 58 + k * 4, 30, 2, '#2c4a66'); px(128, 58 + k * 4, 8 + Math.round(10 + 9 * Math.sin(t / 150 + k * 2.1)), 2, c); });
+  }
   function tdDraw(cv) {
     if (!TD_IM) tdLoad();
     if (!TD_OK) return;
@@ -2611,7 +2621,7 @@
     g.drawImage(TD_BG, 0, 0);
     tdWindow(g);
     const poses = OF.chars.map(tdPose), taken = OF.chars.flatMap((c, i) => ['type', 'meet'].includes(poses[i]) ? [c.goal.join()] : []), list = [];
-    TD_ITEMS.forEach(([s, x, y, key]) => list.push([key, () => g.drawImage(I[s], x, y)]));
+    TD_ITEMS.forEach(([s, x, y, key]) => list.push([key, () => { g.drawImage(I[s], x, y); if (s === 'chart') tdTv(g, x, y, OF.t); }]));
     OF_SEAT.forEach(([c, r], i) => {
       const [dx, dy] = [c * 16 - 64, r * 16 - 144], glow = cutGlow(OF.want[i]);   // 모니터 = 봇 상태 (단면과 같은 표). 일하지 않으면 화면이 어두움
       const ch = OF.chars[i], play = OF.want[i]?.at === 'life' && ch && !ch.path.length && tdAt(ch, [OF_SEAT[i]]);   // 쉬는 시간에 자기 책상에 앉음 → 게임 화면
@@ -3377,7 +3387,7 @@
     g.setTransform(OF_X, 0, 0, OF_X, -DB_X * OF_X, 0); g.imageSmoothingEnabled = false;
     if (!TD_BG) tdBg();
     g.drawImage(TD_BG, 0, 0);
-    const list = [], put = (s, x, y, key) => list.push([key, () => g.drawImage(I[s], x, y)]);
+    const list = [], put = (s, x, y, key) => list.push([key, () => { g.drawImage(I[s], x, y); if (s === 'chart') tdTv(g, x, y, t); }]);
     put('chart', 908, 4, 0); put('plant', 776, 92, 196); put('plant', 1140, 92, 196); put('table', 862, 204, 291);
     const at = dbS.people.map(([i, c, r, f, stand], k) => ({ i, f, stand, k, x: c * 16 + 8, y: r * 16 + 12 - (k === sp && Math.floor(t / 8) % 2 ? 2 : 0) }));
     TD_MEET.forEach(([c, r, f]) => { const im = I[{ down: 'chair-s', up: 'chair', right: 'chair-e', left: 'chair-w' }[f]];

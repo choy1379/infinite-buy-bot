@@ -187,7 +187,7 @@
     g.setTransform(OF_X, 0, 0, OF_X, -DB_X * OF_X, 0); g.imageSmoothingEnabled = false;
     if (!TD_BG) tdBg();
     g.drawImage(TD_BG, 0, 0);
-    const list = [], put = (s, x, y, key) => list.push([key, () => g.drawImage(I[s], x, y)]);
+    const list = [], put = (s, x, y, key) => list.push([key, () => { g.drawImage(I[s], x, y); if (s === 'chart') tdTv(g, x, y, t); }]);
     put('chart', 908, 4, 0); put('plant', 776, 92, 196); put('plant', 1140, 92, 196); put('table', 862, 204, 291);
     const at = dbS.people.map(([i, c, r, f, stand], k) => ({ i, f, stand, k, x: c * 16 + 8, y: r * 16 + 12 - (k === sp && Math.floor(t / 8) % 2 ? 2 : 0) }));
     TD_MEET.forEach(([c, r, f]) => { const im = I[{ down: 'chair-s', up: 'chair', right: 'chair-e', left: 'chair-w' }[f]];
