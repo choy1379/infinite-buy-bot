@@ -374,6 +374,32 @@
     }
     g.restore();
   }
+  // 책상에서 게임하는 사람: 타이핑 그림 첫 장(행 4·열 0)을 몸(손 뺀 것)과 왼손·오른손으로 나눠 두고, 손만 1px 번갈아 들썩 + 가끔 몸을 1px 앞으로 숙임.
+  // 손 = 몸 바깥쪽(x<86, x>106) 100~132행의 살색 + 둘레 1px. 손이 안 보이는 그림은 false → 평소처럼 그림
+  const TD_GAMER = [];
+  function tdGamer(g, i, x, y) {
+    const im = TD_IM[TD_CAST[i]];
+    if (!TD_GAMER[i]) {
+      if (!im.complete || !im.naturalWidth) return false;
+      const mk = () => Object.assign(document.createElement('canvas'), { width: 192, height: 192 }), base = mk(), b = base.getContext('2d');
+      b.drawImage(im, 0, 768, 192, 192, 0, 0, 192, 192);
+      const d = b.getImageData(0, 0, 192, 192), P = d.data, skin = new Uint8Array(192 * 192), hand = new Uint8Array(192 * 192);
+      for (let yy = 100; yy < 132; yy++) for (let xx = 0; xx < 192; xx++) { const o = (yy * 192 + xx) * 4, [r, gg, bb, a] = [P[o], P[o + 1], P[o + 2], P[o + 3]];
+        if ((xx < 86 || xx > 106) && a > 200 && r > 170 && gg > 110 && gg < 215 && bb > 60 && bb < 175 && r > gg && gg > bb) skin[yy * 192 + xx] = 1; }
+      for (let k = 0; k < skin.length; k++) if (skin[k]) for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const q = k + v * 192 + u; if (q >= 0 && q < hand.length && P[q * 4 + 3] > 0) hand[q] = 1; }
+      const part = left => { const c = mk(), cx = c.getContext('2d'), out = cx.createImageData(192, 192);
+        for (let k = 0; k < hand.length; k++) if (hand[k] && (k % 192 < 96) === left) for (let n = 0; n < 4; n++) out.data[k * 4 + n] = P[k * 4 + n];
+        cx.putImageData(out, 0, 0); return c; };
+      const L = part(true), R = part(false);
+      for (let k = 0; k < hand.length; k++) if (hand[k]) P[k * 4 + 3] = 0;
+      b.putImageData(d, 0, 0);
+      TD_GAMER[i] = hand.some(Boolean) ? { base, L, R } : 'no';
+    }
+    const s = TD_GAMER[i]; if (s === 'no') return false;
+    const lean = (OF.t + i * 37) % 160 < 24 ? -1 : 0, tap = Math.floor(OF.t / 3 + i) % 2;   // 숙임: 약 5초에 한 번 0.8초
+    g.drawImage(s.base, x, y + lean); g.drawImage(s.L, x, y + lean - tap); g.drawImage(s.R, x, y + lean - 1 + tap);
+    return true;
+  }
   // 일하는 사람 모니터의 움직이는 차트: 몇 초마다 캔들 한 칸씩 왼쪽으로 흐르고 마지막 캔들·가격선이 출렁임. 실제 시세 아님(장식)
   function tdChart(g, x, y, w, h, s, t, alert) {
     const px = (dx, dy, pw, ph, c) => { g.fillStyle = c; g.fillRect(x + dx, y + dy, pw, ph); };
@@ -416,6 +442,7 @@
     OF.chars.forEach((c, i) => { const [col, row] = tdCell(c, poses[i]), x = Math.round(c.x) + 8, y = Math.round(c.y) + 12;
       const [ox, oy] = tdOff(c, poses[i]);
       list.push([y, () => { if (poses[i] === 'walk' || poses[i] === 'stand') { g.fillStyle = 'rgb(0 0 0 / .25)'; g.beginPath(); g.ellipse(x, y - 2, 22, 7, 0, 0, 7); g.fill(); }
+        if (poses[i] === 'type' && OF.want[i]?.at === 'life' && tdGamer(g, i, x - 96 + ox, y - 178 + oy)) return;   // 쉬는 시간 게임: 몸은 고정, 손만 톡톡
         g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96 + ox, y - 178 + oy, 192, 192);
         if (poses[i] === 'sofa') tdSofaProp(g, i, x + ox, y - 40 + oy); }]); });
     list.sort((a, b) => a[0] - b[0]).forEach(([, f]) => f());
