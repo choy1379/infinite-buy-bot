@@ -1,4 +1,6 @@
 """국장 단타 엔진 (python -m laoer krtrade). TECL 봇·미장 단타(laoer/daytrade)와 별도 프로세스·별도 상태.
+2026-12-21 부터 기본은 코스닥150 갭 따라가기만 ([krtrade] gap_follow=true, entry_mode="none", 사용자 결정, 아래 _gap_step).
+entry_mode="first" 면 예전처럼 스킬 시초 돌파:
 
 규칙은 vendor/day-trader-skill-kr 가 정한다 (CLAUDE.md: 국장은 국장 스킬 최우선, 미장 규칙을 섞지 않음):
 today.py 가 스캔 → 진입 확인 → 청산 계획(호가 단위·±30% 가격제한·비용 뺀 손익비) → 수량(수수료·매도세 포함)
@@ -35,6 +37,21 @@ ORDER_PREFIX = "KR-"
 STALE_MINUTES = 15          # 스킬 today.py 와 같음: 신호 뒤 15분이 지나면 늦은 진입
 DAY_END = (15, 40)          # 장 마감(15:30) 뒤 하루 정리
 WARN_EVERY = 1800           # 같은 경고는 30분에 한 번
+# 코스닥150 갭 따라가기 (2026-12-21 사용자 결정, [krtrade] gap_follow, 스킬 이탈). 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
+GAP_REF, GAP_LONG, GAP_SHORT = "229200", "233740", "251340"  # KODEX 코스닥150 / 레버리지 2배 / 인버스 1배
+GAP_MIN, GAP_FROM, GAP_UNTIL, GAP_FLAT = 0.015, "09:01", "09:10", "15:18"
+
+
+def gap_signal(candles: list[dict], today: str) -> dict | None:
+    """토스 1분봉(최신순)에서 오늘 첫 체결 봉 시가 vs 전날 마지막 체결 봉 종가(15:30 단일가).
+    거래량 0 봉은 토스가 직전 가격(첫 체결 전은 전날 종가)으로 채운 것이라 뺀다. 오늘 첫 체결이 아직이면 None."""
+    rows = sorted((c for c in candles if float(c.get("volume") or 0) > 0), key=lambda c: c["timestamp"])
+    now = [c for c in rows if c["timestamp"][:10] == today]
+    before = [c for c in rows if c["timestamp"][:10] < today]
+    if not now or not before:
+        return None
+    o, pc = float(now[0]["openPrice"]), float(before[-1]["closePrice"])
+    return {"open": o, "prevClose": pc, "gap": o / pc - 1, "at": now[0]["timestamp"][11:16]}
 
 # 스킬 exit.py 거절 문구 → '계획 없음' 세부 분류. ':' 앞이라 공개본에 그대로 나가므로 고정 문구와 상한가 건의 가격 두 개만
 PLAN_WHY = ((r"목표가 ([\d,]+) 가 오늘 상한가 ([\d,]+) 보다 높아", "상한가 {} {}"),
@@ -128,8 +145,11 @@ class KrTrader:
         now = self.clock()
         self._new_day(now)
         self._watch(now)          # 손절 감시가 늘 먼저
+        if self.kt.gap_follow:
+            self._gap_step(now)
         self._poll_today(now)
-        self._maybe_scan(now)
+        if self.kt.entry_mode != "none":  # "none" = 스킬 시초 돌파 진입 안 함 (갭 따라가기만)
+            self._maybe_scan(now)
         self._maybe_close_day(now)
         self._maybe_week(now)
         self.save()
@@ -159,9 +179,18 @@ class KrTrader:
             pos["low"] = int(min(Decimal(pos.get("low", pos["entry"])), price))
             pos["high"] = int(max(Decimal(pos.get("high", pos["entry"])), price))
             flat = pos["date"] != now.date().isoformat() or now >= _at(now, pos["flat_by"])
-            if price <= Decimal(pos["stop"]):
+            hit = price <= Decimal(pos["stop"])
+            if ref := pos.get("ref"):  # 갭 따라가기: 손절은 KODEX 코스닥150 이 갭 절반 되돌릴 때 (못 받으면 ETF 환산 손절가로)
+                try:
+                    rp = self.skill.price(ref["symbol"])
+                except Exception as e:  # noqa: BLE001
+                    rp = None
+                    self._warn("시세 실패", f"{ref['symbol']} 현재가를 못 받아 {pos['symbol']} 환산 손절가로 감시합니다: {e}")
+                if rp is not None:
+                    hit = rp <= Decimal(str(ref["level"])) if ref["side"] > 0 else rp >= Decimal(str(ref["level"]))
+            if hit:
                 self._exit(pos, "stop", sk.sell_fill(price), now)
-            elif price >= Decimal(pos["target"]):
+            elif int(pos["target"]) and price >= Decimal(pos["target"]):
                 self._exit(pos, "target", int(pos["target"]), now)  # 목표가 지정가 매도로 본다
             elif flat:
                 self._exit(pos, "flat", sk.sell_fill(price), now)
@@ -175,7 +204,7 @@ class KrTrader:
     def _exit(self, pos: dict, reason: str, fill: int, now: datetime) -> None:
         cfg = self.skill.config()
         qty, entry = int(pos["qty"]), int(pos["entry"])
-        c = sk.krx.trade_costs(entry, fill, qty, cfg.get("commission_rate"), cfg.get("sell_tax_rate"))
+        c = sk.krx.trade_costs(entry, fill, qty, cfg.get("commission_rate"), pos.get("sell_tax_rate", cfg.get("sell_tax_rate")))
         pnl = (fill - entry) * qty - c["total"]
         self.st["cash"] = int(self.st["cash"]) + fill * qty - c["sell_fee"] - c["sell_tax"]
         self.st["positions"].remove(pos)
@@ -192,7 +221,7 @@ class KrTrader:
             "date": now.date().isoformat(), "symbol": pos["symbol"], "qty": qty, "entry": entry, "exit": fill,
             "pnl": pnl, "reason": reason}]
         journal.append(self.journal_path, {
-            "kind": "trade", "paper": True, "date": pos["date"], "symbol": pos["symbol"], "setup": "orb",
+            "kind": "trade", "paper": True, "date": pos["date"], "symbol": pos["symbol"], "setup": pos.get("setup", "orb"),
             "entry_time": pos["entry_time"], "entry_evidence": pos.get("evidence"), "timemachine_odds": pos.get("odds"), "timemachine_stats": pos.get("tm"),
             "stop_rule": pos.get("stop_rule"), "target_r": pos.get("target_r"), "approved": True,
             "fill_price": str(entry), "slippage": pos.get("slippage"), "exit_time": now.strftime("%H:%M"),
@@ -203,6 +232,73 @@ class KrTrader:
         self._send(Message(f"[국장·모의] {pos['symbol']} {what} 매도", [
             f"{qty}주 {entry:,} → {fill:,}원, 손익 {pnl:+,}원 (수수료·매도세 {c['total']:,}원 포함, {pnl_r}R)",
             f"모의 장부 {self.equity():,}원"], "success" if pnl > 0 else "warn"))
+
+    # ------------------------------------------------------------ 코스닥150 갭 따라가기 (gap_follow)
+
+    def _gap_step(self, now: datetime) -> None:
+        today = now.date().isoformat()
+        if now.weekday() >= 5 or self.st.get("gap_day") == today or now < _at(now, GAP_FROM):
+            return
+        if now > _at(now, GAP_UNTIL):
+            self.st["gap_day"], self.st["gap"] = today, {"date": today, "note": "늦음 (09:10 넘어 켜짐 또는 시세 없음)"}
+            return
+        try:
+            sig = gap_signal(self.skill.bars_1m(GAP_REF), today)
+        except Exception as e:  # noqa: BLE001 — 다음 바퀴(5초 뒤)에 다시
+            self._warn("갭 시세 실패", f"{GAP_REF} 1분봉을 못 받았습니다: {e}")
+            return
+        if sig is None:
+            return  # 아직 첫 체결 전 (또는 휴장) → 09:10 까지 다시
+        self.st["gap_day"] = today  # 먼저 적는다: 도중에 죽었다 켜져도 같은 날 두 번 사지 않게
+        info = self.st["gap"] = {"date": today, "open": sig["open"], "prevClose": sig["prevClose"], "gapPct": f"{sig['gap'] * 100:.2f}"}
+        if abs(sig["gap"]) < GAP_MIN:
+            info["note"] = f"갭 {sig['gap'] * 100:+.2f}% < ±{GAP_MIN * 100:g}%, 안 삼"
+            self.save()
+            return
+        side = 1 if sig["gap"] > 0 else -1
+        sym, mult = (GAP_LONG, 2) if side > 0 else (GAP_SHORT, 1)
+        level = sig["prevClose"] + (sig["open"] - sig["prevClose"]) / 2
+        try:
+            ref, price = self.skill.price(GAP_REF), self.skill.price(sym)
+        except Exception as e:  # noqa: BLE001
+            info["note"] = f"현재가 실패: {e}"[:200]
+            self._warn("갭 시세 실패", info["note"])
+            return
+        if ref is None or price is None:
+            info["note"] = "현재가 없음"
+            return
+        if (ref <= Decimal(str(level))) if side > 0 else (ref >= Decimal(str(level))):
+            info["note"] = f"진입 전에 이미 손절선({level:,.0f}) 밖, 안 삼"
+            return
+        cfg = self.skill.config()
+        fill = sk.buy_fill(price)
+        qty = int(Decimal(int(self.st["cash"])) / (fill * (1 + Decimal(str(cfg.get("commission_rate") or 0)))))
+        buy_fee = sk.krx.trade_costs(fill, fill, qty, cfg.get("commission_rate"), 0)["buy_fee"]
+        while qty > 0 and fill * qty + buy_fee > int(self.st["cash"]):
+            qty -= 1
+            buy_fee = sk.krx.trade_costs(fill, fill, qty, cfg.get("commission_rate"), 0)["buy_fee"]
+        if qty < 1:
+            info["note"] = "모의 현금 부족"
+            return
+        stop = sk.sell_fill(Decimal(fill) * (1 - Decimal(str(mult * abs(sig["gap"]) / 2))))  # 표시·비상용 ETF 환산 손절가
+        date = now.date().isoformat()
+        oid = order_id(date, sym, 1 + sum(1 for o in self.st["orders"] if o.get("kind") == "entry"))
+        pos = {"id": oid, "symbol": sym, "name": "코스닥150 " + ("레버리지" if side > 0 else "인버스"), "date": date,
+               "entry_time": now.strftime("%H:%M"), "qty": qty, "entry": fill, "stop": stop, "target": 0, "flat_by": GAP_FLAT,
+               "risk_per_share": str(fill - stop), "max_loss": qty * (fill - stop), "setup": "gap", "sell_tax_rate": 0,
+               "stop_rule": "코스닥150 갭 절반 되돌림", "target_r": None,
+               "ref": {"symbol": GAP_REF, "level": round(level, 2), "side": side},
+               "basis": {"signal_time": sig["at"], "signal_price": sig["open"], "gap": info, "entryMode": "gap"}}
+        info.update(side="위" if side > 0 else "아래", symbol=sym, level=round(level, 2))
+        self.st["cash"] = int(self.st["cash"]) - fill * qty - buy_fee
+        self.st["positions"].append(pos)
+        self.st["orders"].append({"at": now.isoformat(timespec="seconds"), "date": date, "status": "placed", "symbol": sym,
+                                  "side": "buy", "kind": "entry", "qty": qty, "max_loss": pos["max_loss"], "stop": stop,
+                                  "order_id": oid, "paper": True})
+        self.save()
+        self._send(Message(f"[국장·모의] 갭 따라가기 {sym} {pos['name']} 매수", [
+            f"KODEX 코스닥150 시가 {sig['open']:,.0f} (전날 {sig['prevClose']:,.0f}, 갭 {sig['gap'] * 100:+.2f}%)",
+            f"{qty}주 @ {fill:,}원, 손절 = 코스닥150 {level:,.0f} 되돌리면 (ETF 환산 약 {stop:,}), {GAP_FLAT} 정리"], "info"))
 
     # ------------------------------------------------------------ 스캔 (today.py)
 
@@ -431,6 +527,8 @@ class KrTrader:
         if not closed and not self.st["positions"] and not self.st["logged"]:
             return  # 휴장이거나 후보도 없던 날
         lines = [f"{x['symbol']} {x['reason']} {int(x['pnl']):+,}원 ({x['pnl_r']}R)" for x in closed] or ["거래 없음"]
+        if (g := self.st.get("gap") or {}).get("date") == today and g.get("note"):
+            lines.append(f"갭 따라가기: {g['note']}")
         lines.append(f"탈락 후보 {len(self.st['logged'])}건 (journal 에 사유)")
         lines.append(f"모의 장부 {self.equity():,}원 (예산 {self.kt.budget_krw:,}원)")
         self._send(Message(f"[국장·모의] {today} 하루 정리", lines, "info"))
@@ -535,7 +633,9 @@ class KrTrader:
                  f"오늘 {self.st['day'] or '-'}: 진입 {sum(1 for o in self.st['orders'] if o.get('kind') == 'entry')}건, "
                  f"탈락 후보 {len(self.st['logged'])}건"]
         for p in self.st["positions"]:
-            lines.append(f"보유 {p['symbol']} {p['qty']}주 @ {int(p['entry']):,} 손절 {int(p['stop']):,} 목표 {int(p['target']):,} "
+            lines.append(f"보유 {p['symbol']} {p['qty']}주 @ {int(p['entry']):,} 손절 {int(p['stop']):,} "
+                         + (f"목표 {int(p['target']):,} " if int(p['target']) else "목표 없음 ")
+                         + 
                          f"{p['flat_by']} 정리 ({p['id']})")
         dart = "켜짐" if self.kt.dart_api_key else "꺼짐 → 진입 안 함 (DART 확인 실패로 탈락)"
         lines.append(f"주문: 모의만 (실거래 경로 없음). DART 키: {dart}")

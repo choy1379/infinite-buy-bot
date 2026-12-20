@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def kt(**kw):
-    base = dict(enabled=True, budget_krw=5_000_000, skill={}, dart_api_key="d")
+    base = dict(enabled=True, budget_krw=5_000_000, skill={}, dart_api_key="d", gap_follow=False, entry_mode="first")  # 시초 돌파 테스트
     base.update(kw)
     return KrtradeConfig(**base)
 
@@ -384,6 +384,88 @@ class KrVolumeTest(unittest.TestCase):
         self.assertEqual(_load_krtrade({"budget_krw": 1}).min_volume_x, 1.5)
         with self.assertRaises(ConfigError):
             _load_krtrade({"budget_krw": 1, "min_volume_x": -1})
+
+
+def candle(ts, o, c, v=100):
+    return {"timestamp": ts + ":00.000+09:00", "openPrice": str(o), "highPrice": str(max(o, c)), "lowPrice": str(min(o, c)),
+            "closePrice": str(c), "volume": str(v)}
+
+
+class KrGapTest(unittest.TestCase):
+    """코스닥150 갭 따라가기 (2026-12-21 사용자 결정)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.now = datetime(2026, 12, 16, 9, 1, 5)
+        self.skill = FakeSkill(self.tmp.name)
+        self.bars = [candle("2026-12-15T15:29", 10000, 10000), candle("2026-12-15T15:30", 10000, 10000),
+                     candle("2026-12-16T09:01", 10000, 10000, 0),  # 첫 체결 전: 전날 종가·거래량 0
+                     candle("2026-12-16T09:02", 10200, 10210)]
+        self.skill.bars_1m = lambda sym: list(reversed(self.bars))
+        self.notes = Notes()
+        self.eng = E.KrTrader(kt(gap_follow=True, entry_mode="none"), self.skill, self.notes, Path(self.tmp.name), clock=lambda: self.now)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_signal_skips_zero_volume_and_uses_prev_close(self):
+        sig = E.gap_signal(list(reversed(self.bars)), "2026-12-16")
+        self.assertEqual((sig["open"], sig["prevClose"]), (10200.0, 10000.0))
+        self.assertIsNone(E.gap_signal(self.bars[:3], "2026-12-16"))  # 오늘 체결 아직 없음
+
+    def test_gap_up_buys_leverage_all_cash_then_ref_stop(self):
+        self.skill.prices = {"229200": D(10190), "233740": D(20000)}
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["symbol"], p["flat_by"], p["target"], p["ref"]["level"]), ("233740", "15:18", 0, 10100.0))
+        self.assertEqual(p["qty"], 249)  # 500만원 ÷ (20,000 × 1.00015)
+        self.assertEqual(self.skill.started, 0)  # 시초 돌파 스캔 안 함
+        self.eng.tick()
+        self.assertEqual(len(self.eng.st["positions"]), 1)  # 같은 날 두 번 안 삼
+        self.skill.prices = {"229200": D(10100), "233740": D(19800)}  # 코스닥150 이 갭 절반 되돌림
+        self.eng.tick()
+        self.assertEqual(self.eng.st["positions"], [])
+        [c] = self.eng.st["closed"]
+        self.assertEqual(c["reason"], "stop")
+        self.assertEqual(c["pnl"], 249 * (19800 - 20000) - 747 - 739)  # 수수료만, ETF 매도세 없음
+
+    def test_gap_down_buys_inverse_and_flat_1518(self):
+        self.bars[-1] = candle("2026-12-16T09:02", 9800, 9790)
+        self.skill.prices = {"229200": D(9810), "251340": D(5000)}
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual(p["symbol"], "251340")
+        self.now = datetime(2026, 12, 16, 15, 18, 1)
+        self.skill.prices = {"229200": D(9700), "251340": D(5050)}
+        self.eng.tick()
+        self.assertEqual(self.eng.st["closed"][0]["reason"], "flat")
+
+    def test_small_gap_or_already_past_stop_no_buy(self):
+        self.bars[-1] = candle("2026-12-16T09:02", 10100, 10100)
+        self.skill.prices = {"229200": D(10100), "233740": D(20000)}
+        self.eng.tick()
+        self.assertEqual(self.eng.st["positions"], [])
+        self.assertIn("안 삼", self.eng.st["gap"]["note"])
+        self.eng.st["gap_day"] = None
+        self.bars[-1] = candle("2026-12-16T09:02", 10200, 10200)
+        self.skill.prices = {"229200": D(10090), "233740": D(20000)}
+        self.eng.tick()
+        self.assertEqual(self.eng.st["positions"], [])
+        self.assertIn("손절선", self.eng.st["gap"]["note"])
+
+    def test_late_start_skips_day(self):
+        self.now = datetime(2026, 12, 16, 9, 30)
+        self.skill.prices = {"229200": D(10190), "233740": D(20000)}
+        self.eng.tick()
+        self.assertEqual(self.eng.st["positions"], [])
+        self.assertIn("늦음", self.eng.st["gap"]["note"])
+
+    def test_config_defaults_and_guards(self):
+        c = _load_krtrade({"budget_krw": 1})
+        self.assertEqual((c.gap_follow, c.entry_mode), (True, "none"))
+        for bad in ({"budget_krw": 1, "entry_mode": "x"}, {"budget_krw": 1, "gap_follow": "yes"}):
+            with self.assertRaises(ConfigError):
+                _load_krtrade(bad)
 
 
 class KrStaleOpenTest(unittest.TestCase):

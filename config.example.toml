@@ -130,6 +130,11 @@ budget_krw = 5000000         # 모의 예산 (원)
 watch_sec = 5                # 손절 감시 간격(초)
 scan_sec = 300               # 스킬 today.py 스캔 간격(초)
 min_volume_x = 1.5           # 신호 봉 거래량 ≥ 시가 범위 봉 평균의 N배 (스킬 entry --min-volume-x). 0 = 안 봄
+# 코스닥150 갭 따라가기 (2026-12-21 사용자 결정, 스킬 이탈, 기본값): 09:00 KODEX 코스닥150(229200) 시가가 전날 종가 대비
+# ±1.5% 이상이면 09:01 에 위 233740(레버리지)·아래 251340(인버스 1배)를 모의 현금 전부로, 손절 229200 이 갭 절반 되돌리면,
+# 15:18 정리, 하루 1번. 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
+gap_follow = true
+entry_mode = "none"          # "none" = 스킬 시초 돌파 진입 안 함, "first" = 스킬 그대로(그 전 규칙)
 # 키 — 실제 값은 config.toml 에만 (git 에 안 올라감). 비우면 환경변수.
 toss_client_id = ""          # 시세 읽기용. 비우면 [toss] 키를 같이 씀 (vendor 시세 클라이언트는 GET 만)
 toss_client_secret = ""

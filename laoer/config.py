@@ -151,6 +151,12 @@ class KrtradeConfig:
     scan_sec: int = 300         # today.py 스캔 간격(초)
     live_orders: bool = False   # 실거래 스위치. 지금은 켜면 설정 오류 (실거래 경로 없음, 승인 전 금지)
     min_volume_x: float = 1.5   # 신호 봉 거래량 ≥ 시가 범위 봉 평균의 N배 (스킬 entry --min-volume-x). 0 = 안 봄
+    # 2026-12-21 사용자 결정 "갭따라가기로 바꿔 모의 해보자" (스킬 이탈): 코스닥150 갭 따라가기만 돈다.
+    # 09:00 KODEX 코스닥150(229200) 시가가 전날 종가 대비 ±1.5% 이상이면 09:01 에 위 233740(레버리지)·아래 251340(인버스),
+    # 손절 229200 이 갭 절반 되돌리면, 15:18 정리, 하루 1번, 모의 현금 전부. 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
+    # entry_mode "first" = 스킬 그대로(시초 돌파), "none" = 스킬 진입 안 함
+    gap_follow: bool = True
+    entry_mode: str = "none"
 
 
 @dataclass(frozen=True)
@@ -342,7 +348,23 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         watch_sec=watch,
         scan_sec=scan,
         min_volume_x=float(mv),
+        gap_follow=_kbool(kt, "gap_follow", True),
+        entry_mode=_kmode(kt),
     )
+
+
+def _kbool(kt: dict, key: str, default: bool) -> bool:
+    v = kt.get(key, default)
+    if not isinstance(v, bool):
+        raise ConfigError(f"[krtrade] {key} 는 true/false 여야 합니다: {v!r}")
+    return v
+
+
+def _kmode(kt: dict) -> str:
+    v = kt.get("entry_mode", "none")
+    if v not in ("first", "none"):
+        raise ConfigError(f"[krtrade] entry_mode 는 \"first\" 또는 \"none\" 이어야 합니다: {v!r}")
+    return v
 
 
 def _try_krtrade(raw: dict) -> tuple[KrtradeConfig | None, str | None]:

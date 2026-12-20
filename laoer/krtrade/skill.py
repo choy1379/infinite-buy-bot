@@ -276,6 +276,10 @@ class KrSkill:
         """종목명 (화면 표시용)."""
         return {s["symbol"]: s["name"] for s in self._quotes().stocks(symbols) if s.get("symbol") and s.get("name")}
 
+    def bars_1m(self, symbol: str) -> list[dict]:
+        """최근 1분봉 200개 (토스 원본, 최신순). 갭 따라가기 신호용."""
+        return self._quotes().candles(symbol, "1m", 200)[0]
+
     def price(self, symbol: str) -> Decimal | None:
         for q in self._quotes().prices([symbol]):
             if q.get("symbol") == symbol and q.get("lastPrice") not in (None, ""):
