@@ -322,6 +322,24 @@ def _krtrade_watch(w, day) -> dict | None:
             "scanSec": sec if isinstance(sec, int) and 0 <= sec < 86400 else None, "items": items}
 
 
+def paper_lab_public(state_dir, dt) -> list:
+    """모의 실험실(state-paper/<이름>) 결과: 거래 수·승·패·누적 손익 %(장부 대비)만. $ 금액·종목은 안 냄. 폴더가 없거나 못 읽으면 건너뜀."""
+    out = []
+    try:
+        base, budget = Path(state_dir).parent / "state-paper", Decimal(str(dt.budget_usd))
+        for d in sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() and budget > 0 else []:
+            try:
+                led = json.loads((d / "daytrade.json").read_text(encoding="utf-8")).get("paper") or {}
+                pnls = [Decimal(t["pnl"]) for t in led.get("trades") or []]
+            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
+                continue
+            out.append({"name": d.name, "trades": len(pnls), "wins": sum(1 for x in pnls if x > 0),
+                        "pct": str((sum(pnls) / budget * 100).quantize(Decimal("0.01")))})
+    except (OSError, ArithmeticError, AttributeError):
+        pass
+    return out
+
+
 def krtrade_public(state_dir, kt) -> dict | None:
     """국장 단타 공개 상태 (미장 daytradeLog 와 따로, 섞지 않음). 금액·수량·가격 없이 종목·시각(한국)·사유·R·근거(%)만.
     지금 화면(픽셀 오피스 포함)은 아직 안 그린다: 나중에 서울 팀을 붙일 때 이 키만 읽으면 된다."""
@@ -551,6 +569,7 @@ def build_payload(
         "daytrade": bool(getattr(cfg, "daytrade", None) and cfg.daytrade.enabled),  # 단타 탭을 보일지만 (금액은 secret)
         "daytradeLog": daytrade_public(cfg.run.state_dir, getattr(cfg, "daytrade", None)),  # 금액 없는 단타 기록 (복기용)
         "krtradeLog": krtrade_public(cfg.run.state_dir, getattr(cfg, "krtrade", None)),  # 국장 단타 (모의, 금액 없음). 미장과 따로
+        "paperLab": paper_lab_public(cfg.run.state_dir, getattr(cfg, "daytrade", None)),  # 모의 실험실 (% 만)
         "updatedAt": now.isoformat(),
         "mode": bot.mode_label(),
         "splits": cfg.params.splits,

@@ -62,6 +62,14 @@
       ${s ? `<p class="muted" style="margin:8px 0 0;font-size:0.85rem">사기 직전 AI 의견: ${s.n}건 중 ${s.hits}건 맞음 (진입 ${av(s.go)} · 보류 ${av(s.skip)}) · 의견만 내고 매매는 규칙대로 · 진입 의견은 이익, 보류 의견은 손실·본전이면 맞음${s.n < s.minSamples ? ' · 표본 부족' : ''}</p>` : ''}</section>`;
   }
 
+  // 모의 실험실 카드: 가상 장부 대비 누적 손익 % 만 (금액·종목 없음). 폴더가 없으면 카드 숨김
+  const PAPER_LAB = { retest: '되돌림 (retest)', lasthour: '마지막 1시간 (lasthour)' };
+  function paperLabHtml() {
+    const P = (data && data.paperLab) || [];
+    if (!P.length) return '';
+    return `<section class="card"><h2>모의 실험실 <small class="muted">가상 장부 · 수수료 0.1% 포함 · 실전 아님</small></h2>${P.map(x => `<p style="margin:4px 0">${esc(PAPER_LAB[x.name] || x.name)}: ${x.trades ? `${x.trades}건 · ${x.wins}승 · 누적 <b class="mono ${sign(x.pct)}">${pct(x.pct, 1)}</b>` : '<span class="muted">아직 체결이 없어요</span>'}</p>`).join('')}</section>`;
+  }
+
   // J 없이 부르면 미장 공개 journal. 국장은 (krtradeLog.journal, true): 시각은 서울 그대로, 거래량 기록은 없음
   // laoer/daytrade/journal.py recaps() 와 같은 계산 (모의 줄만)
   function paperRecaps(rows) {
@@ -345,7 +353,7 @@
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
       const market = dtMarketNow();
-      dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml + recentL + recapCard + skippedCard : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}${infraHtml()}
+      dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml + recentL + recapCard + skippedCard : `${officeHtml(L, null, W, wout)}${debateHtml(L, null)}${infraHtml()}${paperLabHtml()}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
@@ -373,7 +381,7 @@
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}</section>`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
     const market = dtMarketNow();
-    dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml + recentV + recapCard + skippedCard : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}${infraHtml()}
+    dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml + recentV + recapCard + skippedCard : `${officeHtml(L, v, W, wout)}${debateHtml(L, v)}${infraHtml()}${paperLabHtml()}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
