@@ -16,6 +16,24 @@ class UploadTradeLogs(unittest.TestCase):
             self.assertFalse(u.has_secret(ok))
             self.assertTrue(u.has_secret(bad))
 
+    def test_order_id_passes_but_tokens_blocked(self):
+        oid = "1aB2" * 7 + "cD3" + "_" + "eF4g" * 13 + "H5"  # 가짜 주문번호 (31_54 모양)
+        self.assertEqual([len(x) for x in oid.split("_")], [31, 54])
+        cases = {
+            f"[INFO] 233740 진입 주문 접수: 지정가 4780 × 209주, 주문 {oid}, 제한 20초\n": False,
+            f'{{"order_id": "{oid}", "entry_order_id": "{oid}", "symbol": "233740"}}\n': False,
+            f"주문 {oid} Authorization: Bearer x\n": True,  # 주문번호가 있어도 다른 비밀은 잡음
+            "token " + "Zx9" * 15 + "\n": True,  # 밑줄 없는 긴 값
+            "ghp_" + "a1B2" * 9 + "\n": True,  # 다른 모양의 밑줄 값
+            oid + "X\n": True,  # 모양이 조금이라도 다르면 그대로 잡음
+            "https://discord.com/api/webhooks/1/abc\n": True,
+        }
+        with tempfile.TemporaryDirectory() as d:
+            for i, (text, want) in enumerate(cases.items()):
+                f = Path(d, str(i))
+                f.write_text(text, encoding="utf-8")
+                self.assertEqual(u.has_secret(f), want, i)
+
 
     def test_logs_gzipped_old_kept_and_problems_alerted(self):
         import gzip

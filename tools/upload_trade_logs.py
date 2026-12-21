@@ -26,10 +26,14 @@ LOGS = (("daytrade.log.", "us"), ("krtrade.log.", "kr"))  # 날짜가 붙은 것
 SECRET = re.compile(r"(?i)bearer\s+\S|authorization|api[_-]?key|secret|password|passwd|webhook|access[_-]?token|refresh[_-]?token"
                     r"|discord(?:app)?\.com/api|[A-Za-z0-9_\-]{40,}")
 
+# 토스 주문번호(영숫자 31자 _ 54자)는 비밀이 아니라 검사 전에 뺀다. 다른 비밀 규칙은 그대로.
+# shortcut: 이 모양만 뺌, 토스가 주문번호 모양을 바꾸면 그 파일은 다시 건너뛰고 알림이 옴 → 그때 모양 추가
+ORDER_ID = re.compile(r"(?<![A-Za-z0-9_\-])[A-Za-z0-9]{31}_[A-Za-z0-9]{54}(?![A-Za-z0-9_\-])")
+
 
 def has_secret(path: Path) -> bool:
     with open(path, encoding="utf-8", errors="replace") as f:
-        return any(SECRET.search(line) for line in f)
+        return any(SECRET.search(ORDER_ID.sub(" ", line)) for line in f)
 
 
 PROBLEMS: list[str] = []  # 알림으로 보낼 줄 (파일 이름·사유만, 내용·비밀 없음)
