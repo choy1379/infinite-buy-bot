@@ -1686,9 +1686,13 @@ class DayTrader:
         self._outage_note()
 
     def _outage_note(self) -> None:
-        syms = {p.symbol for p in self.positions} | {p.ref_symbol for p in self.positions if p.ref_symbol}
-        bad = sorted(s for s in {*self._ref_fail, *getattr(self.broker, "_fail_since", {})} if s in syms)
         now = self.clock()
+        live = [p for p in self.positions if not self._quiet(p, now)]  # 밤샘 대기는 가격을 안 읽으니 남은 실패 기록으로 판정하지 않음
+        if not live:  # 감시할 게 없으면 '감시 정상' 이라 하지 않고 조용히 리셋
+            self._outage = Outage()
+            return
+        syms = {p.symbol for p in live} | {p.ref_symbol for p in live if p.ref_symbol}
+        bad = sorted(s for s in {*self._ref_fail, *getattr(self.broker, "_fail_since", {})} if s in syms)
         ev = self._outage.update(bool(bad), now)
         if ev and ev[0] == "long":
             self._send(Message("[단타] ⚠️ 토스 가격 1분 넘게 실패", [

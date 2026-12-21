@@ -198,6 +198,9 @@ class KrTrader:
         self._outage_note(failed, now, told)  # 예외로 끝난 바퀴는 복구로 치지 않음
 
     def _outage_note(self, failed: bool, now: datetime, told: bool) -> None:
+        if not self.st["positions"]:  # 감시할 게 없으면 '감시 정상' 이라 하지 않고 조용히 리셋
+            self._outage = Outage()
+            return
         ev = self._outage.update(failed, now, told)
         if ev and ev[0] == "long":
             self._send(Message("[국장] ⚠️ 토스 시세 1분 넘게 실패", [
