@@ -14,7 +14,7 @@ REASON_MAX = 200
 REVIEW_MAX = 1500
 NOTE_MAX = 300
 EXIT_LABELS = {"target": "목표 도달", "stop": "손절", "flat": "장 마감 전 청산", "manual": "전량 매도 명령",
-               "open": "다음 거래일 시가 매도"}
+               "open": "다음 거래일 시가 매도", "gapday": "갭 날이라 먼저 매도"}
 
 
 def usd(v) -> str:
@@ -81,6 +81,8 @@ def basis_line(b: dict | None) -> str:
                 f"전날 MACD {'위' if int(b.get('macd') or 0) > 0 else '아래'} · 손절 SOXX {usd(b.get('refStop'))} "
                 f"{'이하' if up else '이상'} (갭 절반 되돌림) · 15:58 정리 · "
                 f"{'스킬 위험 한도' if b.get('riskLimits') else '장부 현금 전부'}")
+    if b.get("entryMode") == "tqqq":
+        return f"근거 QQQ 전날 {float(b.get('movePct') or 0):+.2f}% (-2% 이하) · 200일 평균 {usd(b.get('sma200'))} 위 · 갭 신호 없는 날"
     if b.get("entryMode") == "lasthour":
         return " · ".join([f"근거 {b.get('bar', '')} 봉 종가 {usd(b.get('close'))} · 시가 대비 +{b.get('movePct')}% · "
                            f"그날 고가 {usd(b.get('orHigh'))} 대비 {b.get('pctOver')}% · 저가 {usd(b.get('orLow'))}",
@@ -99,6 +101,8 @@ def entry_msg(symbol: str, qty: int, price, stop, target, risk, ai_reason: str |
     if Decimal(str(target)) > 0:
         title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 {usd(stop)} · 목표 {usd(target)} "
                  f"(지면 -{usd(risk)} · 이기면 +{usd((Decimal(str(target)) - Decimal(str(price))) * qty)})")
+    elif (basis or {}).get("entryMode") == "tqqq":  # 모의 gap_tqqq: 손절·목표 없음
+        title = f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 없음 · 5거래일째 15:58 정리 (갭 날이면 먼저 팜)"
     elif (basis or {}).get("entryMode") == "gap":  # 갭 따라가기: 손절은 SOXX 기준, 목표 없음, 15:58 정리
         title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 SOXX {usd(basis.get('refStop'))} "
                  f"(환산 {usd(stop)}, 지면 약 -{usd(risk)}) · 15:58 정리")

@@ -1,0 +1,34 @@
+# 모의 실험실: 갭 규칙 + TQQQ 반등 5일 보유 (한 장부 갭 우선, 2026-12-22 사용자 결정)
+# 근거·정의: market-data scripts/analysis-gap-complement-2026-12-22.py · results/analysis-gap-complement-2026-12-22.txt (커밋 613bdf0)
+#   갭 규칙 = 실전과 같음 (09:30 SOXX 갭 ±2% + 전날 MACD 같은 방향 → 09:31 SOXL/SOXS, 갭 절반 되돌림 손절, 15:58 정리, 장부 현금 전부)
+#   갭 신호 없는 날 = QQQ 전날 -2% 이하이고 200일 평균 위면 TQQQ 를 장부 현금 전부로, 5거래일째 15:58 정리. 갭 날엔 든 TQQQ 를 먼저 팜.
+# 실전 설정(../config.toml)을 그대로 읽고 아래 차이만 겹쳐 씀. 비밀 값은 복사하지 않는다. 시세 조회만 (laoer/daytrade/papertoss.py).
+# 실행: paper-lab.ps1 start gaptqqq   (py -3 -m laoer -c paper-lab\gaptqqq.toml daytrade)
+[base]
+path = "../config.toml"
+
+[paper]
+name = "gaptqqq"
+min_gap_sec = 3
+yield_gap_sec = 10
+
+[run]
+state_dir = "../state-paper/gaptqqq"
+
+[daytrade]
+enabled = true
+dry_run = true
+entry_mode = "none"
+gap_follow = true
+gap_risk_limits = false    # 장부 현금 전부 (백테스트와 같게)
+gap_tqqq = true
+budget_usd = 7200          # 가상 $7,200 하나 (갭·TQQQ 같이 씀)
+stop_equity_pct = 0        # 백테스트엔 장부 정지가 없다 (실전 80% 정지 끔)
+paper_fee_pct = 0.1
+entry_timeout_sec = 120
+watch_sec = 5
+fast_watch_n = 0
+reserve_tecl = false
+
+[daytrade.ai]
+enabled = false

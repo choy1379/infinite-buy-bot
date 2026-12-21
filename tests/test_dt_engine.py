@@ -2056,3 +2056,105 @@ class GapEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         self.at(et(9, 31, 5))
         p = pos1(eng)
         self.assertEqual((p.symbol, p.ref_symbol, D(p.ref_stop)), ("SOXL", "SOXX", D("101.5")))
+
+
+DAYS = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22"]
+
+
+def daily_rows(last: str, closes: list[float]):
+    """closes 를 last 날짜로 끝나는 날짜에 붙인 일봉 [(날짜, 종가, 수정종가)] (달력일 간격, 날짜만 오름차순이면 됨)."""
+    d0 = datetime.fromisoformat(last).date()
+    return [((d0 - timedelta(days=len(closes) - 1 - i)).isoformat(), c, c) for i, c in enumerate(closes)]
+
+
+class GapTqqqTest(unittest.TestCase):
+    """모의 gap_tqqq: 갭 없는 날 QQQ 전날 -2% 이하·200일선 위면 TQQQ 장부 전부 → 5거래일째 15:58, 갭 날엔 먼저 팔고 갭 거래."""
+    setUp, make, at = EngineTest.setUp, EngineTest.make, EngineTest.at
+
+    def day(self, i):  # DAYS[i] 를 오늘로: 달력·SOXX/QQQ 일봉(전날까지)
+        prev, today, nxt = DAYS[i - 1], DAYS[i], DAYS[i + 1]
+        z = lambda d, h: f"{d}T{h}:00Z"
+        self.toss.calendar = {"previousBusinessDay": sess(prev, z(prev, "14:30"), z(prev, "21:00")),
+                              "today": sess(today, z(today, "14:30"), z(today, "21:00")),
+                              "nextBusinessDay": sess(nxt, z(nxt, "14:30"), z(nxt, "21:00"))}
+        self.toss.candles = [{"timestamp": f"{today}T23:30:00+09:00", "openPrice": str(self.soxx_open)}]
+        soxx = daily_rows(prev, [20 + 0.5 * i for i in range(80)])  # 오르는 중: MACD 위, 마지막 종가 59.5
+        qqq = daily_rows(prev, [100.0] * 248 + self.qqq_tail)
+        self.skill.gap_daily = lambda sym="SOXX": qqq if sym == "QQQ" else soxx
+        return int(today[-2:])
+
+    def go(self, i, h=9, m=31, s=5):
+        d = self.day(i)
+        self.at(et(9, 0, day=d))
+        return self.at(et(h, m, s, day=d))
+
+    def setup_eng(self):
+        self.soxx_open, self.qqq_tail = 59.6, [110.0, 107.5]  # 갭 +0.17% (신호 없음) · QQQ 전날 -2.27%, 200일선(≈100.1) 위
+        self.toss.prices.update({"SOXX": D("59.6"), "TQQQ": D("50"), "SOXL": D("30")})
+        return self.make(extra='entry_mode="none"\ngap_follow=true\ngap_tqqq=true\nstop_equity_pct=0\n')
+
+    def test_buys_whole_ledger_quiet_then_sells_day5_1558(self):
+        eng = self.setup_eng()
+        self.go(1)
+        p = pos1(eng)
+        self.assertEqual((p.symbol, p.qty, p.entry, p.stop, p.target), ("TQQQ", 88, D("50.10"), D("0"), D("0")))  # 4440×0.997÷50.10
+        self.assertEqual(p.basis["holdFrom"], "2026-12-15")
+        self.assertTrue(any("5거래일째 15:58" in t for t in self.cap.titles()))
+        n = len(self.toss.calls)
+        self.at(et(14, 0, day=15))
+        self.assertEqual(len(self.toss.calls), n)  # 손절 없음: 산 뒤 가격 감시 안 함
+        self.qqq_tail = [110.0, 100.0]  # 들고 있는 동안 온 신호는 무시 (연장·추가 매수 없음)
+        for i in (2, 3):
+            self.go(i)
+            self.at(et(15, 59, day=int(DAYS[i][-2:])))
+        self.make(extra='entry_mode="none"\ngap_follow=true\ngap_tqqq=true\nstop_equity_pct=0\n')  # 보유 중 재시작
+        eng = self.eng
+        self.go(4)
+        self.at(et(15, 59, day=18))
+        self.assertEqual([p.symbol for p in eng.positions], ["TQQQ"])  # 4일째는 안 판다
+        self.toss.prices["TQQQ"] = D("55")
+        self.go(5)
+        self.assertEqual(datetime.fromisoformat(pos1(eng).flat_by), et(15, 58, day=21))
+        self.at(et(15, 57, 55, day=21))
+        self.assertEqual(len(eng.positions), 1)
+        self.at(et(15, 58, day=21))
+        self.assertEqual(eng.positions, [])
+        t = eng.ledger.trades[-1]
+        self.assertEqual((t["symbol"], t["reason"], t["exit"]), ("TQQQ", "flat", "55.00"))
+        self.assertEqual(len(eng.ledger.trades), 1)
+
+    def test_gap_day_sells_tqqq_first_then_gap_uses_all_cash(self):
+        eng = self.setup_eng()
+        self.go(1)
+        self.assertEqual(pos1(eng).symbol, "TQQQ")
+        self.soxx_open = 61.5  # 전날 종가 59.5 대비 +3.4%, MACD 위 → SOXL
+        self.toss.prices.update({"SOXX": D("61.5"), "TQQQ": D("52")})
+        self.go(2)
+        self.assertEqual([p.symbol for p in eng.positions], ["SOXL"])
+        sold = eng.ledger.trades[-1]
+        self.assertEqual((sold["symbol"], sold["reason"], sold["exit"]), ("TQQQ", "gapday", "52.00"))
+        self.assertEqual(pos1(eng).qty, int(eng.ledger.equity() * D("0.997") / D("30.06")))  # TQQQ 판 돈까지 장부 전부
+        self.assertEqual([e[0] for e in self.broker.entered], ["TQQQ", "SOXL"])  # 갭 날엔 TQQQ 새로 안 삼
+
+    def test_no_signal_no_buy(self):
+        eng = self.setup_eng()
+        self.qqq_tail = [110.0, 108.0]  # -1.8%
+        self.go(1)
+        self.assertEqual(eng.positions, [])
+        self.assertEqual(eng.state["day"]["tqqq"]["buy"], False)
+
+    def test_signal_boundary_and_200_day_filter(self):
+        from laoer.daytrade.skill import tqqq_signal
+        rows = lambda tail: daily_rows("2026-12-14", [100.0] * 248 + tail)
+        self.assertTrue(tqqq_signal(rows([110.0, 107.8]), "2026-12-15")["buy"])        # -2.0% 경계 포함
+        self.assertFalse(tqqq_signal(rows([110.0, 107.9]), "2026-12-15")["buy"])       # -1.9%
+        self.assertFalse(tqqq_signal(rows([100.0, 98.0]), "2026-12-15")["buy"])        # -2% 지만 200일 평균(≈100) 아래
+        self.assertEqual(tqqq_signal(rows([110.0, 107.8]) + [("2026-12-15", 1.0, 1.0)], "2026-12-15")["prevDate"], "2026-12-14")
+        with self.assertRaises(ValueError):
+            tqqq_signal(rows([1.0])[-150:], "2026-12-15")
+
+    def test_live_config_cannot_turn_it_on(self):
+        from laoer.config import ConfigError, _load_daytrade
+        with self.assertRaises(ConfigError):
+            _load_daytrade({"enabled": True, "dry_run": False, "entry_mode": "none", "gap_follow": True, "gap_tqqq": True})
+        self.assertFalse(self.make(extra='entry_mode="none"\ngap_follow=true\n').dt.gap_tqqq)  # 기본 꺼짐

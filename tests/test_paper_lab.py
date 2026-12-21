@@ -222,6 +222,14 @@ class ConfigOverlayTests(unittest.TestCase):
         self.assertTrue(cfg.daytrade.gap_follow)
         self.assertIsNotNone(cfg.kakao)
 
+    def test_gaptqqq_lab_file_loads_as_paper_gap_plus_tqqq(self):
+        text = (Path(__file__).resolve().parents[1] / "paper-lab" / "gaptqqq.toml").read_text(encoding="utf-8")
+        cfg = self.paper(text.replace('"../state-paper/gaptqqq"', '"gaptqqq"'))
+        d = cfg.daytrade
+        self.assertEqual((cfg.paper.name, d.dry_run, d.gap_follow, d.gap_tqqq, d.entry_mode, d.gap_risk_limits, d.stop_equity_pct, d.budget_usd),
+                         ("gaptqqq", True, True, True, "none", False, 0, 7200))
+        self.assertFalse(d.ai.enabled)
+
     def test_unsafe_overlays_refuse_to_start(self):
         for text, why in (
             (PAPER.replace('state_dir = "retest"', 'state_dir = "../state"'), "state-paper"),

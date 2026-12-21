@@ -124,6 +124,9 @@ class DaytradeConfig:
     # market-data analysis-soxl-daytrade-1m-2026-12-20.txt, analysis-lasthour-gap-mix-2026-12-20.txt
     gap_follow: bool = False
     gap_risk_limits: bool = False
+    # 모의 전용 (2026-12-22 사용자 결정, dry_run 만): 갭 신호 없는 날 QQQ 전날 -2% 이하·200일선 위면 TQQQ 를 장부 현금 전부로 사서
+    # 5거래일째 15:58 정리, 갭 날엔 들고 있던 TQQQ 를 먼저 팔고 갭 거래 (한 장부 갭 우선). 근거 market-data analysis-gap-complement-2026-12-22
+    gap_tqqq: bool = False
 
     def limits(self):
         from .daytrade.skill import Limits  # 지연 import: 순환 방지
@@ -297,12 +300,15 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         retest_until=rut,
         gap_follow=_bool(dt, "gap_follow", False),
         gap_risk_limits=_bool(dt, "gap_risk_limits", False),
+        gap_tqqq=_bool(dt, "gap_tqqq", False),
         paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:
         raise ConfigError("[daytrade] budget_usd 는 0보다 커야 합니다.")
     if cfg.paper_fee_pct < 0:
         raise ConfigError("[daytrade] paper_fee_pct 는 0 이상이어야 합니다.")
+    if cfg.gap_tqqq and not (cfg.dry_run and cfg.gap_follow and cfg.entry_mode == "none"):
+        raise ConfigError("[daytrade] gap_tqqq 는 모의 전용: dry_run = true, gap_follow = true, entry_mode = \"none\" 일 때만.")
     return cfg
 
 
@@ -438,8 +444,9 @@ def _overlay_paper(raw: dict, here: Path) -> tuple[dict, PaperLab]:
     over["run"] = {**over.get("run", {}), "state_dir": str(mine), "dry_run": True}
     merged = _merge(base, over)
     dt = merged.get("daytrade")
-    if not isinstance(dt, dict) or dt.get("dry_run") is not True or dt.get("gap_follow"):
-        raise ConfigError("모의 설정의 [daytrade] 는 dry_run = true 이고 gap_follow = false 여야 합니다 (갭 규칙은 실전만).")
+    if not isinstance(dt, dict) or dt.get("dry_run") is not True or (dt.get("gap_follow") and not dt.get("gap_tqqq")):
+        raise ConfigError("모의 설정의 [daytrade] 는 dry_run = true 이고 gap_follow = false 여야 합니다 "
+                          "(갭 규칙은 실전만, gap_tqqq 조합 모의만 예외).")
     n = merged.setdefault("notify", {})
     n["kakao"] = {}  # 카카오 끔 (토큰도 state_dir 기준이라 꼬일 수 있음)
     d = dict(n.get("discord") or {})

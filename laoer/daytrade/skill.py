@@ -203,6 +203,18 @@ def gap_signal(daily: list[tuple[str, float, float]], today: str, open_: float) 
             "level": pc * (1 + g / 2)}
 
 
+def tqqq_signal(daily: list[tuple[str, float, float]], today: str) -> dict:
+    """모의 전용 TQQQ 반등 (market-data analysis-gap-complement-2026-12-22.py 의 'QQQ 전날 -2% 이하 반등(200일선 위)').
+    daily = QQQ [(뉴욕 날짜, 종가, 수정종가)]. 오늘 전 행의 수정종가로: 전날 수익률 ≤ -2% 이고 전날 수정종가 > 200일 평균(전날 포함)이면 buy.
+    -> {buy, prevRet, sma200, prevDate}"""
+    rows = [r for r in daily if r[0] < today]
+    if len(rows) < 201:
+        raise ValueError(f"QQQ 일봉이 {len(rows)}개뿐 (201개 이상 필요)")
+    ac = [r[2] for r in rows]
+    ret, sma = ac[-1] / ac[-2] - 1, sum(ac[-200:]) / 200
+    return {"buy": ret <= -0.02 and ac[-1] > sma, "prevRet": ret, "sma200": sma, "prevDate": rows[-1][0]}
+
+
 def parse_daily(chart: dict) -> list[tuple[str, float, float]]:
     """야후 일봉 chart 응답 → [(뉴욕 날짜, 종가, 수정종가)]. 빈 값(휴장·장중 미확정)은 뺀다."""
     r = chart["chart"]["result"][0]

@@ -45,7 +45,7 @@ from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, 
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import (GAP_LONG, GAP_MIN, GAP_REF, GAP_SHORT, LASTHOUR_SLOT, ExitPlan, Hit, Skill, SkillError, gap_signal,
-                    lasthour_pick, retest_check, to_ny)
+                    lasthour_pick, retest_check, to_ny, tqqq_signal)
 from . import journal as J
 from .. import aigate
 from .tuning import propose_week, record_change
@@ -86,6 +86,9 @@ GAP_FLAT_BEFORE_CLOSE = timedelta(minutes=2)  # 갭 따라가기 정리 시각 =
 GAP_AT = timedelta(minutes=1)          # 개장 + 1분 (09:30 1분봉이 닫힌 때)
 GAP_OPEN_TRIES = 6                     # 토스 09:30 1분봉을 5초 간격으로 이만큼 찾는다
 GAP_FEE_ROOM = Decimal("0.997")        # 스위치 꺼짐(장부 현금 전부): 수수료 몫을 남겨 토스가 잔액 부족으로 거절하지 않게
+# 모의 전용 gap_tqqq (2026-12-22): 갭 없는 날 QQQ 전날 -2% 이하·200일선 위 → TQQQ 장부 현금 전부, 5거래일째 15:58 정리, 갭 날엔 먼저 팜.
+# 백테스트(시가 매수·종가 매도·갭 날 시가 매도)와 다른 점: 매수·갭 날 매도는 09:31 갭 판단 뒤 호가, 5일째는 15:58 호가.
+TQQQ, TQQQ_REF, TQQQ_HOLD = "TQQQ", "QQQ", 5
 GAP_ETF_X = 3                          # SOXL·SOXS 는 SOXX 의 3배: 손절선을 ETF 값으로 환산 (크기·기록용)
 OPEN_SELL_DELAY = timedelta(seconds=10)  # 다음 거래일 개장 뒤 이만큼 지나 시장가 매도 (시계 차이 여유)
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
@@ -567,6 +570,11 @@ class DayTrader:
         self.state["day"] = {"date": w.date, "close": _iso(w.close), "flat_by": _iso(w.flat_by), "entries": [],
                              "skipped": [], "watchlist": None, "universe_tried": False, "last_bar": None,
                              "reviewed": False}
+        seen = self.state.get("sessions_seen") or []
+        for p in self.positions:  # gap_tqqq: 산 날을 1일째로 세어 5일째면 그날 15:58 에 판다
+            frm = (p.basis or {}).get("holdFrom") if (p.basis or {}).get("entryMode") == "tqqq" else None
+            if frm and 1 + sum(1 for d in seen if frm <= d < w.date) >= TQQQ_HOLD:
+                p.flat_by = _iso(w.close - GAP_FLAT_BEFORE_CLOSE)
         self.save()
         for n in notes:
             self._send(Message(n, [], "info"))
@@ -994,6 +1002,8 @@ class DayTrader:
                  {1: GAP_LONG, -1: GAP_SHORT}.get(sig["side"], "신호 없음"))
         if prev and sig["prevDate"] != prev:  # 야후 일봉이 전날 장을 아직 안 실었다: 그저께 종가로 갭을 재면 안 됨
             return self._skip(GAP_REF, f"갭 따라가기: 야후 일봉 마지막 {sig['prevDate']} ≠ 전 거래일 {prev}")
+        if self.dt.gap_tqqq:
+            self._tqqq_step(w, sig["side"], prev)
         if not sig["side"]:
             why = f"갭 {sig['gap'] * 100:+.2f}% (기준 ±2% 미만)" if abs(sig["gap"]) < GAP_MIN else \
                 f"갭 {sig['gap'] * 100:+.2f}% 와 전날 MACD 방향({'위' if sig['macd'] > 0 else '아래'})이 달라"
@@ -1046,6 +1056,53 @@ class DayTrader:
                  "riskLimits": self.dt.gap_risk_limits}
         # 정리·손절 감시 끝 = 마감 2분 전 (2026-12-20 사용자 결정, 백테스트 15:57~15:59 정리가 거의 같아 재시도 여유를 둠). 다른 진입 방식은 그대로 15:55
         self._enter(sym, qty, replace(plan, target=ZERO), replace(w, flat_by=w.close - GAP_FLAT_BEFORE_CLOSE), None, basis)
+
+    def _tqqq_step(self, w: Window, side: int, prev: str | None) -> None:
+        """gap_tqqq (모의 전용): 갭 날이면 든 TQQQ 를 먼저 판다 (그 현금으로 갭 거래, 새로 안 삼).
+        갭 없는 날·TQQQ 없음이면 QQQ 신호를 보고 장부 현금 전부로 산다. 든 동안 온 신호는 무시 (보유 연장 없음)."""
+        held = [p for p in self.positions if (p.basis or {}).get("entryMode") == "tqqq"]
+        if side:
+            for p in held:
+                try:
+                    price = self.broker.flatten(p, "gapday")
+                except (BrokerError, TossError) as e:
+                    self._notify_error(e, f"{p.symbol} 청산 실패: ")
+                    continue
+                finally:
+                    self.save()
+                self._close(p, "gapday", price)
+            return
+        if held or self.unsettled():
+            return
+        try:
+            sig = tqqq_signal(self._guarded(self.skill.gap_daily, TQQQ_REF), w.date)
+        except (SkillError, ValueError) as e:
+            return self._skip(TQQQ, f"TQQQ 반등: {e}")
+        self.state["day"]["tqqq"] = {"prevRetPct": f"{sig['prevRet'] * 100:.2f}", "buy": sig["buy"], "prevDate": sig["prevDate"]}
+        self.save()
+        log.info("TQQQ 반등: QQQ 전날(%s) %+.2f%% · 200일 평균 %.2f → %s", sig["prevDate"], sig["prevRet"] * 100, sig["sma200"],
+                 "매수" if sig["buy"] else "신호 없음")
+        if prev and sig["prevDate"] != prev:
+            return self._skip(TQQQ, f"TQQQ 반등: 야후 QQQ 일봉 마지막 {sig['prevDate']} ≠ 전 거래일 {prev}")
+        if not sig["buy"]:
+            return
+        try:
+            price = self.toss.price(TQQQ)
+        except Exception as e:  # noqa: BLE001
+            return self._skip(TQQQ, f"토스 현재가 조회 실패: {e}"[:300])
+        limit = (price * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
+        qty = int(self.cash() * GAP_FEE_ROOM / limit)
+        if qty <= 0:
+            return self._skip(TQQQ, f"현금 부족 ({M.usd(self.cash())})")
+        plan = ExitPlan(TQQQ, limit, ZERO, ZERO, ZERO, date=w.date, stop_rule="none")
+        basis = {"bar": "09:30", "entryMode": "tqqq", "holdFrom": w.date, "target": "5d", "stopRule": "none",
+                 "movePct": f"{sig['prevRet'] * 100:.2f}", "sma200": f"{sig['sma200']:.2f}"}
+        # 정리 시각은 _new_day 가 5거래일째에 그날 15:58 로 바꾼다. 그 전까지는 손절·목표 없이 대기 (멀리 둔 값)
+        self._enter(TQQQ, qty, plan, replace(w, flat_by=w.close + timedelta(days=30)), None, basis)
+        for p in self.positions:  # 손절이 없으니 산 뒤로 가격 감시도 안 함 (토스 호출 아낌): 정리 시각까지 대기
+            if (p.basis or {}).get("entryMode") == "tqqq":
+                p.stop_until = p.opened
+        self.save()
 
     def _ref_stopped(self, pos: Position) -> bool:
         """갭 따라가기 포지션: SOXX 가 손절선을 넘었나. 가격을 못 읽으면 False (다음 감시에 다시, 60초 넘으면 경고)."""
@@ -1832,7 +1889,7 @@ class DayTrader:
 
     def _close(self, pos: Position, reason: str, price: Decimal) -> None:
         price = Decimal(str(price))
-        if reason == "flat" and pos.stop_until and _t(pos.stop_until) < _t(pos.flat_by):
+        if reason == "flat" and pos.stop_until and _t(pos.stop_until) < _t(pos.flat_by) and (pos.basis or {}).get("entryMode") != "tqqq":
             reason = "open"  # 밤샘 보유를 다음 거래일 시가에 판 것
         gross = (price - pos.entry) * pos.qty
         if self.paper:  # 모의: 매수·매도 금액에 paper_fee_pct(한쪽 %) 씩

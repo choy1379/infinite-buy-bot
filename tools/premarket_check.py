@@ -4,7 +4,7 @@
 
 us = 뉴욕 09:25 (서머타임 따라감: 스케줄러가 22:25·23:25 KST 둘 다 부르고, 뉴욕 시각이 09:15~09:45 일 때만 점검) / kr = 08:55 KST.
 거래일이 아니면 조용히 끝. 이상이 있을 때만 `py -m laoer notify` (--level error) 로 알리고, 정상이면 아무것도 안 보낸다. 종료 코드 1 = 이상 있음.
-점검: 봇 5개 프로세스 · 그 시장 설정이 기대값과 같은지 · TECL 매수 꺼짐 · 토스 시세 한 번 조회 · 최근 로그의 SSL 오류·Traceback.
+점검: 봇 6개 프로세스 · 그 시장 설정이 기대값과 같은지 · TECL 매수 꺼짐 · 토스 시세 한 번 조회 · 최근 로그의 SSL 오류·Traceback.
 알림·출력에는 비밀 값을 싣지 않는다 (설정 키 이름·기대값·실제값과 예외 이름만).
 """
 from __future__ import annotations
@@ -34,6 +34,7 @@ BOTS = (
     ("국장 단타", "krtrade.pid", ("laoer", "krtrade"), ()),
     ("모의 retest", "../state-paper/retest/daytrade.pid", ("laoer", "paper-lab", "retest"), ()),
     ("모의 lasthour", "../state-paper/lasthour/daytrade.pid", ("laoer", "paper-lab", "lasthour"), ()),
+    ("모의 gaptqqq", "../state-paper/gaptqqq/daytrade.pid", ("laoer", "paper-lab", "gaptqqq"), ()),
 )
 LOG_MINUTES = 60
 BAD_LOG = re.compile(r"SSL|Traceback")
