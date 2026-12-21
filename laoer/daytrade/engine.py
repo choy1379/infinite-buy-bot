@@ -574,7 +574,7 @@ class DayTrader:
         for p in self.positions:  # gap_tqqq: 산 날을 1일째로 세어 5일째면 그날 15:58 에 판다
             frm = (p.basis or {}).get("holdFrom") if (p.basis or {}).get("entryMode") == "tqqq" else None
             if frm and 1 + sum(1 for d in seen if frm <= d < w.date) >= TQQQ_HOLD:
-                p.flat_by = _iso(w.close - GAP_FLAT_BEFORE_CLOSE)
+                p.flat_by = min(p.flat_by, _iso(w.close - GAP_FLAT_BEFORE_CLOSE))  # 이미 시가 매도로 당겨졌으면 그대로
         self.save()
         for n in notes:
             self._send(Message(n, [], "info"))
@@ -1060,6 +1060,7 @@ class DayTrader:
     def _tqqq_step(self, w: Window, side: int, prev: str | None) -> None:
         """gap_tqqq (모의 전용): 갭 날이면 든 TQQQ 를 먼저 판다 (그 현금으로 갭 거래, 새로 안 삼).
         갭 없는 날·TQQQ 없음이면 QQQ 신호를 보고 장부 현금 전부로 산다. 든 동안 온 신호는 무시 (보유 연장 없음)."""
+        # shortcut: 갭 판단 자체가 실패한 날(늦게 깸·09:30 봉 없음·야후 일봉 지연)은 여기 안 옴 → 든 TQQQ 는 그대로 보유, 새로 안 삼
         held = [p for p in self.positions if (p.basis or {}).get("entryMode") == "tqqq"]
         if side:
             for p in held:
@@ -1759,6 +1760,13 @@ class DayTrader:
 
     def _watch_pos(self, pos: Position) -> None:
         flat_by = _t(pos.flat_by)
+        if (pos.basis or {}).get("entryMode") == "tqqq" and self.clock() >= flat_by + GAP_FLAT_BEFORE_CLOSE:
+            # 5일째 15:58 을 놓쳤다 (꺼져 있다 장 마감 뒤 켜짐): 시간외 가격으로 팔지 않고 다음 거래일 시가에
+            nxt = next((s for s in self._sessions() if s.start > self.clock()), None)
+            if nxt:
+                pos.flat_by = _iso(nxt.start + OPEN_SELL_DELAY)
+                self.save()
+                return
         if self._quiet(pos, self.clock()):  # 밤샘 대기: 가격도 안 읽는다 (시간외 가격으로 팔지 않게)
             return
         self._relook_target(pos, flat_by)

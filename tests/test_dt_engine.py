@@ -2058,7 +2058,7 @@ class GapEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         self.assertEqual((p.symbol, p.ref_symbol, D(p.ref_stop)), ("SOXL", "SOXX", D("101.5")))
 
 
-DAYS = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22"]
+DAYS = ["2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23"]
 
 
 def daily_rows(last: str, closes: list[float]):
@@ -2135,6 +2135,21 @@ class GapTqqqTest(unittest.TestCase):
         self.assertEqual((sold["symbol"], sold["reason"], sold["exit"]), ("TQQQ", "gapday", "52.00"))
         self.assertEqual(pos1(eng).qty, int(eng.ledger.equity() * D("0.997") / D("30.06")))  # TQQQ 판 돈까지 장부 전부
         self.assertEqual([e[0] for e in self.broker.entered], ["TQQQ", "SOXL"])  # 갭 날엔 TQQQ 새로 안 삼
+
+    def test_missed_day5_close_sells_next_open_not_after_hours(self):
+        eng = self.setup_eng()
+        self.go(1)
+        for i in (2, 3, 4):
+            self.go(i)
+        self.go(5)
+        self.at(et(16, 30, day=21))  # 15:58 을 놓치고 마감 뒤에 깸
+        self.assertEqual(len(eng.positions), 1)
+        self.assertEqual(datetime.fromisoformat(pos1(eng).flat_by), et(9, 30, 10, day=22))
+        self.toss.prices["TQQQ"] = D("51")
+        self.go(6, 9, 30, 0)
+        self.assertEqual(len(eng.positions), 1)
+        self.at(et(9, 30, 10, day=22))
+        self.assertEqual((eng.positions, eng.ledger.trades[-1]["exit"]), ([], "51.00"))
 
     def test_no_signal_no_buy(self):
         eng = self.setup_eng()
