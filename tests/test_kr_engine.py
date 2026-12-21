@@ -430,6 +430,37 @@ class KrGapTest(unittest.TestCase):
         self.assertEqual(c["reason"], "stop")
         self.assertEqual(c["pnl"], 249 * (19800 - 20000) - 747 - 739)  # 수수료만, ETF 매도세 없음
 
+    def test_day_summary_review_lines_after_stop(self):
+        self.skill.prices = {"229200": D(10190), "233740": D(20000)}
+        self.eng.tick()
+        self.skill.prices = {"229200": D(10190), "233740": D(20400)}  # 장중 최고
+        self.eng.tick()
+        self.skill.prices = {"229200": D(10100), "233740": D(19800)}  # 갭 절반 되돌림 → 손절
+        self.eng.tick()
+        self.now = datetime(2026, 12, 16, 15, 40, 1)
+        self.eng.tick()
+        m = next(m for m in self.notes.sent if m.title.endswith("하루 정리"))
+        [c] = self.eng.st["closed"]
+        self.assertEqual((c["peak"], c["trough"]), (249 * 400, 249 * -200))
+        self.assertEqual(m.lines[0], f"233740 stop {int(c['pnl']):+,}원 ({c['pnl_r']}R)")
+        self.assertTrue(m.lines[1].startswith("최고 대비 되돌림: 장중 최고 +99,600원("))
+        self.assertIn("→ 마감 -", m.lines[1])
+        self.assertTrue(m.lines[2].startswith("손절선 근접: 장중 최저 -49,800원("))
+        self.assertTrue(m.lines[3].startswith("체결 차이(신호 시점 가격 대비): 매수 +0.00% · 매도 "))
+
+    def test_review_lines_today_example_and_regret_rules(self):
+        base = {"symbol": "233740", "reason": "flat", "pnl": -3432, "pnl_r": "-0.19", "peak": 29000, "trough": -19000,
+                "mfe_r": "1.59", "mae_r": "-1.06", "buy_slip": "0.10", "sell_slip": "-0.05"}
+        got = E._review(base)
+        self.assertEqual(got[1], "최고 대비 되돌림: 장중 최고 +29,000원(+1.59R) → 마감 -3,432원(-0.19R)")
+        self.assertEqual(got[2], "손절선 근접: 장중 최저 -19,000원(-1.06R), 손절선까지 거리의 106%")
+        self.assertEqual(got[3], "체결 차이(신호 시점 가격 대비): 매수 +0.10% · 매도 -0.05%")
+        self.assertEqual(got[4], "아쉬운 점: 장중 최고 +1.59R 였으나 손실 마감 · 손절선 거리의 106%까지 내려감")
+        calm = {**base, "pnl": 5000, "pnl_r": "0.10", "mfe_r": "0.50", "mae_r": "-0.20", "peak": 9000, "trough": -2000}
+        self.assertEqual(len(E._review(calm)), 4)  # 아쉬운 점 없음
+        self.assertIn("매도 체결 차이 -0.31%", E._review({**calm, "sell_slip": "-0.31"})[-1])
+        self.assertEqual(len(E._review({k: v for k, v in base.items() if k != "peak"})), 1)  # 옛 기록
+
     def test_price_outage_warns_once_then_long_then_recovers_once(self):
         from datetime import timedelta
         self.skill.prices = {"229200": D(10190), "233740": D(20000)}

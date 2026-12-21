@@ -87,6 +87,25 @@ def order_id(date: str, symbol: str, n: int) -> str:
     return f"{ORDER_PREFIX}{date.replace('-', '')}-{symbol}-{n}"
 
 
+def _review(x: dict) -> list[str]:
+    """거래한 날의 복기 줄 (사실만). 새 필드가 없는 옛 기록은 결과 한 줄만."""
+    out = [f"{x['symbol']} {x['reason']} {int(x['pnl']):+,}원 ({x['pnl_r']}R)"]
+    if x.get("peak") is None:
+        return out
+    mfe, mae, bs, ss = (None if x.get(k) is None else float(x[k]) for k in ("mfe_r", "mae_r", "buy_slip", "sell_slip"))
+    if mfe is not None:
+        out.append(f"최고 대비 되돌림: 장중 최고 {x['peak']:+,}원({mfe:+.2f}R) → 마감 {int(x['pnl']):+,}원({x['pnl_r']}R)")
+    near = None if mae is None else max(0.0, -mae) * 100
+    if near is not None:
+        out.append(f"손절선 근접: 장중 최저 {x['trough']:+,}원({mae:+.2f}R), 손절선까지 거리의 {near:.0f}%")
+    if bs is not None or ss is not None:
+        out.append("체결 차이(신호 시점 가격 대비): " + " · ".join(f"{n} {v:+.2f}%" for n, v in (("매수", bs), ("매도", ss)) if v is not None))
+    why = ([f"장중 최고 {mfe:+.2f}R 였으나 손실 마감"] if mfe is not None and mfe >= 1 and int(x["pnl"]) < 0 else []) \
+        + ([f"손절선 거리의 {near:.0f}%까지 내려감"] if near is not None and near >= 80 else []) \
+        + [f"{n} 체결 차이 {v:+.2f}%" for n, v in (("매수", bs), ("매도", ss)) if v is not None and abs(v) > 0.3]
+    return out + ([f"아쉬운 점: {' · '.join(why)}"] if why else [])
+
+
 class KrTrader:
     def __init__(self, kt, skill: sk.KrSkill, notifier, state_dir: Path, *, clock=sk.kst_now, sleep=time.sleep):
         self.kt = kt
@@ -235,6 +254,8 @@ class KrTrader:
                      f" · {ref['symbol']} 현재가 {rp}, 손절선 {ref['level']}" if pos.get("ref") and rp is not None else "")
         reason = "stop" if hit else "target" if int(pos["target"]) and price >= Decimal(pos["target"]) else "flat" if flat else None
         reason = pos.get("exit_reason") or reason  # 실거래 매도를 시작했으면 가격이 돌아와도 끝까지 판다
+        if reason:
+            pos.setdefault("exit_px", str(price))  # 매도 결정 시점 가격 (하루 정리 체결 차이용)
         if reason and pos.get("live"):
             self._live_exit(pos, reason, now)
         elif reason:  # 모의: 손절·청산은 현재가 호가 내림, 목표는 목표가 지정가 매도로 본다
@@ -266,7 +287,10 @@ class KrTrader:
                                   "symbol": pos["symbol"], "side": "sell", "kind": "exit", "qty": qty,
                                   "order_id": pos["id"] + "-X", "paper": not pos.get("live")})
         self.st["closed"].append({"date": now.date().isoformat(), "symbol": pos["symbol"], "reason": reason, "pnl": pnl,
-                                  "pnl_r": pnl_r, "id": pos["id"]})
+                                  "pnl_r": pnl_r, "id": pos["id"], "peak": (int(pos.get("high", entry)) - entry) * qty,
+                                  "trough": (int(pos.get("low", entry)) - entry) * qty, "mfe_r": r(pos.get("high", entry)),
+                                  "mae_r": r(pos.get("low", entry)), "buy_slip": pos.get("slippage"),
+                                  "sell_slip": f"{(Decimal(fill) / Decimal(pos['exit_px']) - 1) * 100:.2f}" if Decimal(pos.get("exit_px") or 0) else None})
         # 화면 '최근 거래'용 금액 기록 (비밀번호 안에서만 보임). closed 는 날이 바뀌면 지워져서 따로 둔다
         self.st["trades"] = (self.st.get("trades") or [])[-29:] + [{
             "date": now.date().isoformat(), "symbol": pos["symbol"], "qty": qty, "entry": entry, "exit": fill,
@@ -361,7 +385,7 @@ class KrTrader:
         e = {"date": now.date().isoformat(), "at": now.isoformat(timespec="seconds"), "symbol": sym,
              "n": 1 + sum(1 for o in self.st["orders"] if o.get("kind") == "entry"), "qty": qty, "limit": fill, "mult": mult,
              "gap": sig["gap"], "level": round(level, 2), "side": side, "fade": fade,
-             "signal_time": sig["at"], "signal_price": sig["open"], "prevClose": sig["prevClose"]}
+             "signal_time": sig["at"], "signal_price": sig["open"], "prevClose": sig["prevClose"], "px": str(price)}
         log.info("갭 진입 결정: %s %s주 지정가 상한 %s, 손절선 %s (%s), %s", sym, qty, fill, round(level, 2), GAP_REF,
                  "실전" if self.live else "모의")
         if self.live:
@@ -383,7 +407,8 @@ class KrTrader:
         pos = {"id": oid, "symbol": sym, "name": "코스닥150 " + ("레버리지" if side > 0 else "인버스"), "date": date,
                "entry_time": now.strftime("%H:%M"), "qty": qty, "entry": entry, "stop": stop, "target": 0, "flat_by": GAP_FLAT,
                "risk_per_share": "0" if fade else str(entry - stop), "max_loss": qty * (entry - stop), "setup": "gap-fade" if fade else "gap",
-               "sell_tax_rate": 0, "stop_rule": "손절 없음 (15:18 정리)" if fade else "코스닥150 갭 절반 되돌림", "target_r": None,
+               "sell_tax_rate": 0, "slippage": f"{(Decimal(str(fill)) / Decimal(e['px']) - 1) * 100:.2f}" if Decimal(e.get("px") or 0) else None,
+               "stop_rule": "손절 없음 (15:18 정리)" if fade else "코스닥150 갭 절반 되돌림", "target_r": None,
                "ref": None if fade else {"symbol": GAP_REF, "level": level, "side": side},
                "basis": {"signal_time": e["signal_time"], "signal_price": e["signal_price"], "gap": self.st.get("gap"), "entryMode": "gap"}}
         if live:
@@ -714,10 +739,7 @@ class KrTrader:
         closed = [x for x in self.st["closed"] if x["date"] == today]
         if not closed and not self.st["positions"] and not self.st["logged"]:
             return  # 휴장이거나 후보도 없던 날
-        rr = {r.get("symbol"): r for r in journal.read(self.journal_path) if r.get("date") == today and r.get("kind") == "trade"}
-        lines = [f"{x['symbol']} {x['reason']} {int(x['pnl']):+,}원 ({x['pnl_r']}R)"
-                 + (f" · 장중 최고 {rr[x['symbol']]['mfe_r']}R / 최저 {rr[x['symbol']]['mae_r']}R" if rr.get(x["symbol"], {}).get("mfe_r") is not None else "")
-                 for x in closed] or ["거래 없음"]
+        lines = [l for x in closed for l in _review(x)] or ["거래 없음"]
         if (g := self.st.get("gap") or {}).get("date") == today and g.get("note"):
             lines.append(f"갭 따라가기: {g['note']}")
         lines.append(f"탈락 후보 {len(self.st['logged'])}건 (journal 에 사유)")
