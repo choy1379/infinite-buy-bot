@@ -714,7 +714,10 @@ class KrTrader:
         closed = [x for x in self.st["closed"] if x["date"] == today]
         if not closed and not self.st["positions"] and not self.st["logged"]:
             return  # 휴장이거나 후보도 없던 날
-        lines = [f"{x['symbol']} {x['reason']} {int(x['pnl']):+,}원 ({x['pnl_r']}R)" for x in closed] or ["거래 없음"]
+        rr = {r.get("symbol"): r for r in journal.read(self.journal_path) if r.get("date") == today and r.get("kind") == "trade"}
+        lines = [f"{x['symbol']} {x['reason']} {int(x['pnl']):+,}원 ({x['pnl_r']}R)"
+                 + (f" · 장중 최고 {rr[x['symbol']]['mfe_r']}R / 최저 {rr[x['symbol']]['mae_r']}R" if rr.get(x["symbol"], {}).get("mfe_r") is not None else "")
+                 for x in closed] or ["거래 없음"]
         if (g := self.st.get("gap") or {}).get("date") == today and g.get("note"):
             lines.append(f"갭 따라가기: {g['note']}")
         lines.append(f"탈락 후보 {len(self.st['logged'])}건 (journal 에 사유)")
