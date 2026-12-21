@@ -514,6 +514,26 @@ class KrGapTest(unittest.TestCase):
         self.assertEqual(self.eng.st["positions"], [])
         self.assertIn("늦음", self.eng.st["gap"]["note"])
 
+    def test_paper_leverage_only_full_gap_stop(self):
+        self.eng.kt = kt(gap_follow=True, entry_mode="none", gap_fade=False, gap_min_pct=1.5, gap_long_only=True, gap_stop_back=1.0)
+        self.bars[-1] = candle("2026-12-16T09:02", 9800, 9790)
+        self.skill.prices = {"229200": D(9810), "251340": D(5000)}
+        self.eng.tick()
+        self.assertEqual(self.eng.st["positions"], [])  # 내린 날은 인버스 안 삼
+        self.assertIn("안 삼", self.eng.st["gap"]["note"])
+        self.eng.st["gap_day"] = None
+        self.bars[-1] = candle("2026-12-16T09:02", 10200, 10200)
+        self.skill.prices = {"229200": D(10190), "233740": D(20000)}
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["ref"]["level"], p["stop_rule"]), (10000.0, "코스닥150 갭 전부 되돌림"))
+        self.skill.prices = {"229200": D(10100), "233740": D(19600)}  # 절반 되돌림으로는 안 팜
+        self.eng.tick()
+        self.assertEqual(len(self.eng.st["positions"]), 1)
+        self.skill.prices = {"229200": D(10000), "233740": D(19200)}
+        self.eng.tick()
+        self.assertEqual(self.eng.st["closed"][0]["reason"], "stop")
+
     def fade(self):
         self.eng.kt = kt(gap_follow=True, entry_mode="none", gap_fade=True, gap_min_pct=2.0)
 

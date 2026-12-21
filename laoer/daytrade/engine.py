@@ -45,7 +45,7 @@ from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, 
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import (GAP_LONG, GAP_MIN, GAP_REF, GAP_SHORT, LASTHOUR_SLOT, ExitPlan, Hit, Skill, SkillError, gap_signal,
-                    lasthour_pick, retest_check, to_ny, tqqq_signal)
+                    lasthour_pick, regime_signal, retest_check, to_ny, tqqq_signal)
 from . import journal as J
 from .. import aigate
 from .tuning import propose_week, record_change
@@ -89,6 +89,10 @@ GAP_FEE_ROOM = Decimal("0.997")        # 스위치 꺼짐(장부 현금 전부):
 # 모의 전용 gap_tqqq (2026-12-22): 갭 없는 날 QQQ 전날 -2% 이하·200일선 위 → TQQQ 장부 현금 전부, 5거래일째 15:58 정리, 갭 날엔 먼저 팜.
 # 백테스트(시가 매수·종가 매도·갭 날 시가 매도)와 다른 점: 매수·갭 날 매도는 09:31 갭 판단 뒤 호가, 5일째는 15:58 호가.
 TQQQ, TQQQ_REF, TQQQ_HOLD = "TQQQ", "QQQ", 5
+# 모의 전용 gap_regime (2026-12-22): 오르는 장 QQQ 장부 전부 보유 · 횡보장 쉬기 · 내리는 장만 갭 규칙 (전날 QQQ 종가 기준).
+# 백테스트와 다른 점: QQQ 매수·매도는 09:30 시가가 아니라 09:31 판단 뒤 호가, 정수 주만 (남는 현금은 쉼).
+REGIME_REF = "QQQ"
+REGIME_KO = {"up": "오르는 장", "down": "내리는 장", "side": "횡보장", None: "모름"}
 GAP_ETF_X = 3                          # SOXL·SOXS 는 SOXX 의 3배: 손절선을 ETF 값으로 환산 (크기·기록용)
 OPEN_SELL_DELAY = timedelta(seconds=10)  # 다음 거래일 개장 뒤 이만큼 지나 시장가 매도 (시계 차이 여유)
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
@@ -958,11 +962,11 @@ class DayTrader:
                 self.sleep(5)
         return None
 
-    def _gap_daily(self) -> list:
+    def _gap_daily(self, *sym: str) -> list:
         """야후 일봉. 429·시간 초과는 3초 뒤 두 번 더 (그날 신호를 한 번의 실패로 잃지 않게)."""
         for i in range(3):
             try:
-                return self._guarded(self.skill.gap_daily)
+                return self._guarded(self.skill.gap_daily, *sym)
             except SkillError as e:
                 if i == 2:
                     raise
@@ -975,11 +979,17 @@ class DayTrader:
         day = self.state["day"]
         info = day["gap"] = {}
         self._hit = None  # 건너뜀 기록에 어제 후보 근거가 붙지 않게
+        prev = max((d for d in self.state.get("sessions_seen") or [] if d < w.date), default=None)
+        # 모의 gap_regime: QQQ 파는 일은 아래 진입 가드에 막히면 안 돼서 먼저 한다
+        rg = self._regime_step(w, prev) if self.dt.gap_regime else "down"
         if self.unsettled() or not self.ledger.can_enter() or day.get("entry_blocked"):
             info["note"] = "paused"
             return self.save()
         if len(day["entries"]) >= self.dt.max_trades_per_day:
             info["note"] = "max_trades"
+            return self.save()
+        if rg != "down":
+            info["note"] = f"장 상태 {REGIME_KO[rg]}: 갭 거래 안 함"
             return self.save()
         open_ = self._gap_open(w)
         if open_ is None:
@@ -993,7 +1003,6 @@ class DayTrader:
             info["note"] = "no_daily"
             self.save()
             return self._skip(GAP_REF, f"갭 따라가기: {e}")
-        prev = max((d for d in self.state.get("sessions_seen") or [] if d < w.date), default=None)
         info.update({"gapPct": f"{sig['gap'] * 100:.2f}", "macd": sig["macd"], "side": sig["side"],
                      "prevDate": sig["prevDate"]})
         self.save()
@@ -1104,6 +1113,59 @@ class DayTrader:
             if (p.basis or {}).get("entryMode") == "tqqq":
                 p.stop_until = p.opened
         self.save()
+
+    def _regime_step(self, w: Window, prev: str | None) -> str | None:
+        """gap_regime (모의 전용): 오늘 장 상태를 돌려주고 QQQ 를 맞춘다 (오르는 장이면 삼·아니면 팜). None = 모름 (QQQ 그대로, 거래 안 함)."""
+        # shortcut: 09:31 을 놓친 날은 여기 안 옴 → QQQ 는 다음 거래일 09:31 에 맞춘다
+        try:
+            sig = regime_signal(self._gap_daily(REGIME_REF), w.date)
+        except (SkillError, ValueError) as e:
+            self._skip(REGIME_REF, f"장 상태: {e}"[:300])
+            return None
+        if prev and sig["prevDate"] != prev:
+            self._skip(REGIME_REF, f"장 상태: 야후 QQQ 일봉 마지막 {sig['prevDate']} ≠ 전 거래일 {prev}")
+            return None
+        state = sig["state"]
+        sold_all = True
+        self.state["day"]["regime"] = {"state": state, "prevDate": sig["prevDate"]}
+        self.save()
+        log.info("장 상태: QQQ 전날(%s) 수정종가 %.2f · 50일 %.2f · 200일 %.2f → %s", sig["prevDate"], sig["close"], sig["sma50"],
+                 sig["sma200"], REGIME_KO[state])
+        held = [p for p in self.positions if (p.basis or {}).get("entryMode") == "regime"]
+        if state != "up":
+            for p in held:
+                try:
+                    price = self.broker.flatten(p, "regime")
+                except (BrokerError, TossError) as e:
+                    self._notify_error(e, f"{p.symbol} 청산 실패: ")
+                    sold_all = False
+                    continue
+                finally:
+                    self.save()
+                self._close(p, "regime", price)
+            return state if sold_all else None  # 못 팔았으면 갭 거래도 안 함
+        if held or self.unsettled() or not self.ledger.can_enter() or self.state["day"].get("entry_blocked"):
+            return state
+        try:
+            price = self.toss.price(REGIME_REF)
+        except Exception as e:  # noqa: BLE001
+            self._skip(REGIME_REF, f"토스 현재가 조회 실패: {e}"[:300])
+            return state
+        limit = (price * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
+        qty = int(self.cash() * GAP_FEE_ROOM / limit)
+        if qty <= 0:
+            self._skip(REGIME_REF, f"현금 부족 ({M.usd(self.cash())})")
+            return state
+        plan = ExitPlan(REGIME_REF, limit, ZERO, ZERO, ZERO, date=w.date, stop_rule="none")
+        basis = {"bar": "09:30", "entryMode": "regime", "target": "regime", "stopRule": "none",
+                 "close": f"{sig['close']:.2f}", "sma50": f"{sig['sma50']:.2f}", "sma200": f"{sig['sma200']:.2f}"}
+        # 파는 건 장 상태가 바뀌는 날 위에서만: 정리 시각은 안 닿게 멀리 둔다
+        self._enter(REGIME_REF, qty, plan, replace(w, flat_by=w.close + timedelta(days=3650)), None, basis)
+        for p in self.positions:  # 손절이 없으니 가격 감시도 안 함 (토스 호출 아낌)
+            if (p.basis or {}).get("entryMode") == "regime":
+                p.stop_until = p.opened
+        self.save()
+        return state
 
     def _ref_stopped(self, pos: Position) -> bool:
         """갭 따라가기 포지션: SOXX 가 손절선을 넘었나. 가격을 못 읽으면 False (다음 감시에 다시, 60초 넘으면 경고)."""
@@ -1897,7 +1959,7 @@ class DayTrader:
 
     def _close(self, pos: Position, reason: str, price: Decimal) -> None:
         price = Decimal(str(price))
-        if reason == "flat" and pos.stop_until and _t(pos.stop_until) < _t(pos.flat_by) and (pos.basis or {}).get("entryMode") != "tqqq":
+        if reason == "flat" and pos.stop_until and _t(pos.stop_until) < _t(pos.flat_by) and (pos.basis or {}).get("entryMode") not in ("tqqq", "regime"):
             reason = "open"  # 밤샘 보유를 다음 거래일 시가에 판 것
         gross = (price - pos.entry) * pos.qty
         if self.paper:  # 모의: 매수·매도 금액에 paper_fee_pct(한쪽 %) 씩

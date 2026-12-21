@@ -1,0 +1,34 @@
+# 모의 실험실: 오르는 장 QQQ 보유 · 횡보장 쉬기 · 내리는 장 갭 양방향 (2026-12-22 사용자 결정, 가상 $7,200)
+# 근거·정의: market-data scripts/analysis-regime-flip-2026-12-22.py (커밋 51aa1a1·f16f2e3)
+#   장 상태 = 전날 QQQ 수정종가: 오르는 장 = 200일선 +3% 이상 & 50일선>200일선 / 내리는 장 = 200일선 -3% 이하 / 횡보장 = 나머지
+#   오르는 장 = QQQ 를 장부 현금 전부로 보유 (갭 거래 안 함) · 횡보장 = 쉼 · 내리는 장 = 실전과 같은 갭 규칙(SOXL·SOXS)
+# 실전 설정(../config.toml)을 그대로 읽고 아래 차이만 겹쳐 씀. 시세 조회만 (laoer/daytrade/papertoss.py). 주문 기능 없음.
+# 실행: paper-lab.ps1 start regime
+[base]
+path = "../config.toml"
+
+[paper]
+name = "regime"
+min_gap_sec = 3
+yield_gap_sec = 10
+
+[run]
+state_dir = "../state-paper/regime"
+
+[daytrade]
+enabled = true
+dry_run = true
+entry_mode = "none"
+gap_follow = true
+gap_risk_limits = false
+gap_regime = true
+budget_usd = 7200
+stop_equity_pct = 0        # 백테스트엔 장부 정지가 없다
+paper_fee_pct = 0.1
+entry_timeout_sec = 120
+watch_sec = 5
+fast_watch_n = 0
+reserve_tecl = false
+
+[daytrade.ai]
+enabled = false

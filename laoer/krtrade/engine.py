@@ -341,9 +341,13 @@ class KrTrader:
             self.save()
             return
         gside = 1 if sig["gap"] > 0 else -1
+        if gside < 0 and self.kt.gap_long_only:
+            self._note(info, f"갭 {sig['gap'] * 100:+.2f}% 내린 날, 안 삼")
+            self.save()
+            return
         side = -gside if fade else gside  # 산 쪽: +1 레버리지, -1 인버스
         sym, mult = (GAP_LONG, 2) if side > 0 else (GAP_SHORT, 1)
-        level = sig["prevClose"] + (sig["open"] - sig["prevClose"]) / 2
+        level = sig["prevClose"] + (sig["open"] - sig["prevClose"]) * (1 - self.kt.gap_stop_back)
         try:
             ref, price = (None if fade else self.skill.price(GAP_REF)), self.skill.price(sym)
         except Exception as e:  # noqa: BLE001
@@ -401,14 +405,15 @@ class KrTrader:
         entry = int(Decimal(str(fill)).quantize(Decimal(1)))
         amount = Decimal(str(fill)) * qty
         # 따라가기: 표시·비상용 ETF 환산 손절가 / 반대로: 손절 없음 (0 = 안 닿음)
-        stop = 0 if fade else sk.sell_fill(Decimal(str(fill)) * (1 - Decimal(str(e["mult"] * abs(e["gap"]) / 2))))
+        back = self.kt.gap_stop_back
+        stop = 0 if fade else sk.sell_fill(Decimal(str(fill)) * (1 - Decimal(str(e["mult"] * abs(e["gap"]) * back))))
         date = e["date"]
         oid = order_id(date, sym, e["n"])
         pos = {"id": oid, "symbol": sym, "name": "코스닥150 " + ("레버리지" if side > 0 else "인버스"), "date": date,
                "entry_time": now.strftime("%H:%M"), "qty": qty, "entry": entry, "stop": stop, "target": 0, "flat_by": GAP_FLAT,
                "risk_per_share": "0" if fade else str(entry - stop), "max_loss": qty * (entry - stop), "setup": "gap-fade" if fade else "gap",
                "sell_tax_rate": 0, "slippage": f"{(Decimal(str(fill)) / Decimal(e['px']) - 1) * 100:.2f}" if Decimal(e.get("px") or 0) else None,
-               "stop_rule": "손절 없음 (15:18 정리)" if fade else "코스닥150 갭 절반 되돌림", "target_r": None,
+               "stop_rule": "손절 없음 (15:18 정리)" if fade else "코스닥150 갭 전부 되돌림" if back == 1 else "코스닥150 갭 절반 되돌림", "target_r": None,
                "ref": None if fade else {"symbol": GAP_REF, "level": level, "side": side},
                "basis": {"signal_time": e["signal_time"], "signal_price": e["signal_price"], "gap": self.st.get("gap"), "entryMode": "gap"}}
         if live:
@@ -795,6 +800,8 @@ class KrTrader:
             self.lab_proc = None
             self._finish_week(now)
             return
+        if getattr(self.skill, "paper_lab", False):
+            return  # 모의 실험실은 스킬 실험실(lab)을 안 돌린다 (vendor 클라이언트가 토큰을 새로 받으면 실전 토큰이 무효)
         week = self._week_key(now)
         if now.weekday() != 5 or now.hour < 9 or self.st.get("week") == week or self.st["positions"]:
             return

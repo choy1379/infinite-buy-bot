@@ -1,10 +1,11 @@
 # 모의 실험실 프로세스(retest·lasthour·gaptqqq) 시작/정지/재시작. 실전 봇(state\*.pid)은 건드리지 않는다.
-#   .\paper-lab.ps1 start|stop|restart [이름...]     (이름 생략 = retest lasthour gaptqqq)
-param([Parameter(Mandatory)][ValidateSet('start', 'stop', 'restart')][string]$Action, [string[]]$Names = @('retest', 'lasthour', 'gaptqqq'))
+#   .\paper-lab.ps1 start|stop|restart [이름...]     (이름 생략 = retest lasthour gaptqqq regime krlev; kr* = 국장 krtrade)
+param([Parameter(Mandatory)][ValidateSet('start', 'stop', 'restart')][string]$Action, [string[]]$Names = @('retest', 'lasthour', 'gaptqqq', 'regime', 'krlev'))
 $root = $PSScriptRoot
 function Kill-Tree($id) { Get-CimInstance Win32_Process -Filter "ParentProcessId=$id" | ForEach-Object { Kill-Tree $_.ProcessId }; Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+function Get-Cmd($n) { if ($n -like 'kr*') { 'krtrade' } else { 'daytrade' } }
 function Stop-Paper($n) {
-    $f = Join-Path $root "state-paper\$n\daytrade.pid"
+    $f = Join-Path $root "state-paper\$n\$(Get-Cmd $n).pid"
     if (-not (Test-Path $f)) { "[$n] 실행 중 아님"; return }
     $id = [int](Get-Content $f)
     $c = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue).CommandLine
@@ -16,10 +17,10 @@ function Start-Paper($n) {
     $dir = Join-Path $root "state-paper\$n"
     New-Item -ItemType Directory -Force $dir | Out-Null
     $py = if (Get-Command py -ErrorAction SilentlyContinue) { @('py', '-3') } else { @('python') }
-    $a = @($py[1..9]) + @('-m', 'laoer', '-c', "paper-lab\$n.toml", 'daytrade') | Where-Object { $_ }
+    $a = @($py[1..9]) + @('-m', 'laoer', '-c', "paper-lab\$n.toml", (Get-Cmd $n)) | Where-Object { $_ }
     $p = Start-Process -FilePath $py[0] -ArgumentList $a -WorkingDirectory $root -WindowStyle Hidden -PassThru
-    Set-Content -Path (Join-Path $dir 'daytrade.pid') -Value $p.Id
-    "[$n] 시작 (PID $($p.Id)). 로그: state-paper\$n\daytrade.log"
+    Set-Content -Path (Join-Path $dir "$(Get-Cmd $n).pid") -Value $p.Id
+    "[$n] 시작 (PID $($p.Id)). 로그: state-paper\$n\$(Get-Cmd $n).log"
 }
 foreach ($n in $Names) {
     if ($n -notmatch '^[a-z0-9_-]+$' -or -not (Test-Path (Join-Path $root "paper-lab\$n.toml"))) { "[$n] paper-lab\$n.toml 없음"; continue }

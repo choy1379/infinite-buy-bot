@@ -2067,6 +2067,55 @@ def daily_rows(last: str, closes: list[float]):
     return [((d0 - timedelta(days=len(closes) - 1 - i)).isoformat(), c, c) for i, c in enumerate(closes)]
 
 
+class GapRegimeTest(unittest.TestCase):
+    """모의 gap_regime: 오르는 장 QQQ 보유 · 횡보장 쉬기 · 내리는 장만 갭."""
+    setUp, make, at = EngineTest.setUp, EngineTest.make, EngineTest.at
+
+    def go(self, i, qqq_tail, soxx_open=59.6):
+        prev, today, nxt = DAYS[i - 1], DAYS[i], DAYS[i + 1]
+        z = lambda d, h: f"{d}T{h}:00Z"
+        self.toss.calendar = {"previousBusinessDay": sess(prev, z(prev, "14:30"), z(prev, "21:00")),
+                              "today": sess(today, z(today, "14:30"), z(today, "21:00")),
+                              "nextBusinessDay": sess(nxt, z(nxt, "14:30"), z(nxt, "21:00"))}
+        self.toss.candles = [{"timestamp": f"{today}T23:30:00+09:00", "openPrice": str(soxx_open)}]
+        soxx = daily_rows(prev, [20 + 0.5 * i for i in range(80)])
+        qqq = daily_rows(prev, [100.0] * 248 + qqq_tail)
+        self.skill.gap_daily = lambda sym="SOXX": qqq if sym == "QQQ" else soxx
+        d = int(today[-2:])
+        self.at(et(9, 0, day=d))
+        return self.at(et(9, 31, 5, day=d))
+
+    def test_up_holds_qqq_then_sells_when_regime_ends(self):
+        self.toss.prices.update({"SOXX": D("61.5"), "QQQ": D("110"), "SOXL": D("30")})
+        eng = self.make(extra='entry_mode="none"\ngap_follow=true\ngap_regime=true\nstop_equity_pct=0\n')
+        self.go(1, [108.0, 110.0], soxx_open=61.5)  # 오르는 장: 갭 +3.4% 여도 갭 거래 안 함, QQQ 매수
+        self.assertEqual([p.symbol for p in eng.positions], ["QQQ"])
+        n = len(self.toss.calls)
+        self.at(et(14, 0, day=15))
+        self.assertEqual(len(self.toss.calls), n)  # 가격 감시 안 함
+        self.go(2, [108.0, 110.0])
+        self.assertEqual(len(eng.positions), 1)  # 계속 보유
+        self.go(3, [100.0, 101.0])  # 횡보장: 팔고 쉼
+        self.assertEqual(eng.positions, [])
+        self.assertEqual(eng.ledger.trades[-1]["reason"], "regime")
+
+    def test_down_day_gap_and_side_day_rest(self):
+        self.toss.prices.update({"SOXX": D("61.5"), "QQQ": D("90"), "SOXL": D("30")})
+        eng = self.make(extra='entry_mode="none"\ngap_follow=true\ngap_regime=true\nstop_equity_pct=0\n')
+        self.go(1, [100.0, 100.0], soxx_open=61.5)  # 횡보장: 갭 있어도 쉼
+        self.assertEqual(eng.positions, [])
+        self.go(2, [90.0, 90.0], soxx_open=61.5)  # 내리는 장: 갭 거래
+        self.assertEqual([p.symbol for p in eng.positions], ["SOXL"])
+
+    def test_regime_boundaries_and_live_config_cannot_turn_it_on(self):
+        from laoer.config import ConfigError, _load_daytrade
+        from laoer.daytrade.skill import regime_signal
+        state = lambda tail: regime_signal(daily_rows("2026-12-14", [100.0] * 248 + tail), "2026-12-15")["state"]
+        self.assertEqual((state([100.0, 104.0]), state([100.0, 102.0]), state([100.0, 96.0])), ("up", "side", "down"))
+        with self.assertRaises(ConfigError):
+            _load_daytrade({"enabled": True, "dry_run": False, "entry_mode": "none", "gap_follow": True, "gap_regime": True})
+
+
 class GapTqqqTest(unittest.TestCase):
     """모의 gap_tqqq: 갭 없는 날 QQQ 전날 -2% 이하·200일선 위면 TQQQ 장부 전부 → 5거래일째 15:58, 갭 날엔 먼저 팔고 갭 거래."""
     setUp, make, at = EngineTest.setUp, EngineTest.make, EngineTest.at

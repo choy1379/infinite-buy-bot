@@ -127,6 +127,8 @@ class DaytradeConfig:
     # 모의 전용 (2026-12-22 사용자 결정, dry_run 만): 갭 신호 없는 날 QQQ 전날 -2% 이하·200일선 위면 TQQQ 를 장부 현금 전부로 사서
     # 5거래일째 15:58 정리, 갭 날엔 들고 있던 TQQQ 를 먼저 팔고 갭 거래 (한 장부 갭 우선). 근거 market-data analysis-gap-complement-2026-12-22
     gap_tqqq: bool = False
+    # 모의 전용 (2026-12-22, dry_run 만): 오르는 장 QQQ 보유 · 횡보장 쉬기 · 내리는 장만 갭 규칙. 근거 market-data analysis-regime-flip-2026-12-22
+    gap_regime: bool = False
 
     def limits(self):
         from .daytrade.skill import Limits  # 지연 import: 순환 방지
@@ -167,6 +169,9 @@ class KrtradeConfig:
     # 기본은 따라가기 1.5% (2026-12-21 최종 결정). 근거 같은 파일 '갭따라가기 갭1.5% MACDX 손절절반'
     gap_fade: bool = False
     gap_min_pct: float = 1.5
+    # 모의 전용 변형 (2026-12-22, 근거 market-data analysis-kr-gap-variants-2026-12-22): 위 갭만 레버리지 / 손절선 = 갭의 이만큼 되돌림
+    gap_long_only: bool = False
+    gap_stop_back: float = 0.5
 
 
 @dataclass(frozen=True)
@@ -301,6 +306,7 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         gap_follow=_bool(dt, "gap_follow", False),
         gap_risk_limits=_bool(dt, "gap_risk_limits", False),
         gap_tqqq=_bool(dt, "gap_tqqq", False),
+        gap_regime=_bool(dt, "gap_regime", False),
         paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:
@@ -309,6 +315,8 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         raise ConfigError("[daytrade] paper_fee_pct 는 0 이상이어야 합니다.")
     if cfg.gap_tqqq and not (cfg.dry_run and cfg.gap_follow and cfg.entry_mode == "none"):
         raise ConfigError("[daytrade] gap_tqqq 는 모의 전용: dry_run = true, gap_follow = true, entry_mode = \"none\" 일 때만.")
+    if cfg.gap_regime and not (cfg.dry_run and cfg.gap_follow and cfg.entry_mode == "none" and not cfg.gap_tqqq):
+        raise ConfigError("[daytrade] gap_regime 은 모의 전용: dry_run = true, gap_follow = true, entry_mode = \"none\", gap_tqqq 꺼짐일 때만.")
     return cfg
 
 
@@ -331,6 +339,11 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
     live = kt.get("live_orders", False)
     if not isinstance(live, bool):
         raise ConfigError(f"[krtrade] live_orders 는 true/false 여야 합니다: {live!r}")
+    back = kt.get("gap_stop_back", 0.5)
+    if not isinstance(back, (int, float)) or isinstance(back, bool) or not 0 < back <= 1:
+        raise ConfigError(f"[krtrade] gap_stop_back 은 0 보다 크고 1 이하 숫자여야 합니다: {back!r}")
+    if live and (kt.get("gap_long_only", False) is not False or back != 0.5):
+        raise ConfigError("[krtrade] gap_long_only·gap_stop_back 은 모의 전용입니다 (live_orders = true 와 같이 못 씀).")
     if live and not (kt.get("gap_follow", True) is True and kt.get("entry_mode", "none") == "none" and kt.get("gap_fade", False) is False):
         raise ConfigError("[krtrade] live_orders = true 는 갭 따라가기만 됩니다 (gap_follow = true, entry_mode = \"none\", gap_fade = false).")
     lb = kt.get("live_budget_krw", 0)
@@ -371,6 +384,8 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         entry_mode=_kmode(kt),
         gap_fade=_kbool(kt, "gap_fade", False),
         gap_min_pct=_kpct(kt),
+        gap_long_only=_kbool(kt, "gap_long_only", False),
+        gap_stop_back=float(back),
         live_orders=live,
         live_budget_krw=lb,
     )
@@ -443,10 +458,12 @@ def _overlay_paper(raw: dict, here: Path) -> tuple[dict, PaperLab]:
         raise ConfigError(f"모의 state_dir 은 'state-paper/<이름>' 이어야 합니다 (실전 장부를 건드리지 않게): {mine}")
     over["run"] = {**over.get("run", {}), "state_dir": str(mine), "dry_run": True}
     merged = _merge(base, over)
+    if isinstance(merged.get("krtrade"), dict):
+        merged["krtrade"]["live_orders"] = False  # 모의는 실전 설정을 읽어도 국장 실주문이 절대 안 켜진다
     dt = merged.get("daytrade")
-    if not isinstance(dt, dict) or dt.get("dry_run") is not True or (dt.get("gap_follow") and not dt.get("gap_tqqq")):
+    if not isinstance(dt, dict) or dt.get("dry_run") is not True or (dt.get("gap_follow") and not (dt.get("gap_tqqq") or dt.get("gap_regime"))):
         raise ConfigError("모의 설정의 [daytrade] 는 dry_run = true 이고 gap_follow = false 여야 합니다 "
-                          "(갭 규칙은 실전만, gap_tqqq 조합 모의만 예외).")
+                          "(갭 규칙은 실전만, gap_tqqq·gap_regime 조합 모의만 예외).")
     n = merged.setdefault("notify", {})
     n["kakao"] = {}  # 카카오 끔 (토큰도 state_dir 기준이라 꼬일 수 있음)
     d = dict(n.get("discord") or {})

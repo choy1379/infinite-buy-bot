@@ -287,6 +287,37 @@ class KrSkill:
         return None
 
 
+class PaperKrSkill(KrSkill):
+    """모의 실험실용: 시세는 QuoteOnlyToss(실전 토큰 읽기 전용, 주문 API 차단)로만. vendor 스크립트·시세 클라이언트는 안 부른다
+    (토큰을 새로 받으면 실전 봇 토큰이 무효가 된다)."""
+    paper_lab = True
+
+    def __init__(self, workdir: Path, kt, quote_toss):
+        super().__init__(workdir, kt, "", "")
+        self.quote_toss = quote_toss
+
+    def bars_1m(self, symbol: str) -> list[dict]:
+        return self.quote_toss._call("GET", "/api/v1/candles", params={"symbol": symbol, "interval": "1m", "count": 200,
+                                                                     "adjusted": "true"}, retry=False)["result"]["candles"]
+
+    def price(self, symbol: str) -> Decimal | None:
+        return self.quote_toss.price(symbol)
+
+    def whatif(self, *a):
+        raise SkillError("모의 실험실은 '샀다면'을 안 잰다")
+
+    def stop_context(self, row: dict) -> dict:
+        return {}
+
+    def _quotes(self):
+        raise SkillError("모의 실험실은 vendor 시세 클라이언트를 안 쓴다")
+
+    def _run(self, *a):
+        raise SkillError("모의 실험실은 스킬 스크립트를 안 부른다")
+
+    _start = _run
+
+
 STOP_RULES = {"시가 범위 중간값": "or_mid", "시가 범위 저가": "or_low"}  # journal stop_rule(스킬 라벨) → 스킬 규칙 이름
 
 

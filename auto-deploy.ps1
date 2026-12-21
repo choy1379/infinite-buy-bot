@@ -39,12 +39,12 @@ function Test-ProcAlive($name) {   # state\<name>.pid 의 프로세스가 살아
     return [bool]($c -and $c -match 'laoer' -and $c -match $name)
 }
 
-# 모의 실험실: 실전 재시작 뒤, 지금 돌고 있는 모의(state-paper\<이름>\daytrade.pid)만 새 코드로 다시 켠다.
+# 모의 실험실: 실전 재시작 뒤, 지금 돌고 있는 모의(state-paper\<이름>\daytrade.pid, 국장은 krtrade.pid)만 새 코드로 다시 켠다.
 # 일부러 멈춘 모의는 그대로 둔다. 실패해도 실전 재시작 결과·알림에는 영향 없음 (기록만).
 function Restart-Paper {
     try {
-        foreach ($n in 'retest', 'lasthour', 'gaptqqq') {
-            $f = Join-Path $root "state-paper\$n\daytrade.pid"
+        foreach ($n in 'retest', 'lasthour', 'gaptqqq', 'regime', 'krlev') {
+            $f = Join-Path $root "state-paper\$n\$(if ($n -like 'kr*') { 'krtrade' } else { 'daytrade' }).pid"
             if (-not (Test-Path $f)) { continue }
             $id = [int](Get-Content $f -Raw).Trim()
             $c = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue).CommandLine

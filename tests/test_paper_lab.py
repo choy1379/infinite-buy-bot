@@ -230,6 +230,19 @@ class ConfigOverlayTests(unittest.TestCase):
                          ("gaptqqq", True, True, True, "none", False, 0, 7200))
         self.assertFalse(d.ai.enabled)
 
+    def test_krlev_and_regime_lab_files_are_paper_only(self):
+        lab = Path(__file__).resolve().parents[1] / "paper-lab"
+        base = self.root / "config.toml"
+        base.write_text(BASE + '\n[krtrade]\nenabled = true\nlive_orders = true\nlive_budget_krw = 1000000\nbudget_krw = 5000000\n', encoding="utf-8")
+        cfg = self.paper((lab / "krlev.toml").read_text(encoding="utf-8").replace('"../state-paper/krlev"', '"krlev"'))
+        k = cfg.krtrade
+        self.assertIsNone(cfg.krtrade_error)
+        self.assertEqual((k.live_orders, k.budget_krw, k.gap_long_only, k.gap_stop_back, k.gap_min_pct, k.gap_fade), (False, 1000000, True, 1.0, 1.5, False))
+        live = load_config(base).krtrade
+        self.assertEqual((live.live_orders, live.gap_long_only, live.gap_stop_back), (True, False, 0.5))  # 실전은 그대로
+        d = self.paper((lab / "regime.toml").read_text(encoding="utf-8").replace('"../state-paper/regime"', '"regime"')).daytrade
+        self.assertEqual((d.dry_run, d.gap_regime, d.gap_tqqq, d.budget_usd, d.entry_mode), (True, True, False, 7200, "none"))
+
     def test_unsafe_overlays_refuse_to_start(self):
         for text, why in (
             (PAPER.replace('state_dir = "retest"', 'state_dir = "../state"'), "state-paper"),

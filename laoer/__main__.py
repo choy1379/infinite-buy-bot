@@ -162,6 +162,20 @@ def live_daytrade_pid(pidfile: Path, marker: str = "daytrade") -> int | None:
     return pid
 
 
+def _start_paper_summaries(notifier) -> None:
+    """모의 하루 요약을 10분마다 확인해 보낸다."""
+    import threading
+
+    def _summaries():
+        while True:
+            try:
+                notifier.flush_summaries()
+            except Exception:  # noqa: BLE001 — 요약 실패가 모의를 멈추지 않게
+                log.exception("모의 하루 요약 실패")
+            time.sleep(600)
+    threading.Thread(target=_summaries, daemon=True, name="paper-summary").start()
+
+
 def cmd_daytrade(cfg: Config, args) -> int:
     from .daytrade.engine import DayTrader, StartRefused
     from .daytrade.tuning import revert
@@ -198,15 +212,7 @@ def cmd_daytrade(cfg: Config, args) -> int:
         notifier = build_notifier(cfg)
     eng = DayTrader.create(cfg, toss, notifier)
     if lab and not (args.status or args.once):
-        import threading, time as _time
-        def _summaries():
-            while True:
-                try:
-                    notifier.flush_summaries()
-                except Exception:  # noqa: BLE001 — 요약 실패가 모의를 멈추지 않게
-                    log.exception("모의 하루 요약 실패")
-                _time.sleep(600)
-        threading.Thread(target=_summaries, daemon=True, name="paper-summary").start()
+        _start_paper_summaries(notifier)
     if args.revert:
         print(revert(eng.ledger))
     elif args.status:
@@ -257,16 +263,28 @@ def cmd_krtrade(cfg: Config, args) -> int:
     if not args.status and live:
         print(f"국장 단타가 이미 실행 중입니다 (PID {live}). 중복 실행하지 않습니다.")
         return 1
-    skill = KrSkill(cfg.run.state_dir / "krtrade", kt, cfg.toss.client_id, cfg.toss.client_secret)
-    eng = KrTrader(kt, skill, build_notifier(cfg), cfg.run.state_dir)
+    lab = getattr(cfg, "paper", None)
+    if lab:  # 모의 실험실: 시세 조회만, 주문 연결·AI 토론 없음 (load_config 가 live_orders 를 끈다)
+        from .daytrade.papertoss import QuoteOnlyToss
+        from .krtrade.skill import PaperKrSkill
+        quotes = QuoteOnlyToss(cfg.toss.client_id, cfg.toss.client_secret, base_url=cfg.toss.base_url, token_path=toss_token_path(cfg),
+                               min_gap=lab.min_gap_sec, yield_gap=lab.yield_gap_sec)
+        notifier = PaperNotifier(build_notifier(cfg).channels, lab.name, cfg.run.state_dir / "outbox.jsonl")
+        eng = KrTrader(kt, PaperKrSkill(cfg.run.state_dir / "krtrade", kt, quotes), notifier, cfg.run.state_dir)
+        if not (args.status or args.once):
+            _start_paper_summaries(notifier)
+    else:
+        skill = KrSkill(cfg.run.state_dir / "krtrade", kt, cfg.toss.client_id, cfg.toss.client_secret)
+        eng = KrTrader(kt, skill, build_notifier(cfg), cfg.run.state_dir)
     if kt.live_orders:  # 실거래 (갭 따라가기만): 미장과 같은 주문 클래스·같은 토큰 파일 (toss_token_path 가 국장 스킬 파일을 같이 씀)
         from .daytrade.broker import DtBroker
         from .krtrade.skill import kst_now
         toss = TossClient(cfg.toss.client_id, cfg.toss.client_secret, base_url=cfg.toss.base_url,
                           token_path=toss_token_path(cfg), account_seq=cfg.toss.account_seq)
         eng.broker = DtBroker(toss, kst_now, time.sleep)
-    from .aigate import Gate
-    eng.gate = Gate("kr", cfg.run.state_dir / "krtrade", eng.notifier)
+    if not lab:
+        from .aigate import Gate
+        eng.gate = Gate("kr", cfg.run.state_dir / "krtrade", eng.notifier)
     if args.status:
         print(eng.status().text())
     elif args.once:

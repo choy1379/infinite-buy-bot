@@ -215,6 +215,18 @@ def tqqq_signal(daily: list[tuple[str, float, float]], today: str) -> dict:
     return {"buy": ret <= -0.02 and ac[-1] > sma, "prevRet": ret, "sma200": sma, "prevDate": rows[-1][0]}
 
 
+def regime_signal(daily: list[tuple[str, float, float]], today: str) -> dict:
+    """모의 전용 장 상태 (market-data analysis-regime-flip-2026-12-22.py). daily = QQQ [(뉴욕 날짜, 종가, 수정종가)]. 오늘 전 수정종가만:
+    up = 200일 평균 +3% 이상 그리고 50일 평균 > 200일 평균 / down = 200일 평균 -3% 이하 / side = 나머지. -> {state, close, sma50, sma200, prevDate}"""
+    rows = [r for r in daily if r[0] < today]
+    if len(rows) < 200:
+        raise ValueError(f"QQQ 일봉이 {len(rows)}개뿐 (200개 이상 필요)")
+    ac = [r[2] for r in rows]
+    c, s50, s200 = ac[-1], sum(ac[-50:]) / 50, sum(ac[-200:]) / 200
+    state = "up" if c >= s200 * 1.03 and s50 > s200 else "down" if c <= s200 * 0.97 else "side"
+    return {"state": state, "close": c, "sma50": s50, "sma200": s200, "prevDate": rows[-1][0]}
+
+
 def parse_daily(chart: dict) -> list[tuple[str, float, float]]:
     """야후 일봉 chart 응답 → [(뉴욕 날짜, 종가, 수정종가)]. 빈 값(휴장·장중 미확정)은 뺀다."""
     r = chart["chart"]["result"][0]
