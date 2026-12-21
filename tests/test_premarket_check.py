@@ -99,6 +99,8 @@ class PremarketCheck(unittest.TestCase):
         assert p.check_logs([log, self.tmp_path / "missing.log"], now) == ["최근 60분 로그에 SSL 오류·Traceback 1줄"]   # 옛 SSL 은 제외, Traceback 은 직전 줄 시각을 따름
         log.write_text(f"{old:%F %T},000 WARNING x: SSL old\n", encoding="utf-8")
         assert p.check_logs([log], now) == []
+        log.write_text(f"{new:%F %T},000 INFO laoer.notify: [알림] 점검 | SSL 오류·Traceback 1줄\n{new:%F %T},000 WARNING laoer.toss: [SSL: X]\n", encoding="utf-8")
+        assert p.check_logs([log], now) == ["최근 60분 로그에 SSL 오류·Traceback 1줄"]   # 알림 문구(INFO)는 세지 않고 WARNING 만
 
     def test_run_us(self):
         c = cfg()

@@ -38,6 +38,7 @@ BOTS = (
 LOG_MINUTES = 60
 BAD_LOG = re.compile(r"SSL|Traceback")
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
+INFO = re.compile(r"^\S+ \S+ (INFO|DEBUG) ")  # 알림·배포 문구가 'SSL'·'Traceback' 단어를 담을 수 있어 INFO 줄은 안 봄
 
 
 def due(market: str, now: datetime) -> bool:
@@ -97,7 +98,7 @@ def check_logs(paths: list[Path], now: datetime) -> list[str]:
             m = STAMP.match(line)
             if m:
                 ts = datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S")
-            if ts and ts >= cutoff and BAD_LOG.search(line):
+            if ts and ts >= cutoff and BAD_LOG.search(line) and not INFO.match(line):
                 n += 1
     return [f"최근 {LOG_MINUTES}분 로그에 SSL 오류·Traceback {n}줄"] if n else []
 
