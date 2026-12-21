@@ -208,6 +208,14 @@
         <td>${Number.isFinite(num(it.volX)) ? `<span class="mono">${esc(it.volX)}배</span> <small class="muted">(참고)</small>` : ''}</td><td class="why" style="font-size:0.85rem"><div>${need(it)}</div><div style="margin-top:3px">${chips(it)}</div></td></tr>`)}
       <p class="muted" style="margin:6px 0 0;font-size:0.78rem">사는 가격 = 장 시작 뒤 첫 15분 동안의 고점. 거래량 배수는 마지막 5분봉 ÷ 첫 15분의 5분 평균이에요. 사려면 돌파한 5분봉의 거래량이 이 평균의 1.5배(설정값) 이상이어야 해요. 실제로 살지는 타임머신·DART 공시·위험 점검까지 거쳐 정해요.</p>`;
   }
+  // 백테스트·참고 '쉬운 요약' (국장): backtestVolume(true) 의 고정 결과 ④ (2026-10-19 ~ 12-17, 44일, 1.5배 이상 하루 3건)를 풀어 쓴 것. 읽기 전용
+  function krEasyCard() {
+    const x = [['비용 없음', 117, 44, -0.04, -4.2], ['수수료 + 매도세', 117, 41, -0.10, -11.7], ['미끄러짐 0.1%까지', 117, 41, -0.14, -16.2]];
+    return `<section class="card easy"><h2>국장 백테스트 쉬운 요약 <small class="muted">44거래일 · 5분봉 · 참고용 · 지금 실전 규칙(갭 따라가기)은 따로</small></h2>
+      <p style="margin:0 0 8px;font-size:1rem"><b>결론: 예전 초반 돌파 규칙은 비용을 빼면 손해였어요.</b> 비용 없이도 살짝 마이너스였고, 수수료·세금·미끄러짐이 더해질수록 손해가 커졌어요.</p>
+      <div class="etiles">${x.map(([k, n, w, a, tot]) => `<div class="et"><span>${k}</span><b class="${sign(tot)}">${rv(tot, true, 1)}</b><small>${n}번 · 이긴 비율 ${w}% · 평균 ${rv(a, true)}</small></div>`).join('')}</div>
+      <p class="muted" style="margin:6px 0 0;font-size:0.85rem">R = 처음 정한 손절까지 잃는 금액 1회분. 실제 거래가 아닌 과거 계산이에요.</p></section>`;
+  }
   // 국장 탭 전체 (공개 krtradeLog 만: 종목·서울 시각·사유 분류·R·%, 금액·수량 없음). 미장 탭과 같은 카드 순서, 미장 데이터와 섞지 않음
   function krTabHtml(K, v) {
     if (!K) return '<section class="card"><h2>국장 단타</h2><p class="muted" style="margin:0">국장 기록이 아직 없어요 (국장 봇이 꺼져 있거나 첫 기록 전)</p></section>';
@@ -256,9 +264,23 @@
         ${v.trades.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(lab(t.symbol))}</td><td class="num mono">${qty(t.qty)}</td>
           <td class="num mono">${won(t.entry)} → ${won(t.exit)}</td><td class="num mono ${sign(t.pnl)}">${sgnMoney(t.pnl, 'KRW')}</td><td>${esc(KR_EXIT[t.reason] || t.reason || '')}</td></tr>`).join('')}
         </tbody></table></div>` : '';
-    if (dtMode === 'ref') return `${refBanner(true)}${weeklyCard(K, true)}<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume(true)}</section>
-      ${J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`}`;
-    return `${krOfficeHtml(K)}${debateHtml(null, null, K)}${infraHtml()}
+    const jr = J ? journalCard({ paper: true, rows: J }, true) : `<section class="card"><h2>거래 기록 분석 <small class="muted">(journal)</small></h2>${KR_NONE('봇이 다음 업데이트부터 올려요')}</section>`;
+    const recentBody = `${T.length ? `<div class="table-wrap"><table>
+          <thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
+          ${T.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.entry || '?')}${t.exit ? ` → ${esc(t.exit)}` : ''}</td><td class="num">${rr(t.r)}</td><td>${esc(t.why || '')}</td></tr>${basisRow(t)}`).join('')}
+          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}${vt}`;
+    const recapBody = `${rc.length ? rc.map(d => `
+        <div style="padding:8px 0;border-top:1px solid var(--line)"><div><strong>${md(d.date)}</strong> <span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계 ${rr(d.totalR)}`}</span></div>
+          ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${rr(t.r)}`).join(' · ')}</div>` : ''}
+          ${(d.notes || []).length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
+          ${stopCtxHtml(J, d.date, t => t, '공시')}
+          <div class="muted" style="font-size:0.85rem">${skipLine(d, J || [], r => krWhy(r) || r, true)}</div></div>`).join('')
+        : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}`;
+    if (dtMode === 'review') return reviewCard(recentBody, recapBody, jr, true);
+    if (dtMode === 'ref') return `${refBanner(true)}${krEasyCard()}<section class="card"><h2>거래량 기준 <small class="muted">국장</small></h2>
+      <h3 style="margin:4px 0;font-size:0.9rem"><span class="pill ok">지금 규칙</span></h3>
+      <p class="muted" style="margin:0 0 6px;font-size:0.85rem">지금 실전 규칙(코스닥150 갭 따라가기)은 거래량 기준을 쓰지 않아요. 아래 고정 백테스트는 예전 '장 초반 고점 돌파' 규칙을 거래량 기준별로 본 참고용이에요.</p>${backtestVolume(true)}</section>${weeklyCard(K, true)}`;
+    return `${krOfficeHtml(K)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">${v ? '국장 단타 장부' : '국장 단타 기록'}</h2><span class="pill ${K.paper === false ? 'ok' : 'idle'}">${K.paper === false ? '실전' : '모의'}</span></div>
         <p class="muted" style="margin:0">${K.date ? md(K.date) : '오늘'} 진입 ${K.entries}건 · ${v ? '' : '금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · '}시각은 서울${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>${money4}
@@ -266,20 +288,9 @@
       <section class="card"><h2>보유 <small class="muted">${nHold ? `${nHold}종목` : ''}${v && dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</small></h2>${nHold ? hold + (v ? '' : '<p class="muted" style="margin:6px 0 0;font-size:0.85rem">🔒 현재가·수익률·손절가·목표가·수량은 미장처럼 무한매수 탭에서 비밀번호를 넣으면 보여요</p>') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       <section class="card"><h2>감시 현황 <small class="muted">시각은 서울</small></h2>
         <div id="kr-pulse" style="margin:0 0 8px;font-size:0.85rem">${krPulseHtml()}</div>${krWatchHtml(K.watch, J, K.date)}</section>
-      <section class="card"><h2>최근 거래</h2>${T.length ? `<div class="table-wrap"><table>
-          <thead><tr><th>날짜</th><th>종목</th><th>산 시각 → 판 시각</th><th class="num">결과</th><th>사유</th></tr></thead><tbody>
-          ${T.map(t => `<tr><td class="mono">${md(t.date)}</td><td>${esc(t.symbol)}</td><td class="mono">${esc(t.entry || '?')}${t.exit ? ` → ${esc(t.exit)}` : ''}</td><td class="num">${rr(t.r)}</td><td>${esc(t.why || '')}</td></tr>${basisRow(t)}`).join('')}
-          </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}${vt}</section>
-      <section class="card"><h2>일일 복기 <small class="muted">한국 거래일 · 시각은 서울</small></h2>${rc.length ? rc.map(d => `
-        <div style="padding:8px 0;border-top:1px solid var(--line)"><div><strong>${md(d.date)}</strong> <span class="muted">거래 ${d.trades}건 · ${d.wins}승 ${d.losses}패${d.totalR === null ? '' : ` · 합계 ${rr(d.totalR)}`}</span></div>
-          ${(d.list || []).length ? `<div class="mono" style="font-size:0.85rem">${d.list.map(t => `${esc(t.symbol)} ${esc(t.entry || '?')} ${esc(t.exit || '')} ${rr(t.r)}`).join(' · ')}</div>` : ''}
-          ${(d.notes || []).length ? `<ul style="margin:4px 0 0;padding-left:18px;font-size:0.85rem">${d.notes.map(n => `<li class="down">${esc(n)}</li>`).join('')}</ul>` : (d.trades ? '<div class="muted" style="font-size:0.85rem">이상 거래 없음</div>' : '')}
-          ${stopCtxHtml(J, d.date, t => t, '공시')}
-          <div class="muted" style="font-size:0.85rem">${skipLine(d, J || [], r => krWhy(r) || r, true)}</div></div>`).join('')
-        : '<p class="muted" style="margin:0">아직 기록이 없어요</p>'}</section>
       <section class="card"><h2>${K.date ? md(K.date) : '오늘'} 건너뛴 후보 <small class="muted">${skipN(sk, k => k.time || '')}건</small></h2>
         <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 규칙대로 남긴 판단 사유 · AI 의견 아님</small></div>${sk.length
         ? skipTable(sk.slice().reverse(), k => k.time || '', k => why(k.reason) + (k.risk ? `<ul style="margin:2px 0;padding-left:16px">${krRiskWhy(k.risk).map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''))
-        : '<p class="muted" style="margin:0">없음</p>'}</section>
+        : '<p class="muted" style="margin:0">없음</p>'}</section>${debateHtml(null, null, K)}${infraHtml()}
       `;
   }
