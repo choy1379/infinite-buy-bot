@@ -225,9 +225,10 @@
         <div><dt>진입</dt><dd class="mono">${won(p.entry)} <small class="muted">${p.entry_time ? `${esc(p.entry_time)} 매수` : ''}</small></dd></div>
         <div><dt>현재가</dt><dd class="mono">${now ? `${won(now)} <small class="${sign(rel(now, p.entry))}">진입 대비 ${pct(rel(now, p.entry))}</small> <small class="muted">${esc(String(p.last_at || '').slice(11, 19))}</small>` : '<span class="muted">아직 못 받음</span>'}</dd></div>
         ${now ? `<div><dt>평가금액</dt><dd class="mono"><strong>${won(p.qty * now)}</strong></dd></div>` : ''}
-        <div><dt>손절</dt><dd class="mono down">${won(p.stop)} <small>${now ? `현재가에서 ${pct(rel(p.stop, now))} · 진입 대비` : '진입가에서'} ${pct(rel(p.stop, p.entry))}</small></dd></div>
-        ${now ? `<div><dt>평가손익 <small class="muted">수수료·세금 전</small></dt><dd class="mono ${sign(now - p.entry)}">${sgnMoney((now - p.entry) * p.qty, 'KRW')}</dd></div>` : ''}
-        <div><dt>목표</dt><dd class="mono up">${won(p.target)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.target, now || p.entry))}</small></dd></div></dl>
+        <div><dt>손절</dt><dd class="mono down">${p.stop > 0 ? won(p.stop) : '없음'} <small>${q && q.stop_rule ? `${esc(q.stop_rule)} · 환산 ` : ''}${p.stop > 0 ? `${now ? `현재가에서 ${pct(rel(p.stop, now))} · 진입 대비` : '진입가에서'} ${pct(rel(p.stop, p.entry))}` : ''}</small></dd></div>
+        ${now ? `<div><dt>평가손익 <small class="muted">수수료·세금 전</small></dt><dd class="mono ${sign(now - p.entry)}">${sgnMoney((now - p.entry) * p.qty, 'KRW')} <small>${pct(rel(now, p.entry))}</small></dd></div>` : ''}
+        ${p.target > 0 ? `<div><dt>목표</dt><dd class="mono up">${won(p.target)} <small>${now ? '현재가에서' : '진입가에서'} ${pct(rel(p.target, now || p.entry))}</small></dd></div>`
+          : `<div><dt>정리 시각</dt><dd class="mono">${esc(p.flat_by || '?')} <small class="muted">목표가 없이 이 시각에 시장가로 팔아요</small></dd></div>`}</dl>
         ${now && p.target > p.stop ? (f => `<div class="gauge" role="img" aria-label="손절과 목표 사이 ${f}% 위치"><span style="width:${f}%"></span></div><div class="gl"><span class="down">손절</span><span class="up">목표</span></div>`)(Math.round(Math.max(0, Math.min(1, (now - p.stop) / (p.target - p.stop))) * 100)) : ''}
         <div class="muted" style="font-size:0.85rem;margin:0 0 10px">${q ? pb(q.evidence, q) : '근거 기록 없음'}</div>`; }).join('')
       : pos.map(p => `<div style="margin-bottom:6px"><div><strong>${nm(p.symbol)}</strong> <span class="muted mono">${esc(p.entry_time || '?')} 진입</span></div>
