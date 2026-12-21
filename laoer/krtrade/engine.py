@@ -29,7 +29,7 @@ from .. import aigate
 from ..daytrade import journal
 from ..daytrade.tuning import skip_proposals
 from ..fsutil import replace_file
-from ..notify import Message
+from ..notify import Message, Outage
 from . import skill as sk
 
 log = logging.getLogger(__name__)
@@ -101,6 +101,7 @@ class KrTrader:
         self.lab_proc = None
         self.gate: aigate.Gate | None = None  # 사기 직전 AI 토론 (__main__ 이 붙인다. 국장은 모의 체결뿐)
         self._warned: dict[str, float] = {}
+        self._outage = Outage()     # 손절 감시 중 토스 시세 실패 → 1분 넘음 경고·복구 알림
         self.broker = None          # 실거래 (live_orders=true 일 때 __main__ 이 DtBroker 를 붙인다)
         self.st = self._load()
 
@@ -149,12 +150,14 @@ class KrTrader:
         except Exception as e:  # noqa: BLE001 — 알림 실패가 손절 감시를 멈추지 않게
             log.warning("알림 실패: %s", e)
 
-    def _warn(self, key: str, text: str) -> None:
+    def _warn(self, key: str, text: str) -> bool:
         log.warning("%s", text)
         now = time.monotonic()
         if now - self._warned.get(key, -WARN_EVERY) >= WARN_EVERY:
             self._warned[key] = now
             self._send(Message("[국장] ⚠️ " + key, [text[:500]], "warn"))
+            return True
+        return False
 
     def equity(self) -> int:
         return int(self.st["cash"]) + sum(int(p["qty"]) * int(p["entry"]) for p in self.st["positions"])
@@ -188,37 +191,52 @@ class KrTrader:
     # ------------------------------------------------------------ 손절 감시 (모의 체결)
 
     def _watch(self, now: datetime) -> None:
+        failed = told = False
         for pos in list(self.st["positions"]):
+            f, t = self._watch_pos(pos, now)
+            failed, told = failed or f, told or t
+        self._outage_note(failed, now, told)  # 예외로 끝난 바퀴는 복구로 치지 않음
+
+    def _outage_note(self, failed: bool, now: datetime, told: bool) -> None:
+        ev = self._outage.update(failed, now, told)
+        if ev and ev[0] == "long":
+            self._send(Message("[국장] ⚠️ 토스 시세 1분 넘게 실패", [
+                f"{ev[1]:%H:%M:%S} 부터 계속 실패 — 손절·정리 주문도 못 나갈 수 있음, 토스 앱에서 직접 매도 검토"], "warn"))
+        elif ev:
+            self._send(Message("[국장] ✅ 시세 복구", [f"{ev[1]:%H:%M:%S} 오류 → {now:%H:%M:%S} 복구, 감시 정상"], "success"))
+
+    def _watch_pos(self, pos: dict, now: datetime) -> tuple[bool, bool]:
+        """한 포지션 감시. (시세 실패했나, 그 경고를 보냈나)."""
+        failed = told = False
+        try:
+            price = self.skill.price(pos["symbol"])
+        except Exception as e:  # noqa: BLE001 — 한 종목 시세 실패가 다른 종목 감시를 막지 않게
+            return True, self._warn("시세 실패", f"{pos['symbol']} 현재가를 못 받았습니다 (손절 감시 중): {e}")
+        if price is None:
+            return True, self._warn("시세 없음", f"{pos['symbol']} 현재가가 비어 있습니다 (손절 감시 중)")
+        pos["last"], pos["last_at"] = int(price), now.isoformat(timespec="seconds")  # 화면 '현재가'용 (매매 판단엔 안 씀)
+        pos["low"] = int(min(Decimal(pos.get("low", pos["entry"])), price))
+        pos["high"] = int(max(Decimal(pos.get("high", pos["entry"])), price))
+        flat = pos["date"] != now.date().isoformat() or now >= _at(now, pos["flat_by"])
+        hit = price <= Decimal(pos["stop"])
+        if ref := pos.get("ref"):  # 갭 따라가기: 손절은 KODEX 코스닥150 이 갭 절반 되돌릴 때 (못 받으면 ETF 환산 손절가로)
             try:
-                price = self.skill.price(pos["symbol"])
-            except Exception as e:  # noqa: BLE001 — 한 종목 시세 실패가 다른 종목 감시를 막지 않게
-                self._warn("시세 실패", f"{pos['symbol']} 현재가를 못 받았습니다 (손절 감시 중): {e}")
-                continue
-            if price is None:
-                self._warn("시세 없음", f"{pos['symbol']} 현재가가 비어 있습니다 (손절 감시 중)")
-                continue
-            pos["last"], pos["last_at"] = int(price), now.isoformat(timespec="seconds")  # 화면 '현재가'용 (매매 판단엔 안 씀)
-            pos["low"] = int(min(Decimal(pos.get("low", pos["entry"])), price))
-            pos["high"] = int(max(Decimal(pos.get("high", pos["entry"])), price))
-            flat = pos["date"] != now.date().isoformat() or now >= _at(now, pos["flat_by"])
-            hit = price <= Decimal(pos["stop"])
-            if ref := pos.get("ref"):  # 갭 따라가기: 손절은 KODEX 코스닥150 이 갭 절반 되돌릴 때 (못 받으면 ETF 환산 손절가로)
-                try:
-                    rp = self.skill.price(ref["symbol"])
-                except Exception as e:  # noqa: BLE001
-                    rp = None
-                    self._warn("시세 실패", f"{ref['symbol']} 현재가를 못 받아 {pos['symbol']} 환산 손절가로 감시합니다: {e}")
-                if rp is not None:
-                    hit = rp <= Decimal(str(ref["level"])) if ref["side"] > 0 else rp >= Decimal(str(ref["level"]))
-            if hit and not pos.get("exit_reason"):
-                log.info("%s 손절 판정: 현재가 %s, 손절가 %s%s", pos["symbol"], price, pos["stop"],
-                         f" · {ref['symbol']} 현재가 {rp}, 손절선 {ref['level']}" if pos.get("ref") and rp is not None else "")
-            reason = "stop" if hit else "target" if int(pos["target"]) and price >= Decimal(pos["target"]) else "flat" if flat else None
-            reason = pos.get("exit_reason") or reason  # 실거래 매도를 시작했으면 가격이 돌아와도 끝까지 판다
-            if reason and pos.get("live"):
-                self._live_exit(pos, reason, now)
-            elif reason:  # 모의: 손절·청산은 현재가 호가 내림, 목표는 목표가 지정가 매도로 본다
-                self._exit(pos, reason, int(pos["target"]) if reason == "target" else sk.sell_fill(price), now)
+                rp = self.skill.price(ref["symbol"])
+            except Exception as e:  # noqa: BLE001
+                rp, failed = None, True
+                told = self._warn("시세 실패", f"{ref['symbol']} 현재가를 못 받아 {pos['symbol']} 환산 손절가로 감시합니다: {e}")
+            if rp is not None:
+                hit = rp <= Decimal(str(ref["level"])) if ref["side"] > 0 else rp >= Decimal(str(ref["level"]))
+        if hit and not pos.get("exit_reason"):
+            log.info("%s 손절 판정: 현재가 %s, 손절가 %s%s", pos["symbol"], price, pos["stop"],
+                     f" · {ref['symbol']} 현재가 {rp}, 손절선 {ref['level']}" if pos.get("ref") and rp is not None else "")
+        reason = "stop" if hit else "target" if int(pos["target"]) and price >= Decimal(pos["target"]) else "flat" if flat else None
+        reason = pos.get("exit_reason") or reason  # 실거래 매도를 시작했으면 가격이 돌아와도 끝까지 판다
+        if reason and pos.get("live"):
+            self._live_exit(pos, reason, now)
+        elif reason:  # 모의: 손절·청산은 현재가 호가 내림, 목표는 목표가 지정가 매도로 본다
+            self._exit(pos, reason, int(pos["target"]) if reason == "target" else sk.sell_fill(price), now)
+        return failed, told
 
     def _watch_every(self, sec: float) -> None:
         t = time.monotonic()

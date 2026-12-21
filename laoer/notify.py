@@ -30,6 +30,28 @@ class NotifyError(Exception):
     pass
 
 
+class Outage:
+    """연결·시세 오류 한 건(실패가 이어지는 동안)당 '1분 넘음' 경고 한 번, 알린 오류면 복구 한 번 (반복 폭주 없게).
+    update(실패했나, 지금, 방금 경고를 보냈나) → ("long", 시작) | ("ok", 시작) | None."""
+    LONG = timedelta(seconds=60)
+
+    def __init__(self) -> None:
+        self.since: datetime | None = None
+        self.told = self.long = False
+
+    def update(self, failed: bool, now: datetime, told: bool = False):
+        if failed:
+            self.since = self.since or now
+            self.told |= told
+            if not self.long and now - self.since >= self.LONG:
+                self.long = self.told = True
+                return "long", self.since
+            return None
+        since, was_told = self.since, self.told
+        self.since, self.told, self.long = None, False, False
+        return ("ok", since) if since and was_told else None
+
+
 @dataclass
 class Message:
     title: str

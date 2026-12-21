@@ -430,6 +430,28 @@ class KrGapTest(unittest.TestCase):
         self.assertEqual(c["reason"], "stop")
         self.assertEqual(c["pnl"], 249 * (19800 - 20000) - 747 - 739)  # 수수료만, ETF 매도세 없음
 
+    def test_price_outage_warns_once_then_long_then_recovers_once(self):
+        from datetime import timedelta
+        self.skill.prices = {"229200": D(10190), "233740": D(20000)}
+        self.eng.tick()
+        boom = S.SkillError("토스증권 연결 실패")
+        self.skill.price = lambda sym: (_ for _ in ()).throw(boom)
+        n = len(self.notes.sent)
+        for s in (0, 20, 40, 61, 90):
+            self.now = datetime(2026, 12, 16, 14, 0, 22) + timedelta(seconds=s)
+            self.eng.tick()
+        got = [m.title for m in self.notes.sent[n:]]
+        self.assertEqual(got, ["[국장] ⚠️ 시세 실패", "[국장] ⚠️ 토스 시세 1분 넘게 실패"])
+        self.assertIn("토스 앱에서 직접 매도 검토", self.notes.sent[-1].lines[0])
+        self.skill.price = lambda sym: {"229200": D(10190), "233740": D(20000)}[sym]
+        self.now = datetime(2026, 12, 16, 14, 2, 5)
+        self.eng.tick()
+        self.eng.tick()
+        self.assertEqual(self.notes.sent[-1].title, "[국장] ✅ 시세 복구")
+        self.assertEqual(self.notes.sent[-1].lines, ["14:00:22 오류 → 14:02:05 복구, 감시 정상"])
+        self.assertEqual(len(self.notes.sent), n + 3)  # 복구는 한 번만
+        self.assertEqual(len(self.eng.st["positions"]), 1)  # 매매는 그대로
+
     def test_gap_down_buys_inverse_and_flat_1518(self):
         self.bars[-1] = candle("2026-12-16T09:02", 9800, 9790)
         self.skill.prices = {"229200": D(9810), "251340": D(5000)}

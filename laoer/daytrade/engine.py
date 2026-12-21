@@ -36,7 +36,7 @@ from types import SimpleNamespace
 from typing import Callable
 
 from laoer.bot import KST, keep_awake, parse_sessions
-from laoer.notify import Message
+from laoer.notify import Message, Outage
 from laoer.state import State
 from laoer.toss import OPEN_STATUSES, TossError
 
@@ -210,6 +210,7 @@ class DayTrader:
         self._ai_on = bool(ai.available)
         self._tp_lookup_at: dict[str, datetime] = {}  # 종목별 목표 주문 다시 찾기 시각
         self._ref_fail: dict[str, datetime] = {}  # 갭 따라가기 손절 기준(SOXX) 가격 조회 실패 시작 시각
+        self._outage = Outage()  # 보유 중 토스 가격 실패 → 1분 넘음 경고·복구 알림 (오류 한 건당 한 번씩)
         self._watched_at: datetime | None = None  # 마지막 포지션 감시 (스캔 중간 감시 간격용)
         self._ai_fail_bar: datetime | None = None
         self.gate: aigate.Gate | None = None  # 사기 직전 AI 토론 (create 가 붙인다. 모의·실거래 모두, 의견만)
@@ -309,11 +310,6 @@ class DayTrader:
         log.error("단타 오류: %s", key)
         if self._throttled(key):
             self._send(Message("[단타] 오류", [key, "다음 확인 때 다시 시도합니다."], "error"))
-
-    def _warn_once(self, key: str, msg: Message) -> None:
-        log.warning("%s %s", msg.title, " / ".join(msg.lines))
-        if self._throttled(key):
-            self._send(msg)
 
     def _check_ai(self) -> None:
         if self._ai_on and not self.ai.available:
@@ -1061,9 +1057,6 @@ class DayTrader:
             log.warning("%s 가격 조회 실패: %s", pos.ref_symbol, e)
             if now - since < timedelta(seconds=60):
                 return False
-            self._warn_once(f"stale:{pos.ref_symbol}", Message(
-                f"[단타] {pos.ref_symbol} 가격을 60초 넘게 못 받음 — {pos.symbol} 은 3배 환산 손절 {M.usd(pos.stop)} 로 감시", [],
-                "warn"))
             try:  # 기준 가격이 끊기면 든 종목 가격 × 환산 손절로 대신 지킨다
                 return self.toss.price(pos.symbol) <= pos.stop
             except Exception:  # noqa: BLE001
@@ -1690,6 +1683,18 @@ class DayTrader:
             except Exception as e:  # noqa: BLE001
                 log.exception("%s 감시 실패", pos.symbol)
                 self._notify_error(e, f"{pos.symbol} 감시 실패: ")
+        self._outage_note()
+
+    def _outage_note(self) -> None:
+        syms = {p.symbol for p in self.positions} | {p.ref_symbol for p in self.positions if p.ref_symbol}
+        bad = sorted(s for s in {*self._ref_fail, *getattr(self.broker, "_fail_since", {})} if s in syms)
+        now = self.clock()
+        ev = self._outage.update(bool(bad), now)
+        if ev and ev[0] == "long":
+            self._send(Message("[단타] ⚠️ 토스 가격 1분 넘게 실패", [
+                f"{ev[1].astimezone(KST):%H:%M:%S} 부터 {', '.join(bad)} 가격을 못 받음 — 손절·정리 주문도 못 나갈 수 있음, 토스 앱에서 직접 매도 검토"], "warn"))
+        elif ev:
+            self._send(Message("[단타] ✅ 가격 복구", [f"{ev[1].astimezone(KST):%H:%M:%S} 오류 → {now.astimezone(KST):%H:%M:%S} 복구, 감시 정상"], "success"))
 
     def _watch_pos(self, pos: Position) -> None:
         flat_by = _t(pos.flat_by)
@@ -1718,9 +1723,6 @@ class DayTrader:
                 pos.hi = str(max(seen, Decimal(pos.hi))) if pos.hi else str(seen)
                 pos.last, pos.last_at = str(seen), getattr(self.broker, "last_at", None)
             self.save()  # check/flatten 은 pos 를 제자리에서 바꾼다 — 어떤 예외든 저장
-        if getattr(self.broker, "stale", False):
-            self._warn_once(f"stale:{pos.symbol}", Message(
-                f"[단타] {pos.symbol} 가격을 60초 넘게 못 받음 — 손절 감시가 멈춰 있습니다", [], "warn"))
         if res:
             self._close(pos, *res)
 

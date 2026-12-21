@@ -2014,6 +2014,25 @@ class GapEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림
         self.at(et(10, 1, 5))
         self.assertEqual(eng.ledger.trades[-1]["reason"], "stop")
 
+    def test_price_outage_long_warning_then_one_recovery(self):
+        eng = self._go()
+        n = len(self.cap.msgs)
+        saved = dict(self.toss.prices)
+        self.toss.prices.clear()
+        self.toss.default_price = None
+        for t in (et(10, 0), et(10, 0, 30), et(10, 1, 5), et(10, 1, 40)):
+            self.at(t)
+        warns = [m for m in self.cap.msgs[n:] if "1분 넘게" in m.title]
+        self.assertEqual(len(warns), 1)
+        self.assertIn("토스 앱에서 직접 매도 검토", warns[0].lines[0])
+        self.toss.prices.update(saved)
+        self.at(et(10, 2))
+        self.at(et(10, 2, 30))
+        ok = [m for m in self.cap.msgs[n:] if "복구" in m.title]
+        self.assertEqual(len(ok), 1)
+        self.assertIn("복구, 감시 정상", ok[0].lines[0])
+        self.assertEqual(len(eng.positions), 1)
+
     def test_daily_retry_then_trade(self):
         eng = self.make(extra='entry_mode="retest"\ngap_follow=true\n')
         fails = [SkillError("429")]

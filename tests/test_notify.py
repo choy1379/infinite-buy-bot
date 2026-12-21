@@ -4,7 +4,7 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-from laoer.notify import DiscordNotifier, KakaoNotifier, KakaoTokenStore, Message, chunk_text
+from laoer.notify import DiscordNotifier, KakaoNotifier, KakaoTokenStore, Message, Outage, chunk_text
 
 
 class FakeResp:
@@ -85,6 +85,23 @@ class KakaoTest(unittest.TestCase):
             saved = KakaoTokenStore(path).load()
             self.assertEqual(saved["access_token"], "new")
             self.assertEqual(saved["refresh_token"], "r1")
+
+
+class OutageTest(unittest.TestCase):
+    def test_one_long_warning_and_one_recovery_per_outage(self):
+        from datetime import datetime, timedelta
+        t0, o = datetime(2026, 12, 21, 14, 0, 22), Outage()
+        self.assertIsNone(o.update(False, t0))                       # 오류 없으면 조용
+        self.assertIsNone(o.update(True, t0))                        # 시작
+        self.assertIsNone(o.update(True, t0 + timedelta(seconds=30)))
+        self.assertEqual(o.update(True, t0 + timedelta(seconds=61)), ("long", t0))
+        self.assertIsNone(o.update(True, t0 + timedelta(seconds=300)))  # 1분 경고는 한 번만
+        self.assertEqual(o.update(False, t0 + timedelta(seconds=301)), ("ok", t0))
+        self.assertIsNone(o.update(False, t0 + timedelta(seconds=302)))  # 복구도 한 번만
+        self.assertIsNone(o.update(True, t0, told=False))            # 짧고 알리지 않은 오류는
+        self.assertIsNone(o.update(False, t0 + timedelta(seconds=5)))  # 복구 알림도 없음
+        o.update(True, t0, told=True)                                 # 경고를 보낸 짧은 오류는
+        self.assertEqual(o.update(False, t0 + timedelta(seconds=5)), ("ok", t0))  # 복구 알림
 
 
 if __name__ == "__main__":
