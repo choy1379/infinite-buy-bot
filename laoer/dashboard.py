@@ -366,8 +366,11 @@ def krtrade_public(state_dir, kt) -> dict | None:
     return {
         "market": "KR", "paper": not kt.live_orders, "tz": "Asia/Seoul", "date": day,
         "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
-        "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "tm", "evidence")}
+        "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "tm", "evidence", "setup")}
                       for p in eng.get("positions") or []],
+        # 오늘 갭 판정 (코스닥150 시가 대비 %, 산 쪽, 손절선 지수값, 안 산 사유는 계좌 수량·오류 원문이 섞여 뺌): 금액 아님. 토론 대사에 실제 숫자로 씀
+        "gap": {k: g.get(k) for k in ("date", "gapPct", "side", "symbol", "fade", "level")} if (g := eng.get("gap")) else None,
+        "gapMin": getattr(kt, "gap_min_pct", None),
         "closed": [{"symbol": c.get("symbol"), "reason": c.get("reason"), "r": c.get("pnl_r"),
                     **{k: c[k] for k in dt_journal.CTX if c.get(k) is not None}} for c in eng.get("closed") or []],
         "skipped": [{"symbol": r.get("symbol"), "time": r.get("entry_time"), "reason": r.get("reject_reason"),

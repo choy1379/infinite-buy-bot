@@ -229,7 +229,7 @@
     const all = kr ? krDecisions(K) : dbDecisions(L, v);
     if (!all.length) return `<section class="card db" id="dt-debate"><h2>토론룸</h2><p class="muted" style="margin:0">아직 매수·건너뛰기 판단 기록이 없어요</p></section>`;
     const days = [...new Set(all.map(x => x.date))].slice(0, DB_DAYS), day = days.includes(dbDay) ? dbDay : days[0];
-    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list.find(x => x.time) || list[0], lines = dbAi((kr ? krDbLines(d) : dbLines(d)).concat((d.alt || []).map(a => ({ role: 'entry', stance: 'con', text: `같은 신호의 다른 건너뛴 이유: ${why(a.reason) || a.reason}.` }))), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
+    const list = all.filter(x => x.date === day), d = list.find(x => x.key === dbPick) || list.find(x => x.time) || list[0], lines = dbAi((kr ? krDbLines(d, K) : dbLines(d)).concat((d.alt || []).map(a => ({ role: 'entry', stance: 'con', text: `같은 신호의 다른 건너뛴 이유: ${why(a.reason) || a.reason}.` }))), d, ((kr ? K : L) || {}).ai), enter = d.kind !== 'skip';
     const dayStat = dt => { const xs = all.filter(x => x.date === dt), tr = xs.filter(x => x.kind === 'trade'), op = xs.filter(x => x.kind === 'open').length;
       const R = tr.reduce((a, x) => a + (num(x.pnlR) || 0), 0), w = tr.filter(x => num(x.pnlR) > 0).length;
       const ws = [...new Set(xs.map(x => x.wi).filter(Boolean))].map(w => num(w.pnl_r)).filter(x => x !== null), wR = ws.reduce((a, b) => a + b, 0);
