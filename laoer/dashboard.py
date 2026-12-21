@@ -186,6 +186,25 @@ def _ny_hm(iso) -> str | None:
 WATCH_NOTES = ("pending", "paused", "max_trades", "no_watchlist", "late", "no_signal")
 
 
+def _live_pcts(v) -> dict:
+    """실전 장부 누적·그날 손익을 장부 대비 % 로만 (금액 없음)."""
+    try:
+        b = Decimal(v["budget"])
+        return {k: str((Decimal(v[src]) / b * 100).quantize(Decimal("0.01"))) for k, src in (("pct", "realized"), ("todayPct", "todayPnl"))}
+    except (KeyError, TypeError, ArithmeticError):
+        return {}
+
+
+def gap_public(day) -> dict | None:
+    g = day.get("gap")
+    if not isinstance(g, dict):
+        return None
+    note = g.get("note")
+    return {"gapPct": g.get("gapPct") if isinstance(g.get("gapPct"), str) and len(g["gapPct"]) < 12 else None,
+            "macd": g.get("macd") if g.get("macd") in (1, -1) else None, "side": g.get("side") if g.get("side") in (1, -1, 0) else 0,
+            "note": note if isinstance(note, str) and len(note) < 80 else None}
+
+
 def daytrade_public(state_dir, dt) -> dict | None:
     """비밀번호 없이 읽는 단타 기록 (복기용). 금액·수량·장부는 빼고 종목·시각(뉴욕)·사유·R 배수·근거(%)만. 저장소가 공개라 누구나 본다."""
     dt = _fresh(dt)
@@ -267,7 +286,11 @@ def daytrade_public(state_dir, dt) -> dict | None:
         wv["fast"] = fv
     return {
         "paper": v["paper"], "status": v["status"], "date": v["date"],
-        "entries": v["entries"], "maxTrades": v["maxTrades"],
+        "entries": v["entries"], **_gap_flags(dt),
+        # 오늘 갭 판단 (SOXX 시가 갭 %·전날 MACD 방향·신호 여부만, 가격·종목 없음). 09:31 판단 전이면 gap 이 없음
+        "gap": gap_public(day), "gapDone": bool(day.get("gap_done")),
+        **_live_pcts(v),
+        "labs": paper_labs(state_dir, dt),  # 모의 실험실 (건수·% 만)
         # 보유 종목마다 종목·진입 시각(뉴욕)·근거(%) 만 (가격·수량 없음)
         "positions": [{"symbol": p.get("symbol"), "opened": _ny_hm(p.get("opened")), "basis": basis(p.get("basis"))}
                       for p in v["positions"]],
@@ -322,21 +345,61 @@ def _krtrade_watch(w, day) -> dict | None:
             "scanSec": sec if isinstance(sec, int) and 0 <= sec < 86400 else None, "items": items}
 
 
-def paper_lab_public(state_dir, dt) -> list:
-    """모의 실험실(state-paper/<이름>) 결과: 거래 수·승·패·누적 손익 %(장부 대비)만. $ 금액·종목은 안 냄. 폴더가 없거나 못 읽으면 건너뜀."""
+def _gap_flags(dt) -> dict:
+    """지금 실전 규칙 표시용 스위치 (값이 아니라 어떤 규칙이 도는지만). 갭 규칙만이면 하루 1번."""
+    mode, follow = getattr(dt, "entry_mode", "first"), bool(getattr(dt, "gap_follow", False))
+    only = follow and mode == "none"
+    return {"entryMode": mode, "gapFollow": follow, "gapOnly": only, "gapRiskLimits": bool(getattr(dt, "gap_risk_limits", False)),
+            "maxTrades": 1 if only else dt.max_trades_per_day}
+
+
+def paper_labs(state_dir, dt, secret=False) -> list:
+    """모의 실험실(state-paper/<이름>): 공개(secret=False)는 건수·% 만 (종목·$ 없음), secret=True 면 장부·손익 $ 와 종목까지.
+    장부(daytrade.json)는 청산 때만 바뀌어서, 엔진 상태(daytrade_engine.json)의 오늘 진입·건너뜀·보유를 같이 읽는다. 못 읽는 폴더는 건너뜀."""
     out = []
     try:
         base, budget = Path(state_dir).parent / "state-paper", Decimal(str(dt.budget_usd))
-        for d in sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() and budget > 0 else []:
-            try:
-                led = json.loads((d / "daytrade.json").read_text(encoding="utf-8")).get("paper") or {}
-                pnls = [Decimal(t["pnl"]) for t in led.get("trades") or []]
-            except (OSError, ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
-                continue
-            out.append({"name": d.name, "trades": len(pnls), "wins": sum(1 for x in pnls if x > 0),
-                        "pct": str((sum(pnls) / budget * 100).quantize(Decimal("0.01")))})
+        dirs = sorted(p for p in base.iterdir() if p.is_dir()) if base.is_dir() and budget > 0 else []
     except (OSError, ArithmeticError, AttributeError):
-        pass
+        return out
+
+    def load(d, name):
+        return json.loads((d / name).read_text(encoding="utf-8")).get("paper") or {}
+
+    for d in dirs:
+        try:
+            led, eng = load(d, "daytrade.json"), load(d, "daytrade_engine.json")
+            trades = led.get("trades") or []
+            pnls = [Decimal(t["pnl"]) for t in trades]
+            day = eng.get("day") or {}
+            today = sum((Decimal(t["pnl"]) for t in trades if day and t.get("date") == day.get("date")), Decimal(0))
+            try:  # 랩 설정에서 하루 진입 수·예산만 (비밀 값은 읽지 않음). 없으면 실전 설정값
+                import tomllib
+                lc = tomllib.loads((Path(state_dir).parent / "paper-lab" / f"{d.name}.toml").read_text(encoding="utf-8"))["daytrade"]
+            except (OSError, ValueError, KeyError, TypeError):
+                lc = {}
+            mt = lc.get("max_trades_per_day", dt.max_trades_per_day)
+            budget = Decimal(str(lc.get("budget_usd", dt.budget_usd)))
+            if budget <= 0:
+                continue
+            pos = [p for p in (eng.get("positions") or []) if isinstance(p, dict)]
+            row = {"name": d.name, "entryMode": (led.get("params") or {}).get("entry_mode"), "status": led.get("mode", "active"),
+                   "date": day.get("date"), "entries": len(day.get("entries") or []), "maxTrades": mt,
+                   "trades": len(pnls), "wins": sum(1 for x in pnls if x > 0),
+                   "pct": str((sum(pnls) / budget * 100).quantize(Decimal("0.01"))),
+                   "todayPct": str((today / budget * 100).quantize(Decimal("0.01"))),
+                   "lastBar": _ny_hm(day.get("last_bar")), "pend": len(day.get("retest_pend") or {}),
+                   "updatedAt": datetime.fromtimestamp((d / "daytrade_engine.json").stat().st_mtime, timezone.utc).isoformat(timespec="seconds"),
+                   "positions": [{"opened": _ny_hm(p.get("opened")), "basis": {k: (p.get("basis") or {}).get(k) for k in ("bar", "stopRule", "target", "entryMode", "pctOver", "movePct")},
+                                  **({k: p.get(k) for k in ("symbol", "entry", "stop", "last")} | {"qty": int(p.get("qty") or 0) - int(p.get("exit_qty") or 0)} if secret else {})}
+                                 for p in pos],
+                   "skipped": [{"at": _ny_hm(x.get("at")), "reason": public_text(x.get("reason")), **({"symbol": x.get("symbol")} if secret else {})}
+                               for x in (day.get("skipped") or [])[-30:] if isinstance(x, dict)]}
+            if secret:
+                row.update({"budget": _s(budget), "equity": _s(budget + sum(pnls, Decimal(0))), "todayPnl": _s(today)})
+            out.append(row)
+        except (OSError, ValueError, KeyError, TypeError, ArithmeticError, AttributeError):
+            continue
     return out
 
 
@@ -475,7 +538,8 @@ def daytrade_view(state_dir, dt) -> dict | None:
         "date": day.get("date"),
         "entries": len(day.get("entries") or []),
         "skipped": len(day.get("skipped") or []),
-        "maxTrades": dt.max_trades_per_day,
+        **_gap_flags(dt),
+        "labs": paper_labs(state_dir, dt, secret=True),
         "maxDailyLoss": _s(dt.max_daily_loss),
         # 대시보드가 R 을 대략 달러로 바꿀 때 씀. 손실 뒤 재개(half)면 한도 절반 (ledger.loss_limit 과 같게)
         "maxLoss": _s(None if getattr(dt, "max_loss_per_trade", None) is None
@@ -572,7 +636,6 @@ def build_payload(
         "daytrade": bool(getattr(cfg, "daytrade", None) and cfg.daytrade.enabled),  # 단타 탭을 보일지만 (금액은 secret)
         "daytradeLog": daytrade_public(cfg.run.state_dir, getattr(cfg, "daytrade", None)),  # 금액 없는 단타 기록 (복기용)
         "krtradeLog": krtrade_public(cfg.run.state_dir, getattr(cfg, "krtrade", None)),  # 국장 단타 (모의, 금액 없음). 미장과 따로
-        "paperLab": paper_lab_public(cfg.run.state_dir, getattr(cfg, "daytrade", None)),  # 모의 실험실 (% 만)
         "updatedAt": now.isoformat(),
         "mode": bot.mode_label(),
         "splits": cfg.params.splits,

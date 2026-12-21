@@ -510,3 +510,23 @@ class KrWatchPublicTest(unittest.TestCase):
         self.assertEqual(out, {"atIso": "2026-12-17T09:50:00+09:00", "until": "2026-12-17T14:50:00+09:00", "scanSec": 95, "items": [
             {"symbol": "294570", "pctOver": "0.42", "volX": "2.10", "hitAt": "09:45", "age": 5, "bars": ["-1.20", "0.42"]}]})
         self.assertIsNone(_krtrade_watch(w, "2026-12-18"))  # 지난 거래일 것은 안 올림
+
+
+class PaperLabsPublicTest(unittest.TestCase):
+    def test_public_has_no_symbols_or_dollars_and_gap_only_is_one_trade(self):
+        from laoer.dashboard import _gap_flags, paper_labs
+        with tempfile.TemporaryDirectory() as t:
+            lab = Path(t) / "state-paper" / "retest"
+            lab.mkdir(parents=True)
+            (lab / "daytrade.json").write_text(json.dumps({"paper": {"trades": [{"pnl": "72", "date": "2026-12-21"}], "params": {"entry_mode": "retest"}}}), encoding="utf-8")
+            (lab / "daytrade_engine.json").write_text(json.dumps({"paper": {"day": {"date": "2026-12-21", "entries": [1], "retest_pend": {"AXON": []},
+                "skipped": [{"symbol": "AXON", "reason": "되돌림 기다림", "at": "2026-12-21T14:50:16+00:00"}]},
+                "positions": [{"symbol": "AXON", "entry": "440.1", "stop": "436", "last": "441", "qty": 3, "opened": "2026-12-21T14:55:00+00:00"}]}}), encoding="utf-8")
+            dt = SimpleNamespace(budget_usd=D(7200), max_trades_per_day=3)
+            pub, sec = paper_labs(Path(t) / "state", dt)[0], paper_labs(Path(t) / "state", dt, secret=True)[0]
+            self.assertEqual((pub["pct"], pub["todayPct"], pub["entries"], pub["pend"]), ("1.00", "1.00", 1, 1))
+            self.assertNotIn("AXON", json.dumps(pub))
+            self.assertNotIn("440", json.dumps(pub))
+            self.assertEqual((sec["positions"][0]["symbol"], sec["equity"]), ("AXON", "7272"))
+        f = _gap_flags(SimpleNamespace(entry_mode="none", gap_follow=True, gap_risk_limits=False, max_trades_per_day=3))
+        self.assertEqual((f["gapOnly"], f["maxTrades"]), (True, 1))

@@ -62,12 +62,77 @@
       ${s ? `<p class="muted" style="margin:8px 0 0;font-size:0.85rem">사기 직전 AI 의견: ${s.n}건 중 ${s.hits}건 맞음 (진입 ${av(s.go)} · 보류 ${av(s.skip)}) · 의견만 내고 매매는 규칙대로 · 진입 의견은 이익, 보류 의견은 손실·본전이면 맞음${s.n < s.minSamples ? ' · 표본 부족' : ''}</p>` : ''}</section>`;
   }
 
-  // 모의 실험실 카드: 가상 장부 대비 누적 손익 % 만 (금액·종목 없음). 폴더가 없으면 카드 숨김
-  const PAPER_LAB = { retest: '되돌림 (retest)', lasthour: '마지막 1시간 (lasthour)' };
-  function paperLabHtml() {
-    const P = (data && data.paperLab) || [];
-    if (!P.length) return '';
-    return `<section class="card"><h2>모의 실험실 <small class="muted">가상 장부 · 수수료 0.1% 포함 · 실전 아님</small></h2>${P.map(x => `<p style="margin:4px 0">${esc(PAPER_LAB[x.name] || x.name)}: ${x.trades ? `${x.trades}건 · ${x.wins}승 · 누적 <b class="mono ${sign(x.pct)}">${pct(x.pct, 1)}</b>` : '<span class="muted">아직 체결이 없어요</span>'}</p>`).join('')}</section>`;
+  // ---- 오늘 갭 판단 + 실전·모의 비교 표. 공개 데이터는 % 만, 금액·종목은 잠금 해제(v)했을 때만
+  const labOpen = new Set(), GAP_MIN_PCT = 2;
+  const nyDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const isWd = d => ![0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay());
+  const nextWd = d => { const t = new Date(d + 'T12:00:00Z'); do t.setUTCDate(t.getUTCDate() + 1); while (!isWd(t.toISOString().slice(0, 10))); return t.toISOString().slice(0, 10); };
+  function nyAt(date, t) {   // 뉴욕 date t(HH:MM) 의 실제 시각(ms). 서머타임은 브라우저 시간대 정보로 판단 (kt 와 같은 방식)
+    const m = /^(\d\d):(\d\d)/.exec(t || ''), d = /^(\d{4})-(\d\d)-(\d\d)/.exec(date || '');
+    if (!m || !d) return NaN;
+    for (const off of [4, 5]) {
+      const u = Date.UTC(+d[1], d[2] - 1, +d[3], +m[1] + off, +m[2]);
+      if (+new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(u) === +m[1]) return u;
+    }
+    return NaN;
+  }
+  const kh = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' }).slice(0, 5);
+  const GAP_NOTE = { late: '봇이 늦게 깨어 오늘은 건너뛰었어요', paused: '신규 진입이 멈춘 상태라 판단하지 않았어요', max_trades: '오늘 진입을 이미 해서 판단하지 않았어요',
+    no_open: 'SOXX 09:30 시가를 못 받아 건너뛰었어요', no_daily: '전날 일봉을 못 받아 건너뛰었어요' };
+  // 다음 판단 시각 (휴장일은 몰라서 주말만 건너뜀: 휴장이면 그다음 날로 밀림)
+  function nextSlot(slot, done) {
+    const td = nyDay(); let d = td;
+    if (!isWd(td) || done || nyAt(td, slot) <= Date.now()) d = nextWd(td);
+    return wdHm(nyAt(d, slot));
+  }
+  // 오늘 갭 판단 한 줄 (SOXX 시가 갭 %, 기준, 전날 MACD 방향, 신호·주문 여부)
+  function gapLine(L) {
+    const td = nyDay(), g = L.date === td ? L.gap : null;
+    if (!g) return { pill: ['idle', '판단 전'], text: `오늘 판단은 ${nextSlot('09:31', false)} 에 해요 (뉴욕 09:31)` };
+    if ((g.gapPct === null || g.gapPct === undefined) && !g.note) return { pill: ['idle', '판단 중'], text: '지금 판단하는 중이에요' };
+    if (g.gapPct === null || g.gapPct === undefined) return { pill: ['warn', '건너뜀'], text: GAP_NOTE[g.note] || esc(g.note || '판단하지 못했어요') };
+    const big = Math.abs(num(g.gapPct)) >= GAP_MIN_PCT, dir = g.macd > 0 ? '위' : '아래';
+    const gap = `SOXX 시가 갭 <b class="mono ${sign(g.gapPct)}">${pct(g.gapPct, 1)}</b> (기준 ±${GAP_MIN_PCT}%) · 전날 MACD ${dir}`;
+    if (!g.side) return { pill: ['idle', '신호 없음'], text: `${gap} → ${big ? '갭은 컸지만 MACD 방향이 달라 ' : '기준 미달이라 '}신호 없음 · 주문 없음` };
+    return { pill: [L.entries > 0 ? 'ok' : 'warn', L.entries > 0 ? '주문함' : '신호 있음'],
+      text: `${gap} → ${g.side > 0 ? '상승 갭 따라가기 (롱 ETF 매수)' : '하락 갭 따라가기 (인버스 ETF 매수)'} · ${L.entries > 0 ? '주문 냈어요' : '주문은 안 났어요 (건너뜀 사유 참고)'}` };
+  }
+  const gapCard = L => { if (!L || !L.gapFollow) return '';
+    const g = gapLine(L);
+    return `<section class="card"><h2>오늘 갭 판단 <small class="muted">${L.date ? md(L.date) : ''} · 한국 ${esc(kh(nyAt(nyDay(), '09:31')))} 에 하루 한 번</small> <span class="pill ${g.pill[0]}">${g.pill[1]}</span></h2>
+      <p style="margin:0;font-size:0.9rem">${g.text}</p></section>`; };
+  const reasonCounts = (xs, show) => { const m = new Map(); xs.forEach(x => { const k = `${show(x)}`; m.set(k, (m.get(k) || 0) + 1); });
+    return [...m].map(([k, n]) => `${k}${n > 1 ? ` × ${n}` : ''}`); };
+  function compareHtml(L, v) {
+    if (!L) return '';
+    const td = nyDay(), now = Date.now(), lock = !v, SL = new Map(((v && v.labs) || []).map(x => [x.name, x]));
+    const todayN = (date, n) => date === td ? n : 0;   // 엔진 날짜가 지난 거래일이면 오늘 진입은 0
+    const money = (amt, p, D) => D && D.date !== td ? '–' : lock ? pct(p, 1) : `${usd(amt)} <small class="${sign(p)}">${pct(p, 1)}</small>`;
+    const posTxt = (ps, kr) => ps.length ? `<ul style="margin:2px 0;padding-left:16px">${ps.map(q => `<li>${q.symbol ? `<strong>${esc(q.symbol)}</strong> ${qty(q.qty)}주 · 진입 ${usd(q.entry)} · 현재 ${usd(q.last)} · 손절 ${usd(q.stop)}` : `1종목`} <span class="muted">· 한국 ${esc(/T/.test(q.opened || '') ? kh(Date.parse(q.opened)) : kt(td, q.opened) || '?')} 진입</span></li>`).join('')}</ul>` : '없음';
+    const skipTxt = (xs, sym) => xs.length ? `<ul style="margin:2px 0;padding-left:16px">${reasonCounts(xs, k => `${k.at ? `${kt(td, k.at)} ` : ''}${sym && k.symbol ? `${esc(k.symbol)} · ` : ''}${esc(dbWhyTxt(k.reason))}`).map(t => `<li>${t}</li>`).join('')}</ul>` : '없음';
+    const retest = x => { const s = nyAt(td, '09:50'), e = nyAt(td, '12:00');
+      return isWd(td) && now < s ? wdHm(s) : isWd(td) && now < e ? `5분마다 · 다음 ${kh(Math.ceil((now - 5000) / 300e3) * 300e3 + 5000)}` : nextSlot('09:50', true); };
+    const open = (D, n) => D.date === td ? n : 0;
+    const rows = [];
+    const lp = plist(v || L).map(q => lock ? { opened: q.opened } : q);
+    rows.push({ key: 'gap', name: '실전 (갭)', mock: false, book: money(v && v.equity, L.pct), ent: `${todayN(L.date, L.entries)}/${L.maxTrades}`,
+      day: money(v && v.todayPnl, L.todayPct, L), pos: lp.length, next: lp.length ? `${wdHm(nyAt(td, '15:58'))} 정리` : L.gapFollow ? nextSlot('09:31', L.gapDone && L.date === td) : '–',
+      body: [['보유', posTxt(lp)], ['감시 현황', gapLine(L).text], ['건너뛴 후보', skipTxt(L.date === td ? (L.skipped || []) : [], !lock)]] });
+    [['retest', '되돌림 (retest)'], ['lasthour', '마지막 1시간 (lasthour)']].forEach(([id, label]) => {
+      const x = ((L.labs || []).find(q => q.name === id)); if (!x) return;
+      const s = SL.get(id), ps = s ? s.positions : x.positions, sk = s ? s.skipped : x.skipped, n = todayN(x.date, x.entries);
+      const hold = ps.length, next = id === 'lasthour' ? (hold ? `${wdHm(nyAt(isWd(td) && now < nyAt(td, '09:30') ? td : nextWd(td), '09:30'))} 시가 매도` : nextSlot('15:00', false)) : retest(x);
+      const watch = id === 'lasthour' ? `한국 ${esc(kh(nyAt(td, '15:00')))} (뉴욕 15:00) 에 한 번 판단해요 · 그 전엔 기록이 안 바뀌는 게 정상`
+        : `5분 봉마다 되돌림 확인 (뉴욕 12:00까지) · 마지막 확인 봉 ${x.lastBar ? `한국 ${esc(kt(td, x.lastBar))}` : '아직 없음'} · 되돌림 기다리는 후보 ${open(x, x.pend)}종목`;
+      rows.push({ key: id, name: label, mock: true, book: money(s && s.equity, x.pct), ent: `${n}/${x.maxTrades}`, day: money(s && s.todayPnl, x.todayPct, x), pos: hold, next,
+        body: [['보유', posTxt(ps)], ['감시 현황', `${watch} · <span class="muted">마지막 기록 한국 ${esc(kh(Date.parse(x.updatedAt)))}</span>`], ['건너뛴 후보', skipTxt(x.date === td ? sk : [], !lock)]] });
+    });
+    return `<section class="card"><h2>실전·모의 비교 <small class="muted">장부 ${lock ? '누적 %' : '금액·누적 %'} · 줄을 누르면 펼쳐져요 · 모의는 가상 장부(수수료 0.1%), 실전 아님</small></h2>
+      <div class="table-wrap"><table><thead><tr><th>규칙</th><th class="num">장부</th><th class="num">오늘 진입</th><th class="num">그날 손익</th><th class="num">보유</th><th>다음 판단</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td><button type="button" class="ghost" data-lab="${r.key}" aria-expanded="${labOpen.has(r.key)}">${labOpen.has(r.key) ? '▾' : '▸'} ${esc(r.name)}</button> ${r.mock ? '<span class="pill idle">모의</span>' : '<span class="pill ok">실전</span>'}</td>
+        <td class="num mono">${r.book}</td><td class="num mono">${r.ent}</td><td class="num mono">${r.day}</td><td class="num mono">${r.pos ? `${r.pos}종목` : '없음'}</td><td class="mono">${r.next}</td></tr>
+        ${labOpen.has(r.key) ? `<tr><td colspan="6" style="background:var(--soft);font-size:0.85rem">${r.body.map(([k, t]) => `<div style="margin:4px 0"><b>${k}</b> ${t}</div>`).join('')}</td></tr>` : ''}`).join('')}
+      </tbody></table></div></section>`;
   }
 
   // J 없이 부르면 미장 공개 journal. 국장은 (krtradeLog.journal, true): 시각은 서울 그대로, 거래량 기록은 없음
@@ -250,6 +315,7 @@
   const refBanner = kr => `<section class="card refnote" role="note"><h2 style="margin:0 0 4px">백테스트·참고 <span class="pill idle">실제 거래 아님</span></h2>
     <p class="muted" style="margin:0;font-size:0.85rem">${kr ? '국장' : '미장'} 과거 기록으로 계산한 가상 통계·고정 백테스트 표예요. 오늘 봇이 한 판단·보유·주문은 <b>실시간</b>, 지난 거래 복기는 <b>복기</b> 화면에 있어요. 여기 숫자는 규칙 판단에 쓰이지 않고, 규칙은 자동으로 바뀌지 않아요.</p></section>`;
   function wireDtMarket() {
+    document.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => { const k = b.dataset.lab; labOpen.has(k) ? labOpen.delete(k) : labOpen.add(k); renderDaytrade(); });
     document.querySelectorAll('[data-dt-mode]').forEach(b => b.onclick = () => { dtMode = b.dataset.dtMode; renderDaytrade(); });
     document.querySelectorAll('[data-dt-market]').forEach(b => b.onclick = () => {   // 안 바뀐 카드는 그대로 남으므로 addEventListener 면 겹쳐 쌓임
       dtMarket = b.dataset.dtMarket;
@@ -317,7 +383,7 @@
     // 1분 갱신 (표시 전용): 상위 후보 몇 종목의 가격 위치·거래량 배수만 1분마다 덮어씀. 진입 판단은 닫힌 5분봉 그대로
     const FW = W && W.fast, fmap = new Map(((FW && FW.items) || []).map(x => [x.symbol, x]));
     const wlive = ((W && W.items) || []).map(it => fmap.has(it.symbol) ? { ...it, ...fmap.get(it.symbol), fast: true } : it).sort((a, b) => (a.spent - b.spent) || ((num(b.pctOver) ?? -1e9) - (num(a.pctOver) ?? -1e9)));
-    const watchCard = !L ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small>${FW ? (fOld => ` <small class="pill ${fOld ? 'idle' : 'ok'}" title="사는 가격에 가까운 상위 종목만 1분마다 가격 위치·거래량 배수를 갱신해요 (표시만, 진입 판단은 5분봉)">${fOld ? `1분 갱신 멈춤 (휴장) · 마지막 ${wdHm(FW.atIso)}` : `1분 갱신 · 마지막 ${esc(new Date(FW.atIso).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' }))}`}</small>`)(Date.now() - Date.parse(FW.atIso) > 600e3) : ''}</h2>
+    const watchCard = !L || L.entryMode === 'none' ? '' : `<section class="card"><h2>감시 현황 <small class="muted">${W && W.bar ? `${esc(kt(L.date, W.bar))} 봉 · 한국 시각` : ''}</small>${FW ? (fOld => ` <small class="pill ${fOld ? 'idle' : 'ok'}" title="사는 가격에 가까운 상위 종목만 1분마다 가격 위치·거래량 배수를 갱신해요 (표시만, 진입 판단은 5분봉)">${fOld ? `1분 갱신 멈춤 (휴장) · 마지막 ${wdHm(FW.atIso)}` : `1분 갱신 · 마지막 ${esc(new Date(FW.atIso).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' }))}`}</small>`)(Date.now() - Date.parse(FW.atIso) > 600e3) : ''}</h2>
       <div id="dt-pulse" style="margin:0 0 8px;font-size:0.85rem">${dtPulseHtml()}</div>${!W
       ? `<p class="muted" style="margin:0">아직 확인 전이에요 (한국 ${esc(kt(L.date || new Date().toISOString().slice(0, 10), '09:50'))}부터 5분 봉마다)</p>`
       : `${W.note ? `<p class="muted" style="margin:0 0 6px">${esc(wnote[W.note] || '')}</p>` : ''}${wlive.length ? `${wTable('us', wlive, it => it.spent || it.error, it => `<tr${it.spent ? ' style="opacity:0.6"' : ''}><td class="sym"><strong>${esc(it.symbol)}</strong>${it.fast ? ' <small class="muted" title="1분 갱신">⟳</small>' : ''}</td><td>${it.error ? '' : wbar(it)}</td><td>${it.error ? '' : wspark(it)}</td>
@@ -347,7 +413,7 @@
       <h3 style="margin:10px 0 4px;font-size:0.9rem">거래량 기준 후보 <small class="muted">(min_volume_x)</small></h3>
       <div class="table-wrap"><table>${vhead(true)}<tbody>${VT.thresholds.map(c => vrow(`${esc(c.x)}배 이상`, c, c.verdict + (c.thin ? ` (${c.thin.join(', ')})` : ''))).join('')}</tbody></table></div>${paperVolume(PR, vhead, vrow)}${backtestVolume()}</section>`;
     const volAll = VT ? volCard : `<section class="card"><h2>거래량 기준 <small class="muted">고정 백테스트</small></h2>${backtestVolume()}</section>`;
-    const usRefHtml = `${refBanner(false)}${longEasyCard()}${volAll}${weeklyCard(L)}${paperLabHtml()}`;
+    const usRefHtml = `${refBanner(false)}${longEasyCard()}${volAll}${weeklyCard(L)}`;
     if (!v) {
       if (!L) {
         box.innerHTML = secret ? '<div class="empty"><strong>단타 정보 없음</strong>봇이 아직 단타 장부를 올리지 않았어요</div>'
@@ -367,6 +433,7 @@
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
         <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 한국${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>
       </section>
+      ${gapCard(L)}${compareHtml(L, null)}
       <section class="card"><h2>보유 <small class="muted">${plist(L).length ? `${plist(L).length}종목` : ''}</small></h2>${plist(L).length ? plist(L).map(q => `<div style="margin-bottom:6px"><div><strong>${esc(q.symbol)}</strong> <span class="muted mono">${esc(kt(L.date, q.opened) || '?')} 진입</span></div>
         <div class="muted" style="font-size:0.85rem">${pbasis(q.basis, L.date)}</div></div>`).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}${skippedCard}${debateHtml(L, null)}${infraHtml()}
@@ -393,14 +460,14 @@
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
-        ${v.livetest ? `<p style="margin:0 0 8px;font-size:0.85rem">${esc(v.livetest)}</p>` : ''}
         <dl class="kv">
           <div><dt>장부</dt><dd class="mono">${usd(v.equity)} <small class="${sign(v.realized)}">${ret === null ? '' : pct(ret)}</small></dd></div>
           <div><dt>예산</dt><dd class="mono">${usd(v.budget)}</dd></div>
           <div><dt>${v.date ? md(v.date) : '오늘'} 진입</dt><dd class="mono">${v.entries}/${v.maxTrades}회 · 건너뜀 ${v.skipped}</dd></div>
-          <div><dt>그날 손익</dt><dd class="mono"><span class="${sign(v.todayPnl)}">${usd(v.todayPnl)}</span> <small class="muted">한도 -${usd(v.maxDailyLoss)}</small></dd></div>
+          <div><dt>그날 손익</dt><dd class="mono"><span class="${sign(v.todayPnl)}">${usd(v.todayPnl)}</span> <small class="muted">${v.gapOnly && !v.gapRiskLimits ? '한도 없음 (장부 전액)' : `한도 -${usd(v.maxDailyLoss)}`}</small></dd></div>
         </dl>
       </section>
+      ${gapCard(L)}${compareHtml(L, v)}
       <section class="card"><h2>보유 <small class="muted">${plist(v).length ? `${plist(v).length}종목` : ''}${dtSecretAt ? ` · 실시간 ${seoulHms(dtSecretAt)}` : ''}</small></h2>${plist(v).length ? plist(v).map(p => {
           const now = p.last || null;  // 손절·목표까지 거리는 현재가 기준 (없으면 진입가 기준)
           return `<dl class="kv" style="margin-bottom:6px">
