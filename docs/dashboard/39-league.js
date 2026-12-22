@@ -33,6 +33,7 @@
           <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
           <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr>`).join('')}</tbody></table></div>
         <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
+      <div id="lg-month"></div>
       <section class="card"><h2>오늘의 액션 <small class="muted">${opened ? '이미 지난 개장' : '다음 개장'} 한국 ${esc(j.nextOpenKst)}${j.nextEarlyClose ? ' · 새벽 3시 조기 마감' : ''}</small></h2>
         <div class="lg-act${acts ? ' on' : ''}">${acts ? `<b>${opened ? '시가 예약 (결과는 다음 브리핑에)' : '다음 시가 예약'} ${j.actions.length}건</b><ul>${acts}</ul>` : '<b>관망</b> <span>다음 시가에 할 매매가 없어요</span>'}</div>
         ${j.actions.some(a => a.late) ? '<p class="src">⚠ 개장 뒤에 계산된 예약이 있어요 (미리 적은 기록이 아님)</p>' : ''}
@@ -65,7 +66,7 @@
     const list = (j && j.warnings || []).map((w, i) => `<li>${esc([w.day, w.kind].filter(Boolean).join(' '))}: ${esc(F && F.warnings[i] ? F.warnings[i].message : w.message || '자세한 내용은 무한매수 탭에서 잠금 해제하면 보여요')}</li>`).join('');
     return `<div class="card lg-top"><b>모의 리그</b> <span class="pill idle">모의 · 주문 없음</span>${warn ? '<span class="pill bad">데이터 미갱신 / 수집 실패</span>' : j ? '<span class="pill ok">최신</span>' : ''}
         <span>${j ? `기준 거래일 <b>${esc(j.signalDay)}</b> 종가 · 만든 시각 ${esc(kst(j.at))} (${esc(ago(j.at))})` : warn ? '' : '불러오는 중…'}</span></div>
-      ${warn ? `<div class="notice bad" role="alert">⚠ ${esc(warn)}</div>` : ''}${list ? `<div class="notice warn"><b>브리핑 경고</b><ul class="lg-w">${list}</ul></div>` : ''}${body}`;
+      ${warn ? `<div class="notice bad" role="alert">⚠ ${esc(warn)}</div>` : ''}${list ? `<div class="notice warn"><b>브리핑 경고</b><ul class="lg-w">${list}</ul></div>` : ''}${body || '<div id="lg-month"></div>'}`;
   }
   // ---- 단타 모의 성적표와 사무실 말풍선. 모의 기록만 읽음: 실전 줄(paper:false)은 세지도 보여 주지도 않음
   const LAB_NAME = { gaporb: '갭 + 첫 60분 돌파', gaptqqq: '갭 + TQQQ 반등', lasthour: '마지막 1시간', regime: '장 상태 따라', retest: '되돌림' };
@@ -191,8 +192,10 @@
     }
     renderOffice();
     el('lg-main').innerHTML = leaguePage(league, league && leagueFull && leagueFull.at === league.at ? leagueFull : null, leagueFail, Date.now());
+    renderMonth();   // 순위표 아래 월말 결산 (39-month.js)
   }
   async function loadLeague() {
+    loadMonth();
     if (DEMO) league = league || demoLeague();
     else try {
       const r = await fetch(`${source('league-data', 'league.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });

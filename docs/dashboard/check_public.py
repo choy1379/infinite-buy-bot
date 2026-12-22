@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
-block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0)
+block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0)
 
 JS = r"""
 const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
@@ -52,10 +52,28 @@ assert(!today({}).stop && today({}).text.includes('살 것') && today({ orders: 
 assert(today({ openAt: at(-1) }).stop && today({ openAt: at(-1) }).text.includes('다시 내지 말고'), '개장 뒤 두 번 주문 막기');
 assert(comboHtml(mine, '', Date.now()).includes('확인 전 주문 금지'), '알림 확인 안내');
 for (const t of [today({ at: at(-1) }), today({ staleAfter: at(-1) }), today({ closeAt: at(-1) }), today({ ban: 'x' }), today({ warn: ['x'] }), today({ sheet: null })]) assert(t.stop && !t.text.includes('살 것'), '막아야 할 주문: ' + t.text);
+
+// 월말 결산: 공개분에는 금액·실제 반반이 없고, 잠금을 푼 원본에만 나옴 (공개분에 뭐가 들어가는지는 test_monthly.py)
+const part = (n, money) => ({ n, miss: 2, pct: .01 * n, mdd: .02, cost: .001, ...(money ? { pnl: 777, fee: 77 } : {}) });
+const rec = (month, n, money) => ({ month, end: month + '-28', rows: [{ id: 'us', group: '미장', name: '갭', hold: 1, verdict: '계속 보기', month: part(n, money), total: part(n + 5, money) }],
+  ...(money ? { combo: { month: { start: 'a', end: 'b', real: .0777, mock: .01, usd: 777 }, total: null } } : {}) });
+const doc = money => ({ at: at(0), rule: '기준 한 줄', fail: null, trial: null, months: [rec('2026-12', 3, money), rec('2027-01', 4, money)] });
+const shut = monthHtml(doc(false), '', '', 'month') + monthHtml(doc(false), '', '2026-12', 'total');
+assert(!/[$₩]|777|7\.77|실제|실전 장부/.test(shut), '잠긴 결산에 금액·실제 정보: ' + shut);
+assert(shut.includes('4번') && shut.includes('전달 3번') && shut.includes('8번') && shut.includes('기록 없음 2일') && shut.includes('안 판 것 1건') && shut.includes('기준 한 줄'), '결산 칸: ' + shut);
+const free = monthHtml(doc(true), '', '2027-01', 'month');
+assert(free.includes('+$777') && free.includes('7.77%'), '잠금을 풀어도 금액·실제 비교가 안 나옴');
+assert(monthHtml({ ...doc(false), months: [], trial: rec('2026-12', 3) }, '', '', 'month').includes('[시험] 월말 결산') && !shut.includes('[시험]'), '시험 표시');
+const day = (s, x) => monthAlert({ ...doc(false), ...x }, '', Date.parse(s + '+09:00'));
+assert(!day('2027-02-01T10:00') && day('2027-02-01T10:40', { months: [rec('2026-12', 3)] }).includes('2027년 1월') && !day('2027-02-28T23:00') && day('2027-03-01T11:00'), '안 나온 결산 알아채기');
+assert(!day('2026-12-31T23:00', { months: [], trial: rec('2026-12', 3) }) && day('2027-02-01T09:00', { fail: { month: '2027-01', at: 'x' } }).includes('실패'), '실패 표시');
 console.log('ok');
 """.replace("__BLOCK__", block)
 
 with tempfile.TemporaryDirectory() as d:
+    f = Path(d) / "page.js"      # 조각끼리 이름이 겹치면 페이지 전체가 멈춘다
+    f.write_text(re.search(r"\n<script>\n(.*?)\n</script>", page, re.S).group(1), encoding="utf-8")
+    subprocess.run(["node", "--check", str(f)], timeout=60, check=True)
     f = Path(d) / "t.js"
     f.write_text(JS, encoding="utf-8")
     sys.exit(subprocess.run(["node", str(f)], timeout=60).returncode)
