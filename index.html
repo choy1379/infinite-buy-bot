@@ -2306,9 +2306,10 @@
         <dl class="kv">${row('지금 ① : ②', `<span class="mono">${(q.share1 * 100).toFixed(1)} : ${(q.share2 * 100).toFixed(1)}</span>`)}${row('치우침', `<span class="mono">${(q.drift * 100 >= 0 ? '+' : '') + (q.drift * 100).toFixed(1)}%p</span>`)}${row('다음 리밸런싱', next(q))}</dl></section>
       </div>
       <section class="card"><h2>전진 리그 순위 <small class="muted">${esc(j.startDay)} 종가부터</small></h2>
-        <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
+        <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">하루<small>어제 대비</small></th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
         ${j.ranking.map((r, i) => `<tr><th scope="row">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)}<small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
           <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
+          <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
           <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
           <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr>`).join('')}</tbody></table></div>
         <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
@@ -2343,7 +2344,7 @@
     renderLeague();
   }
   function demoLeague() {
-    const at = h => new Date(Date.now() + h * 36e5).toISOString(), P = (name, ret, dd, mdd, weight, fills, riskFills) => ({ name, ret, dd, mdd, weight, cash: .01, vsBm1: ret - .021, vsBm2: ret - .012, fills, riskFills });
+    const at = h => new Date(Date.now() + h * 36e5).toISOString(), P = (name, ret, dd, mdd, weight, fills, riskFills) => ({ name, ret, dayRet: ret / 20, dd, mdd, weight, cash: .01, vsBm1: ret - .021, vsBm2: ret - .012, fills, riskFills });
     return { ok: true, at: at(-2), signalDay: '2027-02-26', startDay: '2026-12-21', staleAfter: at(20), nextOpen: at(12), nextOpenKst: '03-01 23:30', nextEarlyClose: false,
       warnings: [{ day: '2027-02-26', kind: '배당 확인', message: '(데모) TLT 2027-02-01 무렵 배당이 자료에 없음' }],
       actions: [{ name: '② 자산배분형 원형', cell: '', symbol: 'GLD', side: 'sell', weight: .49, reason: '월 2회 신호', late: false }, { name: '② 자산배분형 원형', cell: '', symbol: 'QQQ', side: 'buy', weight: .48, reason: '월 2회 신호', late: false }], moves: [],
