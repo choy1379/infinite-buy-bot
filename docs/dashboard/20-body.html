@@ -20,6 +20,7 @@
     <button type="button" role="tab" id="tabbtn-daytrade" aria-controls="tab-daytrade" aria-selected="false">단타</button>
     <button type="button" role="tab" id="tabbtn-bot" aria-controls="tab-bot" aria-selected="true">무한매수</button>
     <button type="button" role="tab" id="tabbtn-market" aria-controls="tab-market" aria-selected="false">시장</button>
+    <button type="button" role="tab" id="tabbtn-league" aria-controls="tab-league" aria-selected="false">모의 리그</button>
     <button type="button" role="tab" id="tabbtn-room" aria-controls="tab-room" aria-selected="false" hidden>회의실</button>
   </div>
   </div>
@@ -94,6 +95,10 @@
   <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
     <div id="dt" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"></div>
     <p class="src">단타 봇 장부 · 장부·보유·감시 현황이 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침 · 시각은 한국</p>
+  </div>
+
+  <div class="panel" id="tab-league" role="tabpanel" aria-labelledby="tabbtn-league" hidden>
+    <div id="league"></div>
   </div>
 
   <div class="panel" id="tab-room" role="tabpanel" aria-labelledby="tabbtn-room" hidden>

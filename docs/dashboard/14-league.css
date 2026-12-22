@@ -1,0 +1,20 @@
+  /* 모의 리그 탭 */
+  #league { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .lg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .lg-w { margin: 4px 0 0; padding-left: 18px; }
+  #league .cols .kv { grid-template-columns: minmax(0, 1fr); }
+  .lg-act { background: var(--soft); padding: 12px 14px; }
+  .lg-act.on { background: var(--low-bg); }
+  .lg-act ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  .lg-act li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .lg-o { display: inline-block; white-space: nowrap; margin-right: 10px; } .lg-o:last-child { margin-right: 0; }
+  .lg-g { position: relative; height: 14px; background: var(--soft); margin-top: 10px; }
+  .lg-g i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--muted); }
+  .lg-g b { position: absolute; top: -4px; bottom: -4px; width: 8px; margin-left: -4px; background: var(--accent); }
+  .lg-x { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8rem; margin: 6px 0; }
+  .lg-m td:first-child { width: 1.4em; } .lg-m th { width: 3.4em; color: var(--ink); } .lg-m td:last-child { width: 4.4em; }
+  .lg-m .bar { margin: 0; } .lg-m .bar .neg { background: var(--muted); }
+  .lg-r th small, .lg-r td small { display: block; color: var(--muted); font-weight: 400; font-size: 0.8rem; }
+  .lg-r tbody th { color: var(--ink); overflow-wrap: anywhere; } .lg-r .num { white-space: nowrap; } .lg-r thead small { white-space: normal; }
+  @media (max-width: 480px) { #tabbar button { padding-inline: 8px; white-space: nowrap; } }   /* 탭 5개(회의실 포함)가 390px 한 줄에 */
+  @media (max-width: 480px) { #league .card { padding: 16px 12px; } .lg-r { font-size: 0.78rem; } .lg-r tbody th { font-size: 0.8rem; } .lg-r th, .lg-r td { padding: 6px 2px; } .lg-r th small, .lg-r td small { font-size: 0.72rem; } }
