@@ -312,17 +312,20 @@ class KrTrader:
 
     # ------------------------------------------------------------ 코스닥150 갭 따라가기 (gap_follow)
 
-    @staticmethod
-    def _note(info: dict, text: str) -> None:
+    def _note(self, info: dict, text: str) -> None:
+        """갭 판정 뒤 안 산 이유: 장부·로그에 적고 바로 알린다 (안 사는 날은 마감 요약이 안 나감)."""
         info["note"] = text
         log.info("갭 메모: %s", text)
+        lines = [f"{GAP_REF} 시가 {info['open']:,.0f} · 전날 종가 {info['prevClose']:,.0f}"] if "open" in info else []
+        self._send(Message(f"{self.tag} 오늘 갭 매매 안 함", lines + [text], "info"))
 
     def _gap_step(self, now: datetime) -> None:
         today = now.date().isoformat()
         if now.weekday() >= 5 or self.st.get("gap_day") == today or now < _at(now, GAP_FROM):
             return
         if now > _at(now, GAP_UNTIL):
-            self.st["gap_day"], self.st["gap"] = today, {"date": today, "note": "늦음 (09:10 넘어 켜짐 또는 시세 없음)"}
+            self.st["gap_day"], self.st["gap"] = today, {"date": today}
+            self._note(self.st["gap"], "늦음 (09:10 넘어 켜짐 또는 시세 없음)")
             return
         try:
             sig = gap_signal(self.skill.bars_1m(GAP_REF), today)
