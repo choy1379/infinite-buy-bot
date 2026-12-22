@@ -56,7 +56,7 @@
 
   load();
   setInterval(load, 60000);
-  let startTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'daytrade';
+  let startTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'league';
   showTab(startTab, false);
   pollPerp();
 })();

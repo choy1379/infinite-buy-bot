@@ -315,6 +315,7 @@
   const refBanner = kr => `<section class="card refnote" role="note"><h2 style="margin:0 0 4px">백테스트·참고 <span class="pill idle">실제 거래 아님</span></h2>
     <p class="muted" style="margin:0;font-size:0.85rem">${kr ? '국장' : '미장'} 과거 기록으로 계산한 가상 통계·고정 백테스트 표예요. 오늘 봇이 한 판단·보유·주문은 <b>실시간</b>, 지난 거래 복기는 <b>복기</b> 화면에 있어요. 여기 숫자는 규칙 판단에 쓰이지 않고, 규칙은 자동으로 바뀌지 않아요.</p></section>`;
   function wireDtMarket() {
+    document.querySelectorAll('[data-dt-fold]').forEach(b => b.onclick = () => { dtFold = !dtFold; renderDaytrade(); });
     document.querySelectorAll('[data-lab]').forEach(b => b.onclick = () => { const k = b.dataset.lab; labOpen.has(k) ? labOpen.delete(k) : labOpen.add(k); renderDaytrade(); });
     document.querySelectorAll('[data-dt-mode]').forEach(b => b.onclick = () => { dtMode = b.dataset.dtMode; renderDaytrade(); });
     document.querySelectorAll('[data-dt-market]').forEach(b => b.onclick = () => {   // 안 바뀐 카드는 그대로 남으므로 addEventListener 면 겹쳐 쌓임
@@ -339,7 +340,9 @@
       }
       o.replaceWith(n); });
   }
+  let dtFold = false;   // 성적표 아래(오늘 판단·감시·건너뛴 후보 …)는 접어 둠
   function renderDaytrade() {
+    renderOffice();
     const box = el('dt');
     el('tabbtn-daytrade').classList.toggle('off', !data.daytrade);   // 탭은 늘 보임, 기록이 없으면 흐리게만
     if (!data.daytrade) { box.innerHTML = '<section class="card"><p class="muted" style="margin:0">단타 기록이 아직 없어요 (봇이 올리면 여기에 나타나요)</p></section>'; return; }
@@ -427,7 +430,7 @@
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
       const market = dtMarketNow();
-      dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `${officeHtml(L, null, W, wout)}
+      dtPaint(box, scoreHtml(scoreRows(L, data.krtradeLog, null, null), dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L))}</span></div>
@@ -437,7 +440,7 @@
       <section class="card"><h2>보유 <small class="muted">${plist(L).length ? `${plist(L).length}종목` : ''}</small></h2>${plist(L).length ? plist(L).map(q => `<div style="margin-bottom:6px"><div><strong>${esc(q.symbol)}</strong> <span class="muted mono">${esc(kt(L.date, q.opened) || '?')} 진입</span></div>
         <div class="muted" style="font-size:0.85rem">${pbasis(q.basis, L.date)}</div></div>`).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}${skippedCard}${debateHtml(L, null)}${infraHtml()}
-      `));
+      `)));
       wireDtMarket();
       wireJournal();
       return;
@@ -456,7 +459,7 @@
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
     const market = dtMarketNow();
-    dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `${officeHtml(L, v, W, wout)}
+    dtPaint(box, scoreHtml(scoreRows(L, data.krtradeLog, v, secret.krtrade), dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v))}</span></div>
@@ -480,7 +483,7 @@
           ${now && num(p.target) > num(p.stop) ? (f => `<div class="gauge" role="img" aria-label="손절과 목표 사이 ${f}% 위치"><span style="width:${f}%"></span></div><div class="gl"><span class="down">손절</span><span class="up">목표</span></div>`)(Math.round(Math.max(0, Math.min(1, (num(now) - num(p.stop)) / (num(p.target) - num(p.stop)))) * 100)) : ''}
         <div class="muted" style="font-size:0.85rem;margin:0 0 10px">${p.basis ? `근거 ${basis(p.basis, v.date)}` : '근거 기록 없음'}</div>`; }).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}${skippedCard}${debateHtml(L, v)}${infraHtml()}
-      `));
+      `)));
     wireDtMarket();
     wireJournal();
   }
@@ -502,8 +505,5 @@
     const day = el('dbDay');
     if (day) day.onchange = () => { dbDay = day.value; dbPick = null; renderDaytrade(); };
     if (again) again.onclick = () => { const n = el('dt-debate'); if (n) dbMark(n.dataset.key, false); dbRun++; renderDaytrade(); };
-    const om = el('ofMeet');   // 픽셀 오피스 회의 → 그 판단을 토론룸에서 펼쳐 봄
-    if (om) om.onclick = () => { dbDay = om.dataset.day; dbPick = om.dataset.key; try { localStorage.setItem(DB_OPEN_KEY, '1'); } catch (e) {} renderDaytrade();
-      const n = el('dt-debate'); if (n) n.scrollIntoView({ behavior: ofReduce() ? 'auto' : 'smooth', block: 'start' }); };
   }
 

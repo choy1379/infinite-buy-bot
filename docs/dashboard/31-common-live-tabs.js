@@ -63,7 +63,7 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden && password) pollAccount(); });
 
   // ---- 시장 탭: 선물 시세(봇 PC의 /api/market) + TradingView 미국 주식 히트맵
-  const TABS = ['daytrade', 'bot', 'market', 'league', 'room'];
+  const TABS = ['league', 'daytrade', 'bot', 'market', 'room'];
   // ---- 회의실 탭: 관리자 전용. #room 으로 한 번 들어오면 이 브라우저에 기억해 탭을 보여 줌 (공개 화면엔 기본 숨김)
   const ROOM_URL = 'https://moonz.tail2383cb.ts.net/room/';
   if (location.hash === '#room') localStorage.setItem('mrAdmin', '1');
@@ -92,7 +92,7 @@
   let dtTimer = null, dtLiveAt = null, dtLive = null, dtSecretAt = null, dtSecret = null, krLive = null, krSecret = null;
   async function pollDaytrade() {
     clearTimeout(dtTimer);
-    if (DEMO || document.hidden || el('tab-daytrade').hidden || !data || !data.daytrade) return;
+    if (DEMO || document.hidden || (el('tab-daytrade').hidden && el('tab-league').hidden) || !data || !data.daytrade) return;
     try {
       const res = await fetch(`${LIVE}api/daytrade?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
       if (res.status === 404) return;   // 봇 PC 페이지/터널이 아님 → 올려둔 기록만
@@ -117,7 +117,7 @@
   for (const t of TABS) el(`tabbtn-${t}`).addEventListener('click', () => showTab(t, true));
 
   // ---- 탭 순서: 끌어서 바꾸고 이 브라우저에 저장. PC 는 끌기, 휴대폰은 길게 누른 뒤 옆으로 밀기
-  const ORDER_KEY = 'tecl-dashboard-tab-order-v2', tabBar = el('tabbar');
+  const ORDER_KEY = 'tecl-dashboard-tab-order-v3', tabBar = el('tabbar');
   try {
     const saved = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]').filter(t => TABS.includes(t));
     for (const t of [...saved, ...TABS.filter(t => !saved.includes(t))]) tabBar.appendChild(el(`tabbtn-${t}`));

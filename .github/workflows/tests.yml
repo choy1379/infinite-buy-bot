@@ -20,6 +20,7 @@ jobs:
         with:
           python-version: "3.14"
       - run: python docs/dashboard/build.py --check
+      - run: python docs/dashboard/check_public.py   # 공개 화면에 실전 줄이 안 나오는지
       - name: 시간대 데이터 (Windows 에는 IANA 시간대가 없음)
         run: python -m pip install --quiet tzdata
       - name: 테스트

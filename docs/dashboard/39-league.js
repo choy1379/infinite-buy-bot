@@ -25,7 +25,15 @@
     const opened = now >= Date.parse(j.nextOpen);
     const spot = Math.max(0, Math.min(100, 50 + t.gap * 250));   // 게이지: 200일선 ±20%, 가운데가 200일선
     const top = Math.max(...m.rank.map(a => Math.abs(m.scores[a])), 1e-9), s = j.slippage;
-    return `<section class="card"><h2>오늘의 액션 <small class="muted">${opened ? '이미 지난 개장' : '다음 개장'} 한국 ${esc(j.nextOpenKst)}${j.nextEarlyClose ? ' · 새벽 3시 조기 마감' : ''}</small></h2>
+    return `<section class="card"><h2>모의 리그 순위 <small class="muted">${esc(j.startDay)} 종가부터</small></h2>
+        <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">하루<small>어제 대비</small></th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
+        ${j.ranking.map((r, i) => `<tr><th scope="row">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)}<small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
+          <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
+          <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
+          <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
+          <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr>`).join('')}</tbody></table></div>
+        <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
+      <section class="card"><h2>오늘의 액션 <small class="muted">${opened ? '이미 지난 개장' : '다음 개장'} 한국 ${esc(j.nextOpenKst)}${j.nextEarlyClose ? ' · 새벽 3시 조기 마감' : ''}</small></h2>
         <div class="lg-act${acts ? ' on' : ''}">${acts ? `<b>${opened ? '시가 예약 (결과는 다음 브리핑에)' : '다음 시가 예약'} ${j.actions.length}건</b><ul>${acts}</ul>` : '<b>관망</b> <span>다음 시가에 할 매매가 없어요</span>'}</div>
         ${j.actions.some(a => a.late) ? '<p class="src">⚠ 개장 뒤에 계산된 예약이 있어요 (미리 적은 기록이 아님)</p>' : ''}
         <p class="src">가상 계좌의 예약이에요. 실제 주문은 나가지 않아요${F ? '' : ' · %는 그 선수 자산에서 차지하는 비중, 주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p></section>
@@ -46,14 +54,6 @@
         <div class="bar"><span style="width:${q.share1 * 100}%"></span></div>
         <dl class="kv">${row('지금 ① : ②', `<span class="mono">${(q.share1 * 100).toFixed(1)} : ${(q.share2 * 100).toFixed(1)}</span>`)}${row('치우침', `<span class="mono">${(q.drift * 100 >= 0 ? '+' : '') + (q.drift * 100).toFixed(1)}%p</span>`)}${row('다음 리밸런싱', next(q))}</dl></section>
       </div>
-      <section class="card"><h2>전진 리그 순위 <small class="muted">${esc(j.startDay)} 종가부터</small></h2>
-        <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">하루<small>어제 대비</small></th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
-        ${j.ranking.map((r, i) => `<tr><th scope="row">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)}<small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
-          <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
-          <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
-          <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
-          <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr>`).join('')}</tbody></table></div>
-        <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
       <section class="card"><h2>실체결 슬리피지 관측</h2>${s.observed ? `
         <dl class="kv">${row('실측 평균 <small class="muted">호가·5분봉</small>', `<b class="mono">${bp(s.avgBps)}</b>`)}${row('최악 가정', `<span class="mono">${bp(s.avgWorstBps)}</span>`)}${row('최악 가정의', `<span class="mono">${(s.position * 100).toFixed(0)}%</span> 수준`)}${row('관측', `${num(s.observed)} / 체결 ${num(s.fills)}건`)}</dl>
         <p class="src">시가보다 불리하게 산(판) 만큼, 1bp = 0.01% · 호가 ${num(s.byBook)}건, 5분봉 ${num(s.byBars)}건 · ${Object.entries(s.bySymbol).map(([a, x]) => `${esc(a)} ${bp(x.avgBps)}(${num(x.n)}건)`).join(', ')}</p>`
@@ -67,12 +67,80 @@
         <span>${j ? `기준 거래일 <b>${esc(j.signalDay)}</b> 종가 · 만든 시각 ${esc(kst(j.at))} (${esc(ago(j.at))})` : warn ? '' : '불러오는 중…'}</span></div>
       ${warn ? `<div class="notice bad" role="alert">⚠ ${esc(warn)}</div>` : ''}${list ? `<div class="notice warn"><b>브리핑 경고</b><ul class="lg-w">${list}</ul></div>` : ''}${body}`;
   }
+  // ---- 단타 모의 성적표와 사무실 말풍선. 모의 기록만 읽음: 실전 줄(paper:false)은 세지도 보여 주지도 않음
+  const LAB_NAME = { gaporb: '갭 + 첫 60분 돌파', gaptqqq: '갭 + TQQQ 반등', lasthour: '마지막 1시간', regime: '장 상태 따라', retest: '되돌림' };
+  function scoreRows(L, K, v, kv) {   // v·kv = 잠금 해제한 미장·국장 장부 (잠겨 있으면 null → % 와 승패만)
+    const rows = [], won = xs => xs.filter(x => Number(x) > 0).length;
+    const money = (m, cur) => `${m < 0 ? '-' : '+'}${cur}${Math.abs(m).toLocaleString('en-US', { maximumFractionDigits: cur === '$' ? 2 : 0 })}`;
+    if (L && L.paper !== false && L.gapFollow) {
+      const V = v && v.paper ? v : null, all = (V || L).trades || [], g = all.filter(t => t.basis && t.basis.entryMode === 'gap');
+      const sum = V ? g.reduce((a, t) => a + Number(t.pnl), 0) : null;
+      // shortcut: 공개본엔 거래별 % 가 없어 장부에 갭 거래만 있을 때만 장부 % 를 씀 (예전 규칙 거래가 섞이면 승패만)
+      rows.push({ name: '미장 갭 따라가기', n: g.length, wins: won(g.map(t => V ? t.pnl : t.r)), money: V && g.length ? money(sum, '$') : '',
+        pct: !g.length ? null : V ? sum / Number(V.budget) * 100 : g.length === all.length ? Number(L.pct) : null });
+    }
+    for (const x of (L && L.labs) || []) {
+      const s = v && (v.labs || []).find(q => q.name === x.name);
+      rows.push({ name: `미장 ${LAB_NAME[x.name] || x.name}`, n: x.trades, wins: x.wins, pct: x.trades ? Number(x.pct) : null, money: s && x.trades ? money(Number(s.equity) - Number(s.budget), '$') : '' });
+    }
+    if (K && K.paper !== false) {
+      // shortcut: 공개 journal 은 최근 200줄, 금액은 최근 30거래까지만. 30건 판정 전에 넘치면 봇이 건수를 따로 올려야 함
+      const J = (K.journal || []).filter(r => r.kind === 'trade' && r.paper === true && String(r.setup).startsWith('gap'));
+      for (const [setup, name] of [['gap', '국장 갭 따라가기'], ['gap-fade', '국장 갭 반대로']]) {
+        const g = J.filter(r => r.setup === setup);
+        if (setup !== 'gap' && !g.length) continue;
+        const mine = kv ? (kv.trades || []).filter(t => g.some(r => r.date === t.date && r.symbol === t.symbol)) : [], sum = mine.reduce((a, t) => a + Number(t.pnl), 0);
+        rows.push({ name, n: g.length, wins: won(g.map(r => r.pnl_r)), pct: mine.length ? sum / Number(kv.budget) * 100 : null, money: mine.length ? money(sum, '₩') : '' });
+      }
+    }
+    return rows;
+  }
+  function scoreHtml(rows, open) {
+    const res = r => r.n ? `${r.wins}승 ${r.n - r.wins}패` : '아직 없음';
+    return `<section class="card"><h2>모의 규칙 성적표 <span class="pill idle">모의</span></h2>
+      <p class="muted" style="margin:0 0 8px;font-size:0.85rem">30건 차면 살릴지 결정해요</p>
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>규칙</th><th class="num">건수</th><th class="num">손익</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td class="num mono">${r.n}/30</td>
+        <td class="num mono"><span class="${sign(r.pct)}">${r.money || (r.pct === null ? '–' : pct(r.pct, 1))}</span> <small class="muted">${r.money && r.pct !== null ? `${pct(r.pct, 1)} · ` : ''}${res(r)}</small></td></tr>`).join('')}</tbody></table></div>`
+      : '<p class="muted" style="margin:0">모의로 도는 규칙 기록이 없어요</p>'}
+      <button type="button" class="ghost" data-dt-fold aria-expanded="${open}" style="margin-top:8px">${open ? '▾' : '▸'} 오늘 판단 · 감시 · 건너뛴 후보</button></section>`;
+  }
+  // 실전 단타를 잠금 없이 볼 때는 사무실에 실전 종목·진입 수를 넘기지 않음
+  const officeLog = (L, v) => L.paper === false && !v ? { hidden: true, paper: true, status: 'active', entries: 0, maxTrades: L.maxTrades, positions: [], skipped: [] } : L;
+  // 새 역할 말풍선 (장부 숫자 → 문장, AI 호출 없음). 담당 번호는 OF_TAG 순
+  function officeRoles(j, warn, rows, now) {
+    const ok = j && j.ok, late = warn ? '브리핑 갱신 안 됨 · ' : '', no = warn ? '브리핑을 못 받았어요' : '모의 브리핑 기다리는 중';
+    const say = text => ok ? late + text : no, a = ok ? j.actions : [], m = ok ? j.gauge.macro : null;
+    const buys = a.filter(x => x.side === 'buy').length, top = ok ? [...j.ranking].sort((x, y) => y.ret - x.ret)[0] : null;
+    const low = ok ? [...j.ranking].sort((x, y) => Math.abs(y.dd) - Math.abs(x.dd))[0] : null;
+    const n = rows.reduce((s, r) => s + r.n, 0), w = rows.reduce((s, r) => s + r.wins, 0);
+    return {
+      8: ['오늘 할 일 (모의)', say(!a.length ? '모의 리그는 관망' : `리그 전체 ${now >= Date.parse(j.nextOpen) ? '지난 개장' : '다음 개장'} 예약 ${a.length}건`)],
+      2: ['자산배분 신호 (모의)', say(m && m.signalToday ? '오늘이 자산배분 신호일' : m ? `다음 신호 ${md(m.nextSignal)} · D-${m.nextIn}` : '')],
+      6: ['주문표·체결 (모의)', say(`모의 예약 매수 ${buys}건 · 매도 ${a.length - buys}건 · 가상 체결 ${ok ? j.slippage.fills : 0}건`)],
+      3: ['리그 순위', say(!top ? '' : j.ranking.every(r => r.ret === top.ret) ? '아직 순위 차이 없음' : `1등 ${top.name} ${pct(top.ret)} · 어제 대비 ${top.dayRet == null ? '–' : pct(top.dayRet)}`)],
+      5: ['낙폭 경고 (모의)', say(!low || !low.dd ? '내려간 선수 없음' : `${Math.abs(low.dd) >= .1 ? '⚠ 경고 · ' : ''}${low.name} 고점 대비 ${(Math.abs(low.dd) * 100).toFixed(1)}% 내려감`)],
+      1: ['단타 모의 결과', n ? `단타 모의 ${n}건 · ${w}승 ${n - w}패` : '단타 모의 거래 아직 없음'],
+    };
+  }
+  function renderOffice() {
+    const box = el('lg-office'), L = data && data.daytradeLog;
+    if (!L) return box.replaceChildren();
+    try {
+      const v = (secret && secret.daytrade) || null, P = officeLog(L, v), W = P.watch, wout = !!(W && W.until && Date.now() > Date.parse(W.until));
+      const roles = officeRoles(league, leagueAlert(league, leagueFail, Date.now()), scoreRows(L, data.krtradeLog, null, null), Date.now());
+      dtPaint(box, officeHtml(P, v, W, wout, roles));
+      const om = el('ofMeet');   // 사무실 회의 → 단타 실험 탭 토론룸에서 펼쳐 봄
+      if (om) om.onclick = () => { dbDay = om.dataset.day; dbPick = om.dataset.key; dtFold = true; dtMode = 'live'; dtMarket = 'us'; try { localStorage.setItem(DB_OPEN_KEY, '1'); } catch (e) {} showTab('daytrade', true); renderDaytrade();
+        const n = el('dt-debate'); if (n) n.scrollIntoView({ behavior: ofReduce() ? 'auto' : 'smooth', block: 'start' }); };
+    } catch (e) { console.warn('사무실 그리기 실패', e); }   // 사무실 오류가 순위표를 막지 않게
+  }
   function renderLeague() {
     if (!password) leagueFull = leagueMac = null;
     else if (league && league.secret && leagueMac !== league.secret.mac) {
       const mac = leagueMac = league.secret.mac;
       decrypt(password, league.secret).then(v => { if (password && leagueMac === mac) { leagueFull = v; renderLeague(); } }, () => {});   // 못 풀면 공개분만
     }
+    renderOffice();
     el('league').innerHTML = leaguePage(league, league && leagueFull && leagueFull.at === league.at ? leagueFull : null, leagueFail, Date.now());
   }
   async function loadLeague() {
