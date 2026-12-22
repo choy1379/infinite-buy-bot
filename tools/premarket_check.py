@@ -36,6 +36,7 @@ BOTS = (
     ("모의 lasthour", "../state-paper/lasthour/daytrade.pid", ("laoer", "paper-lab", "lasthour"), ()),
     ("모의 gaptqqq", "../state-paper/gaptqqq/daytrade.pid", ("laoer", "paper-lab", "gaptqqq"), ()),
     ("모의 regime", "../state-paper/regime/daytrade.pid", ("laoer", "paper-lab", "regime"), ()),
+    ("모의 gaporb", "../state-paper/gaporb/daytrade.pid", ("laoer", "paper-lab", "gaporb"), ()),
     ("모의 krlev", "../state-paper/krlev/krtrade.pid", ("laoer", "paper-lab", "krlev"), ()),
 )
 LOG_MINUTES = 60

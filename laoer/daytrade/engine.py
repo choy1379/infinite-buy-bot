@@ -45,7 +45,7 @@ from .broker import BrokerError, DtBroker, PaperBroker, Position, _date, _fees, 
 from .ledger import Ledger, available_cash
 from .schedule import Window, window
 from .skill import (GAP_LONG, GAP_MIN, GAP_REF, GAP_SHORT, LASTHOUR_SLOT, ExitPlan, Hit, Skill, SkillError, gap_signal,
-                    lasthour_pick, regime_signal, retest_check, to_ny, tqqq_signal)
+                    lasthour_pick, orb_signal, regime_signal, retest_check, to_ny, tqqq_signal)
 from . import journal as J
 from .. import aigate
 from .tuning import propose_week, record_change
@@ -93,6 +93,11 @@ TQQQ, TQQQ_REF, TQQQ_HOLD = "TQQQ", "QQQ", 5
 # 백테스트와 다른 점: QQQ 매수·매도는 09:30 시가가 아니라 09:31 판단 뒤 호가, 정수 주만 (남는 현금은 쉼).
 REGIME_REF = "QQQ"
 REGIME_KO = {"up": "오르는 장", "down": "내리는 장", "side": "횡보장", None: "모름"}
+# 모의 전용 gap_orb (2026-12-22): 갭 신호 없는 날 SOXX 첫 60분 돌파(14:00 전, 전날 MACD 같은 방향) → SOXL/SOXS 장부 전부,
+# 손절 = 반대편·익절 = 손절폭 2배 (둘 다 SOXX 현재가로), 15:58 정리. 백테스트와 다른 점: 매수는 다음 1분 시가가 아니라 봉 마감 5초 뒤 호가,
+# 손절·익절은 봉 고저 대신 watch_sec 마다 현재가.
+ORB_FROM, ORB_UNTIL = 60, 270         # 개장 뒤 분: 돌파를 보는 1분봉 (10:30 ~ 13:59)
+ORB_LAG = timedelta(seconds=30)        # 방금 마감한 봉이 토스에 없으면 이만큼까지 5초 간격으로 다시
 GAP_ETF_X = 3                          # SOXL·SOXS 는 SOXX 의 3배: 손절선을 ETF 값으로 환산 (크기·기록용)
 OPEN_SELL_DELAY = timedelta(seconds=10)  # 다음 거래일 개장 뒤 이만큼 지나 시장가 매도 (시계 차이 여유)
 _DEC_FIELDS = {f.name for f in fields(Position) if f.type in ("Decimal", Decimal)}
@@ -333,6 +338,8 @@ class DayTrader:
                  "다른 진입 없음 (entry_mode=none)" if self.dt.entry_mode == "none"
                  else M._safe_rules(p, self._limits().max_loss_per_trade), ai]
         if self.dt.gap_follow:
+            if self.dt.gap_orb:
+                lines.append("갭 신호 없는 날: SOXX 첫 60분 돌파(14:00 전, 전날 MACD 같은 방향), 손절 반대편·익절 2배, 15:58 정리")
             lines.append("갭 따라가기 켜짐: 09:31 SOXX 갭 ±2%·MACD 같은 방향이면 SOXL/SOXS, 손절 갭 절반 되돌림, 15:58 정리 · "
                          + ("스킬 위험 한도" if self.dt.gap_risk_limits else "장부 현금 전부"))
         if change:
@@ -497,10 +504,11 @@ class DayTrader:
         if (self.state.get("day") or {}).get("date") != w.date:
             self._new_day(w)
         gap_wait = self._gap_step(now, w) if self.dt.gap_follow else None
+        orb_wait = self._orb_step(self.clock(), w) if self.dt.gap_orb else None
         gap_soon = gap_wait is not None and gap_wait < 600  # 갭 진입 10분 전부터는 몇 분 걸리는 목록 만들기를 미룬다
         prepped = True if gap_soon else self._prep_watchlist(w, now)
         wait = self._session_step(self.clock(), w)  # 목록 만들기가 몇 분 걸렸을 수 있다
-        wait = wait if gap_wait is None else min(wait, gap_wait)
+        wait = min([wait, *(x for x in (gap_wait, orb_wait) if x is not None)])
         return wait if prepped else min(wait, WATCHLIST_RETRY)
 
     @staticmethod
@@ -1017,12 +1025,67 @@ class DayTrader:
             why = f"갭 {sig['gap'] * 100:+.2f}% (기준 ±2% 미만)" if abs(sig["gap"]) < GAP_MIN else \
                 f"갭 {sig['gap'] * 100:+.2f}% 와 전날 MACD 방향({'위' if sig['macd'] > 0 else '아래'})이 달라"
             info["note"] = why
+            if self.dt.gap_orb:
+                day["orb"] = {"macd": sig["macd"], "done": False, "gapPct": info["gapPct"], "prevClose": sig["prevClose"]}
             self.save()
             self._send(Message("[단타] 오늘 갭 신호 없음", [f"SOXX 시가 {open_} · 전날 종가 {sig['prevClose']:.2f} · {why}"], "info"))
             return
         self._try_gap(w, at, sig)
 
-    def _try_gap(self, w: Window, at: datetime, sig: dict) -> None:
+    def _orb_step(self, now: datetime, w: Window) -> float | None:
+        """gap_orb (모의 전용): 갭 신호 없는 날 1분봉이 닫힐 때마다 첫 돌파를 본다. 다음에 깰 때까지의 초, 끝났으면 None."""
+        orb = self.state["day"].get("orb")
+        if not orb or orb["done"]:
+            return None
+        minute = timedelta(minutes=1)
+        t = int((now - BAR_GRACE - w.open) // minute) - 1  # 마감한 마지막 1분봉
+        if t < ORB_FROM:
+            return _secs(w.open + (ORB_FROM + 1) * minute + BAR_GRACE, now)
+        last = min(t, ORB_UNTIL - 1)
+        bars = self._stage(self._orb_bars, w, last)
+        sig = orb_signal(bars, orb["macd"]) if bars else None
+        late = now - (w.open + (last + 1) * minute)
+        if sig is None:
+            if (not bars or bars[-1][0] < last) and late < ORB_LAG:
+                return 5.0
+            if t < ORB_UNTIL - 1 or (late < CANDIDATE_LATE and (not bars or bars[-1][0] < ORB_UNTIL - 1)):
+                return _secs(w.open + (t + 2) * minute + BAR_GRACE, now)
+        orb["done"] = True  # 먼저 적는다: 도중에 죽었다 켜져도 같은 날 두 번 사지 않게
+        self.save()
+        if sig is None:
+            log.info("첫 60분 돌파: 14:00 전 돌파 없음")
+            return None
+        at = w.open + (sig["t"] + 1) * minute
+        hhmm = to_ny(w.open + sig["t"] * minute).strftime("%H:%M")
+        log.info("첫 60분 돌파: %s 봉 종가 %.2f · 범위 %.2f~%.2f · MACD %s → %s", hhmm, sig["ref"], sig["orLow"], sig["orHigh"],
+                 "위" if orb["macd"] > 0 else "아래", {1: GAP_LONG, -1: GAP_SHORT}.get(sig["side"], "MACD 반대라 오늘 끝"))
+        if not sig["side"]:
+            return None
+        if now - at > CANDIDATE_LATE:
+            log.info("첫 60분 돌파: %d초 늦게 봐서 건너뜀", (now - at).total_seconds())
+            return None
+        if self.unsettled() or not self.ledger.can_enter() or self.state["day"].get("entry_blocked") \
+                or len(self.state["day"]["entries"]) >= self.dt.max_trades_per_day:
+            return None
+        self._hit = None
+        side = sig["side"]
+        self._try_gap(w, at, {"side": side, "level": sig["level"], "gap": float(orb["gapPct"]) / 100,
+                              "prevClose": orb["prevClose"], "macd": orb["macd"]},
+                      {"bar": hhmm, "entryMode": "orb", "stopRule": "soxx-range", "target": "2R",
+                       "refTarget": f"{sig['target']:.4f}", "orHigh": f"{sig['orHigh']:.2f}", "orLow": f"{sig['orLow']:.2f}",
+                       "close": f"{sig['ref']:.2f}"})
+        return None
+
+    def _orb_bars(self, w: Window, last: int) -> list[tuple[int, float, float, float]]:
+        """SOXX 정규장 1분봉 [(개장 뒤 분, 고, 저, 종)] 0 ~ last (마감한 것만). 09:30 봉까지 못 받았으면 빈 목록."""
+        rows = {}
+        for c in self.toss.candles_1m(GAP_REF, since=w.open):
+            i = int((_t(c["timestamp"]) - w.open) // timedelta(minutes=1))
+            if 0 <= i <= last:
+                rows[i] = (i, float(c["highPrice"]), float(c["lowPrice"]), float(c["closePrice"]))
+        return [rows[i] for i in sorted(rows)] if 0 in rows else []
+
+    def _try_gap(self, w: Window, at: datetime, sig: dict, extra: dict | None = None) -> None:
         side = sig["side"]
         sym = GAP_LONG if side > 0 else GAP_SHORT
         level = Decimal(str(sig["level"])).quantize(Decimal("0.0001"))
@@ -1039,7 +1102,7 @@ class DayTrader:
         risk = limit - stop
         if risk <= 0:
             return self._skip(sym, "손절 폭 0")
-        plan = ExitPlan(sym, limit, stop, limit + risk * LASTHOUR_PLAN_R, risk, date=w.date, stop_rule="soxx-half-gap")
+        plan = ExitPlan(sym, limit, stop, limit + risk * LASTHOUR_PLAN_R, risk, date=w.date, stop_rule=(extra or {}).get("stopRule", "soxx-half-gap"))
         cash = self.cash()
         if self.dt.gap_risk_limits:  # 스킬 위험 한도 그대로, 진입 시작 시각만 09:30 (사용자 결정)
             limits = replace(self._limits(), no_entries_before="09:30")
@@ -1062,7 +1125,7 @@ class DayTrader:
         basis = {"bar": "09:30", "entryMode": "gap", "movePct": f"{sig['gap'] * 100:.2f}", "stopRule": "soxx-half-gap",
                  "target": "close", "refSymbol": GAP_REF, "refStop": str(level), "refSide": side,
                  "prevClose": f"{sig['prevClose']:.2f}", "macd": sig["macd"],
-                 "riskLimits": self.dt.gap_risk_limits}
+                 "riskLimits": self.dt.gap_risk_limits, **(extra or {})}
         # 정리·손절 감시 끝 = 마감 2분 전 (2026-12-20 사용자 결정, 백테스트 15:57~15:59 정리가 거의 같아 재시도 여유를 둠). 다른 진입 방식은 그대로 15:55
         self._enter(sym, qty, replace(plan, target=ZERO), replace(w, flat_by=w.close - GAP_FLAT_BEFORE_CLOSE), None, basis)
 
@@ -1167,8 +1230,9 @@ class DayTrader:
         self.save()
         return state
 
-    def _ref_stopped(self, pos: Position) -> bool:
-        """갭 따라가기 포지션: SOXX 가 손절선을 넘었나. 가격을 못 읽으면 False (다음 감시에 다시, 60초 넘으면 경고)."""
+    def _ref_exit(self, pos: Position) -> str | None:
+        """SOXX 기준 포지션: 손절선을 넘었으면 "stop", 익절선(gap_orb 만)에 닿았으면 "target". 가격을 못 읽으면 None
+        (다음 감시에 다시, 60초 넘으면 경고)."""
         try:
             ref = self.toss.price(pos.ref_symbol)
         except Exception as e:  # noqa: BLE001
@@ -1176,16 +1240,20 @@ class DayTrader:
             since = self._ref_fail.setdefault(pos.ref_symbol, now)
             log.warning("%s 가격 조회 실패: %s", pos.ref_symbol, e)
             if now - since < timedelta(seconds=60):
-                return False
+                return None
             try:  # 기준 가격이 끊기면 든 종목 가격 × 환산 손절로 대신 지킨다
-                return self.toss.price(pos.symbol) <= pos.stop
+                return "stop" if self.toss.price(pos.symbol) <= pos.stop else None
             except Exception:  # noqa: BLE001
-                return False
+                return None
         self._ref_fail.pop(pos.ref_symbol, None)
-        hit = (ref - Decimal(pos.ref_stop)) * pos.ref_side <= 0
-        if hit:
+        if (ref - Decimal(pos.ref_stop)) * pos.ref_side <= 0:
             log.info("%s 손절 판정: %s 현재가 %s, 손절선 %s (방향 %s)", pos.symbol, pos.ref_symbol, ref, pos.ref_stop, pos.ref_side)
-        return hit
+            return "stop"
+        target = (pos.basis or {}).get("refTarget")
+        if target and (ref - Decimal(target)) * pos.ref_side >= 0:
+            log.info("%s 익절 판정: %s 현재가 %s, 익절선 %s (방향 %s)", pos.symbol, pos.ref_symbol, ref, target, pos.ref_side)
+            return "target"
+        return None
 
     # ------------------------------------------------------------------ 마지막 1시간 진입 (entry_mode="lasthour")
 
@@ -1685,7 +1753,7 @@ class DayTrader:
         su = pos.stop_until or (self.state.get("day") or {}).get("flat_by")  # 그날 15:55
         pos.stop_until = su if su and _t(su) <= flat_by else pos.flat_by  # 늦게 들인 체결: 매도 시각을 넘기지 않게
         b = pos.basis or {}
-        if b.get("entryMode") == "gap":  # 갭 따라가기는 15:58 정리까지 손절 감시 (그날 15:55 가 아니라)
+        if b.get("entryMode") in ("gap", "orb"):  # 갭 따라가기·첫 60분 돌파는 15:58 정리까지 손절 감시 (그날 15:55 가 아니라)
             pos.stop_until = pos.flat_by
         if b.get("refSymbol"):  # 갭 따라가기: SOXX 손절선 (basis 가 없는 재확인 경로면 stop 의 3배 환산값으로 판다)
             pos.ref_symbol, pos.ref_stop, pos.ref_side = b["refSymbol"], b["refStop"], int(b["refSide"])
@@ -1832,15 +1900,16 @@ class DayTrader:
         if self._quiet(pos, self.clock()):  # 밤샘 대기: 가격도 안 읽는다 (시간외 가격으로 팔지 않게)
             return
         self._relook_target(pos, flat_by)
-        if pos.ref_symbol and self.clock() < flat_by and (pos.exit_order_id or self._ref_stopped(pos)):
+        why = ("stop" if pos.exit_order_id else self._ref_exit(pos)) if pos.ref_symbol and self.clock() < flat_by else None
+        if why:
             try:
-                price = self.broker.flatten(pos, "stop")
+                price = self.broker.flatten(pos, why)
             except (BrokerError, TossError) as e:
                 self._notify_error(e, f"{pos.symbol} 청산 실패: ")
                 return
             finally:
                 self.save()  # flatten 은 pos 를 제자리에서 바꾼다
-            return self._close(pos, "stop", price)
+            return self._close(pos, why, price)
         self.broker.last_price, self.broker.stale = None, False  # 앞 종목 가격·상태가 섞이지 않게
         try:
             res = self.broker.check(pos, flat_by)

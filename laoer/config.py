@@ -129,6 +129,8 @@ class DaytradeConfig:
     gap_tqqq: bool = False
     # 모의 전용 (2026-12-22, dry_run 만): 오르는 장 QQQ 보유 · 횡보장 쉬기 · 내리는 장만 갭 규칙. 근거 market-data analysis-regime-flip-2026-12-22
     gap_regime: bool = False
+    # 모의 전용 (2026-12-22, dry_run 만): 갭 신호 없는 날만 첫 60분 돌파 + MACD, 익절 2배. 근거 market-data analysis-gap-complement-2026-12-22
+    gap_orb: bool = False
 
     def limits(self):
         from .daytrade.skill import Limits  # 지연 import: 순환 방지
@@ -307,6 +309,7 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         gap_risk_limits=_bool(dt, "gap_risk_limits", False),
         gap_tqqq=_bool(dt, "gap_tqqq", False),
         gap_regime=_bool(dt, "gap_regime", False),
+        gap_orb=_bool(dt, "gap_orb", False),
         paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:
@@ -315,6 +318,8 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         raise ConfigError("[daytrade] paper_fee_pct 는 0 이상이어야 합니다.")
     if cfg.gap_tqqq and not (cfg.dry_run and cfg.gap_follow and cfg.entry_mode == "none"):
         raise ConfigError("[daytrade] gap_tqqq 는 모의 전용: dry_run = true, gap_follow = true, entry_mode = \"none\" 일 때만.")
+    if cfg.gap_orb and not (cfg.dry_run and cfg.gap_follow and cfg.entry_mode == "none" and not (cfg.gap_tqqq or cfg.gap_regime)):
+        raise ConfigError("[daytrade] gap_orb 은 모의 전용: dry_run = true, gap_follow = true, entry_mode = \"none\", gap_tqqq·gap_regime 꺼짐일 때만.")
     if cfg.gap_regime and not (cfg.dry_run and cfg.gap_follow and cfg.entry_mode == "none" and not cfg.gap_tqqq):
         raise ConfigError("[daytrade] gap_regime 은 모의 전용: dry_run = true, gap_follow = true, entry_mode = \"none\", gap_tqqq 꺼짐일 때만.")
     return cfg
@@ -461,9 +466,9 @@ def _overlay_paper(raw: dict, here: Path) -> tuple[dict, PaperLab]:
     if isinstance(merged.get("krtrade"), dict):
         merged["krtrade"]["live_orders"] = False  # 모의는 실전 설정을 읽어도 국장 실주문이 절대 안 켜진다
     dt = merged.get("daytrade")
-    if not isinstance(dt, dict) or dt.get("dry_run") is not True or (dt.get("gap_follow") and not (dt.get("gap_tqqq") or dt.get("gap_regime"))):
+    if not isinstance(dt, dict) or dt.get("dry_run") is not True or (dt.get("gap_follow") and not (dt.get("gap_tqqq") or dt.get("gap_regime") or dt.get("gap_orb"))):
         raise ConfigError("모의 설정의 [daytrade] 는 dry_run = true 이고 gap_follow = false 여야 합니다 "
-                          "(갭 규칙은 실전만, gap_tqqq·gap_regime 조합 모의만 예외).")
+                          "(갭 규칙은 실전만, gap_tqqq·gap_regime·gap_orb 조합 모의만 예외).")
     n = merged.setdefault("notify", {})
     n["kakao"] = {}  # 카카오 끔 (토큰도 state_dir 기준이라 꼬일 수 있음)
     d = dict(n.get("discord") or {})

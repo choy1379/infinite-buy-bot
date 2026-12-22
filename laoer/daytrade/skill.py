@@ -203,6 +203,24 @@ def gap_signal(daily: list[tuple[str, float, float]], today: str, open_: float) 
             "level": pc * (1 + g / 2)}
 
 
+def orb_signal(bars: list[tuple[int, float, float, float]], macd: int) -> dict | None:
+    """모의 전용 gap_orb: 갭 없는 날 첫 60분 돌파 (market-data analysis-regime-mix-2026-12-22.py 의 sig_orb(60, 270) + '기본+익절').
+    bars = SOXX 마감한 1분봉 [(개장 뒤 분, 고, 저, 종)] 오름차순. 09:30~10:29 고가·저가를 14:00 전 종가가 처음 벗어난 봉 하나만 본다.
+    -> None(아직 돌파 없음) 또는 {t, side(0 = 전날 MACD 와 반대라 그날 끝), ref(돌파 종가), level(손절 = 반대편), target(손절폭 2배),
+    orHigh, orLow}"""
+    first = [b for b in bars if b[0] < 60]
+    if not first:
+        return None
+    hi, lo = max(b[1] for b in first), min(b[2] for b in first)
+    for t, _, _, c in bars:
+        if 60 <= t < 270 and (c > hi or c < lo):
+            side = 1 if c > hi else -1
+            stop = lo if side > 0 else hi
+            return {"t": t, "side": side if side == macd else 0, "ref": c, "level": stop, "target": c + 2 * (c - stop),
+                    "orHigh": hi, "orLow": lo}
+    return None
+
+
 def tqqq_signal(daily: list[tuple[str, float, float]], today: str) -> dict:
     """모의 전용 TQQQ 반등 (market-data analysis-gap-complement-2026-12-22.py 의 'QQQ 전날 -2% 이하 반등(200일선 위)').
     daily = QQQ [(뉴욕 날짜, 종가, 수정종가)]. 오늘 전 행의 수정종가로: 전날 수익률 ≤ -2% 이고 전날 수정종가 > 200일 평균(전날 포함)이면 buy.

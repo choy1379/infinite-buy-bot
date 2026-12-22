@@ -1,0 +1,37 @@
+# 모의 실험실: 갭 규칙 + 갭 신호 없는 날 첫 60분 돌파 + MACD, 익절 있음 (2026-12-22 사용자 결정 "모의 일단 해줘", 가상 $7,200)
+# 근거·정의: market-data scripts/analysis-regime-mix-2026-12-22.py '60분돌파 MACD 익절' (analysis-gap-complement 에서 쉬는 날만) · 긴 기간 커밋 ea11a43
+#   긴 기간 2016-03~2026-12-21 결과는 손해(-$5,092, 낙폭 92%), 2026 만 이득 — 확인용 모의
+#   갭 규칙 = 실전과 같음 (09:30 SOXX 갭 ±2% + 전날 MACD → 09:31 SOXL/SOXS, 갭 절반 되돌림 손절, 15:58 정리)
+#   갭 신호 없는 날 = SOXX 09:30~10:29 고가/저가를 14:00 전 1분봉 종가가 처음 벗어나고 전날 MACD 와 같은 방향이면 SOXL/SOXS,
+#   손절 = 반대편, 익절 = 손절폭 2배 (SOXX 기준), 15:58 정리, 하루 1번
+# 실전 설정(../config.toml)을 그대로 읽고 아래 차이만 겹쳐 씀. 시세 조회만 (laoer/daytrade/papertoss.py). 주문 기능 없음.
+# 실행: paper-lab.ps1 start gaporb
+[base]
+path = "../config.toml"
+
+[paper]
+name = "gaporb"
+min_gap_sec = 3
+yield_gap_sec = 10
+
+[run]
+state_dir = "../state-paper/gaporb"
+
+[daytrade]
+enabled = true
+dry_run = true
+entry_mode = "none"
+gap_follow = true
+gap_risk_limits = false    # 장부 현금 전부 (백테스트와 같게)
+gap_orb = true
+budget_usd = 7200
+max_trades_per_day = 1
+stop_equity_pct = 0        # 백테스트엔 장부 정지가 없다
+paper_fee_pct = 0.1
+entry_timeout_sec = 120
+watch_sec = 5
+fast_watch_n = 0
+reserve_tecl = false
+
+[daytrade.ai]
+enabled = false

@@ -1684,6 +1684,93 @@ class BookNoteTest(unittest.TestCase):
             self.assertEqual(len((Path(d) / "book.jsonl").read_text(encoding="utf-8").splitlines()), 1)
 
 
+def soxx_bars(open_="101", after=()):
+    """09:30 부터 1분봉 (KST 표기). 처음 60개는 고가 102·저가 100·종가 101, after = 10:30 부터의 종가들 (고저 = 종가)."""
+    t0 = datetime(2026, 12, 15, 23, 30, tzinfo=timezone(timedelta(hours=9)))
+    rows = [(101, 102, 100, 101)] * 60 + [(c, c, c, c) for c in after]
+    return [{"timestamp": (t0 + timedelta(minutes=i)).isoformat(), "openPrice": str(open_ if i == 0 else o), "highPrice": str(h),
+             "lowPrice": str(l), "closePrice": str(c)} for i, (o, h, l, c) in enumerate(rows)][::-1]
+
+
+class GapOrbTest(unittest.TestCase):
+    """모의 gap_orb: 갭 신호 없는 날만 첫 60분 돌파 + 전날 MACD, 손절 = 반대편, 익절 = 손절폭 2배, 15:58 정리."""
+    setUp, make, at = EngineTest.setUp, EngineTest.make, EngineTest.at
+    CFG = 'entry_mode="none"\ngap_follow=true\ngap_orb=true\nstop_equity_pct=0\n'
+
+    def go(self, after, open_="101", rising=True):
+        eng = self.make(extra=self.CFG)
+        self.skill.gap_daily = lambda: gap_daily(rising=rising)
+        self.toss.candles = soxx_bars(open_, after)
+        self.toss.prices.update({"SOXX": D(str(after[-1] if after else 101)), "SOXL": D("50"), "SOXS": D("20")})
+        self.at(et(9, 30))
+        self.at(et(9, 31, 5))
+        return eng
+
+    def test_up_break_buys_soxl_whole_ledger_once_then_takes_profit_on_soxx(self):
+        eng = self.go([101, 103])  # 10:31 봉 종가 103 > 102
+        self.assertEqual(self.at(et(10, 30)), 65)  # 첫 봉(10:30) 마감 + 5초
+        self.at(et(10, 31, 5))
+        self.assertEqual(eng.positions, [])  # 101 은 범위 안
+        self.at(et(10, 32, 5))
+        p = pos1(eng)
+        self.assertEqual((p.symbol, p.qty, p.ref_symbol, D(p.ref_stop), p.ref_side), ("SOXL", 88, "SOXX", D("100"), 1))
+        self.assertEqual((D(p.basis["refTarget"]), p.basis["entryMode"], p.basis["bar"]), (D("109"), "orb", "10:31"))  # 103 + 2×(103−100)
+        self.assertEqual(datetime.fromisoformat(p.flat_by), et(15, 58))
+        self.assertEqual(datetime.fromisoformat(p.stop_until), et(15, 58))
+        self.assertTrue(any("익절 SOXX $109.00" in t for t in self.cap.titles()))
+        self.toss.prices["SOXX"] = D("108.9")
+        self.at(et(11, 0))
+        self.assertEqual(len(eng.positions), 1)
+        self.toss.prices["SOXX"] = D("109")
+        self.at(et(11, 1))
+        self.assertEqual((eng.positions, eng.ledger.trades[-1]["reason"]), ([], "target"))
+        self.at(et(11, 5, 5))
+        self.assertEqual(len(self.broker.entered), 1)  # 하루 한 번
+
+    def test_down_break_with_macd_down_buys_soxs_and_stops_at_range_high(self):
+        eng = self.go([98], open_="99.5", rising=False)
+        self.at(et(10, 31, 5))
+        p = pos1(eng)
+        self.assertEqual((p.symbol, p.ref_side, D(p.ref_stop), D(p.basis["refTarget"])), ("SOXS", -1, D("102"), D("90")))
+        self.toss.prices["SOXX"] = D("102")
+        self.at(et(10, 40))
+        self.assertEqual(eng.ledger.trades[-1]["reason"], "stop")
+
+    def test_first_break_against_macd_ends_the_day(self):
+        eng = self.go([99, 103])  # 처음이 아래 돌파인데 MACD 는 위 → 뒤의 위 돌파는 안 봄
+        self.at(et(10, 31, 5))
+        self.at(et(10, 32, 5))
+        self.assertEqual((eng.positions, self.broker.entered), ([], []))
+        self.assertTrue(eng.state["day"]["orb"]["done"])
+
+    def test_gap_signal_day_never_breaks_out(self):
+        eng = self.go([103], open_="103")
+        self.assertEqual(pos1(eng).basis["entryMode"], "gap")
+        self.assertNotIn("orb", eng.state["day"])
+        self.toss.prices["SOXX"] = D("101")  # 갭 손절
+        self.at(et(10, 0))
+        self.toss.prices["SOXX"] = D("103")
+        self.at(et(10, 31, 5))
+        self.assertEqual((eng.positions, len(self.broker.entered)), ([], 1))
+
+    def test_late_wake_after_break_does_not_chase(self):
+        eng = self.go([103])
+        self.at(et(10, 40))  # 10:31 마감 돌파를 9분 늦게 봄
+        self.assertEqual((eng.positions, eng.state["day"]["orb"]["done"]), ([], True))
+
+    def test_break_needs_to_be_before_1400(self):
+        eng = self.go([101] * 210 + [103])  # 14:00 봉(t=270) 돌파는 늦음
+        for m in (0, 1, 2):
+            self.at(et(14, m, 5))
+        self.assertEqual(eng.positions, [])
+        self.assertTrue(eng.state["day"]["orb"]["done"])
+
+    def test_live_config_cannot_turn_it_on(self):
+        from laoer.config import ConfigError, _load_daytrade
+        with self.assertRaises(ConfigError):
+            _load_daytrade({"enabled": True, "dry_run": False, "entry_mode": "none", "gap_follow": True, "gap_orb": True})
+        self.assertFalse(self.make(extra='entry_mode="none"\ngap_follow=true\n').dt.gap_orb)
+
 if __name__ == "__main__":
     unittest.main()
 

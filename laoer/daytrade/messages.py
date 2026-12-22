@@ -82,6 +82,10 @@ def basis_line(b: dict | None) -> str:
                 f"전날 MACD {'위' if int(b.get('macd') or 0) > 0 else '아래'} · 손절 SOXX {usd(b.get('refStop'))} "
                 f"{'이하' if up else '이상'} (갭 절반 되돌림) · 15:58 정리 · "
                 f"{'스킬 위험 한도' if b.get('riskLimits') else '장부 현금 전부'}")
+    if b.get("entryMode") == "orb":
+        up = int(b.get("refSide") or 0) > 0
+        return (f"근거 갭 신호 없는 날 · SOXX {b.get('bar', '')} 봉 종가 {usd(b.get('close'))} 가 첫 60분 {'고가 ' + usd(b.get('orHigh')) if up else '저가 ' + usd(b.get('orLow'))} "
+                f"{'위' if up else '아래'} 돌파 · 전날 MACD {'위' if up else '아래'} · 15:58 정리")
     if b.get("entryMode") == "tqqq":
         return f"근거 QQQ 전날 {float(b.get('movePct') or 0):+.2f}% (-2% 이하) · 200일 평균 {usd(b.get('sma200'))} 위 · 갭 신호 없는 날"
     if b.get("entryMode") == "regime":
@@ -109,6 +113,9 @@ def entry_msg(symbol: str, qty: int, price, stop, target, risk, ai_reason: str |
         title = f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 없음 · 5거래일째 15:58 정리 (갭 날이면 먼저 팜)"
     elif (basis or {}).get("entryMode") == "regime":  # 모의 gap_regime: 손절·목표 없음
         title = f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 없음 · 오르는 장이 끝나는 날 매도"
+    elif (basis or {}).get("entryMode") == "orb":  # 모의 gap_orb: 손절·익절 SOXX 기준, 15:58 정리
+        title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 SOXX {usd(basis.get('refStop'))} · "
+                 f"익절 SOXX {usd(basis.get('refTarget'))} (환산 손절 {usd(stop)}) · 15:58 정리")
     elif (basis or {}).get("entryMode") == "gap":  # 갭 따라가기: 손절은 SOXX 기준, 목표 없음, 15:58 정리
         title = (f"[단타] 진입 {symbol} {qty}주 @ {usd(price)} · 손절 SOXX {usd(basis.get('refStop'))} "
                  f"(환산 {usd(stop)}, 지면 약 -{usd(risk)}) · 15:58 정리")

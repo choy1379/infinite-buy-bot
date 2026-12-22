@@ -243,6 +243,14 @@ class ConfigOverlayTests(unittest.TestCase):
         d = self.paper((lab / "regime.toml").read_text(encoding="utf-8").replace('"../state-paper/regime"', '"regime"')).daytrade
         self.assertEqual((d.dry_run, d.gap_regime, d.gap_tqqq, d.budget_usd, d.entry_mode), (True, True, False, 7200, "none"))
 
+    def test_gaporb_lab_file_loads_as_paper_gap_plus_orb(self):
+        text = (Path(__file__).resolve().parents[1] / "paper-lab" / "gaporb.toml").read_text(encoding="utf-8")
+        cfg = self.paper(text.replace('"../state-paper/gaporb"', '"gaporb"'))
+        d = cfg.daytrade
+        self.assertEqual((cfg.paper.name, d.dry_run, d.gap_follow, d.gap_orb, d.entry_mode, d.gap_risk_limits, d.budget_usd, d.max_trades_per_day),
+                         ("gaporb", True, True, True, "none", False, 7200, 1))
+        self.assertFalse(d.ai.enabled)
+
     def test_unsafe_overlays_refuse_to_start(self):
         for text, why in (
             (PAPER.replace('state_dir = "retest"', 'state_dir = "../state"'), "state-paper"),
