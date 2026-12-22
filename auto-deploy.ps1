@@ -3,7 +3,8 @@
 #
 # 가져오지 않거나 미루는 경우:
 #   - 로컬에 커밋 안 된 수정이 있거나 main 이 앞으로만 가는(fast-forward) 변경이 아님
-#   - TECL 주문 시각 앞뒤 (22:45 서머타임 / 23:45 평소, 각각 ±10분)
+#   - 매매 시간대 (Test-BusyTime): 국장 08:55~09:15·15:10~15:25, 미장 개장·TECL 주문 22:25~22:55(서머타임)·23:25~23:55(평소),
+#     미장 정리·마감 04:50~06:05
 #   - 단타(미장·국장)가 포지션·진입 주문을 들고 있음 (끝난 뒤 다음 확인 때)
 #   - GitHub 테스트가 아직 안 끝났거나 실패 (실패는 커밋마다 한 번 알림)
 #   - 한 번 점검 실패로 되돌린 커밋 (main 이 더 나아가면 다시 봄)
@@ -38,6 +39,18 @@ function Test-ProcAlive($name) {   # state\<name>.pid 의 프로세스가 살아
     $c = (Get-CimInstance Win32_Process -Filter "ProcessId=$id" -ErrorAction SilentlyContinue).CommandLine
     return [bool]($c -and $c -match 'laoer' -and $c -match $name)
 }
+
+# 재시작하면 안 되는 매매 시간대인가 (서버 시각 = 한국 시각, 양 끝 분 포함). 미장은 서머타임·평소 두 시각을 늘 다 피한다.
+function Test-BusyTime([datetime]$now) {
+    $t = '{0:00}:{1:00}' -f $now.Hour, $now.Minute
+    foreach ($w in @('08:55', '09:15'), @('15:10', '15:25'), @('22:25', '22:55'), @('23:25', '23:55'), @('04:50', '06:05')) {
+        if ($t -ge $w[0] -and $t -le $w[1]) { return $true }
+    }
+    return $false
+}
+
+# 국장 단타가 포지션을 들고 있거나 아직 확정 못 한 매수 주문(live_entry)이 있나
+function Test-KrBusy($doc) { return [bool](@($doc.positions).Count -gt 0 -or $doc.live_entry) }
 
 # 모의 실험실: 실전 재시작 뒤, 지금 돌고 있는 모의(state-paper\<이름>\daytrade.pid, 국장은 krtrade.pid)만 새 코드로 다시 켠다.
 # 일부러 멈춘 모의는 그대로 둔다. 실패해도 실전 재시작 결과·알림에는 영향 없음 (기록만).
@@ -94,9 +107,7 @@ $lock = Join-Path $state 'deploy.lock'
 if ((Test-Path $lock) -and (Get-Item $lock).LastWriteTime -gt (Get-Date).AddMinutes(-30)) { exit 0 }
 Set-Content -Path $lock -Value $PID
 try {
-    $now = Get-Date
-    $m = $now.Hour * 60 + $now.Minute
-    foreach ($t in (22 * 60 + 45), (23 * 60 + 45)) { if ([Math]::Abs($m - $t) -le 10) { exit 0 } }
+    if (Test-BusyTime (Get-Date)) { exit 0 }
 
     $eng = Join-Path $state 'daytrade_engine.json'
     if (Test-Path $eng) {
@@ -112,7 +123,7 @@ try {
     & py -3 -m laoer krtrade --enabled-check *> $null
     if ($LASTEXITCODE -eq 0 -and (Test-Path $kr)) {   # 꺼 둔 국장 단타의 남은 모의 포지션은 배포를 막지 않는다
         try {
-            if (@((Get-Content $kr -Raw -Encoding UTF8 | ConvertFrom-Json).positions).Count -gt 0) { exit 0 }  # 국장 단타 포지션 중: 끝난 뒤에
+            if (Test-KrBusy (Get-Content $kr -Raw -Encoding UTF8 | ConvertFrom-Json)) { exit 0 }  # 국장 단타 포지션·매수 확인 중: 끝난 뒤에
         } catch { Write-Log "국장 단타 상태를 못 읽어 미룸: $_"; exit 0 }
     }
 

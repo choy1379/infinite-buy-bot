@@ -3,3 +3,6 @@ state/
 __pycache__/
 *.pyc
 state-paper/
+audit_tmp/
+audit_tmp_2/
+design_tmp/

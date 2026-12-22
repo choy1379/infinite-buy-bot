@@ -32,7 +32,7 @@ from .notify import (
     kakao_exchange_code,
 )
 from .state import State
-from .toss import TossClient, TossError
+from .toss import READ_LIMITS, TossClient, TossError
 
 log = logging.getLogger("laoer")
 
@@ -202,7 +202,7 @@ def cmd_daytrade(cfg: Config, args) -> int:
     if lab and (args.sell_all or args.revert):
         print("모의 실험실에서는 쓰지 않는 명령입니다 (주문 기능 없음).")
         return 2
-    kw = dict(base_url=cfg.toss.base_url, token_path=toss_token_path(cfg), account_seq=cfg.toss.account_seq)
+    kw = dict(base_url=cfg.toss.base_url, token_path=toss_token_path(cfg), account_seq=cfg.toss.account_seq, **READ_LIMITS)
     if lab:  # 시세 조회만·토큰은 읽기만·호출 간격 늘림 (papertoss.py). 주문 API 는 이 객체로 부를 수 없다
         from .daytrade.papertoss import QuoteOnlyToss
         toss = QuoteOnlyToss(cfg.toss.client_id, cfg.toss.client_secret, min_gap=lab.min_gap_sec, yield_gap=lab.yield_gap_sec, **kw)
@@ -250,13 +250,14 @@ def cmd_daytrade(cfg: Config, args) -> int:
 
 
 def cmd_krtrade(cfg: Config, args) -> int:
-    """국장 단타: 미장 단타·TECL 봇과 별도 프로세스 (state/krtrade.pid, state/krtrade.log, state/krtrade/). 주문은 모의뿐."""
+    """국장 단타: 미장 단타·TECL 봇과 별도 프로세스 (state/krtrade.pid, state/krtrade.log, state/krtrade/).
+    실제 주문은 [krtrade] live_orders = true 일 때만 (갭 따라가기, 토스 원화)."""
     from .krtrade.engine import KrTrader
     from .krtrade.skill import KrSkill
 
     kt = cfg.krtrade
     if kt is None or not (kt.enabled or args.status):
-        print("국장 단타가 꺼져 있습니다. config.toml 에 [krtrade] enabled = true 를 넣으세요. (모의 체결만)")
+        print("국장 단타가 꺼져 있습니다. config.toml 에 [krtrade] enabled = true 를 넣으세요. (기본은 모의, live_orders = true 면 실제 주문)")
         return 2
     pidfile = cfg.run.state_dir / "krtrade.pid"
     live = live_daytrade_pid(pidfile, "krtrade")
@@ -268,7 +269,7 @@ def cmd_krtrade(cfg: Config, args) -> int:
         from .daytrade.papertoss import QuoteOnlyToss
         from .krtrade.skill import PaperKrSkill
         quotes = QuoteOnlyToss(cfg.toss.client_id, cfg.toss.client_secret, base_url=cfg.toss.base_url, token_path=toss_token_path(cfg),
-                               min_gap=lab.min_gap_sec, yield_gap=lab.yield_gap_sec)
+                               min_gap=lab.min_gap_sec, yield_gap=lab.yield_gap_sec, **READ_LIMITS)
         notifier = PaperNotifier(build_notifier(cfg).channels, lab.name, cfg.run.state_dir / "outbox.jsonl")
         eng = KrTrader(kt, PaperKrSkill(cfg.run.state_dir / "krtrade", kt, quotes), notifier, cfg.run.state_dir)
         if not (args.status or args.once):
@@ -280,7 +281,7 @@ def cmd_krtrade(cfg: Config, args) -> int:
         from .daytrade.broker import DtBroker
         from .krtrade.skill import kst_now
         toss = TossClient(cfg.toss.client_id, cfg.toss.client_secret, base_url=cfg.toss.base_url,
-                          token_path=toss_token_path(cfg), account_seq=cfg.toss.account_seq)
+                          token_path=toss_token_path(cfg), account_seq=cfg.toss.account_seq, **READ_LIMITS)
         eng.broker = DtBroker(toss, kst_now, time.sleep)
     if not lab:
         from .aigate import Gate
@@ -288,6 +289,7 @@ def cmd_krtrade(cfg: Config, args) -> int:
     if args.status:
         print(eng.status().text())
     elif args.once:
+        eng.reconcile()
         wait = eng.tick()
         if eng.today_proc is not None:  # 스캔을 띄웠으면 결과까지 보고 끝낸다 (자식을 남기지 않게)
             eng.today_proc.wait()
@@ -445,7 +447,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--once", action="store_true", help="시작 정리 + 한 번 확인 + 상태 출력 후 종료 (모의 리허설용, dry_run = true 일 때만)")
     p.add_argument("--sell-all", action="store_true", help="단타 보유분만 걸린 주문을 취소하고 전부 시장가로 팜 (단타가 멈춘 상태에서. sell-stop-daytrade.cmd)")
     p.add_argument("--enabled-check", action="store_true", help=argparse.SUPPRESS)  # start.cmd 용: 켜져 있으면 0, 아니면 1
-    p = sub.add_parser("krtrade", help="국장 단타 봇 (미장 단타·TECL 봇과 별도 프로세스, 모의 체결만). 인자 없이 쓰면 상시 실행")
+    p = sub.add_parser("krtrade", help="국장 단타 봇 (미장 단타·TECL 봇과 별도 프로세스, 기본은 모의). 인자 없이 쓰면 상시 실행")
     p.add_argument("--status", action="store_true", help="상태만 보여줌")
     p.add_argument("--once", action="store_true", help="한 번 확인 + 상태 출력 후 종료")
     p.add_argument("--enabled-check", action="store_true", help=argparse.SUPPRESS)  # start.cmd 용

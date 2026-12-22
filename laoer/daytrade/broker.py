@@ -178,6 +178,8 @@ class _Base:
 
 class DtBroker(_Base):
     """실거래. place_order/cancel_order 를 실제로 부른다."""
+    sell_wait_sec = SELL_WAIT_SEC  # 시장가 매도 한 번을 기다리는 시간 (국장 엔진은 15:20 동시호가 앞뒤로 바꿔 쓴다)
+    on_sell = None                 # 청산 매도 접수 직후 부르는 함수(Position): 체결을 기다리다 꺼져도 주문 번호가 남게
 
     def enter(self, symbol: str, qty: int, limit: Decimal, timeout_sec: int, date: str, n: int) -> Position | None:
         """지정가 매수. 다 안 차면 취소 후 체결분으로 Position (0주면 None). stop/target 은 0 — 호출자가 채운다.
@@ -410,10 +412,12 @@ class DtBroker(_Base):
                 raise
             pos.exit_attempt += 1
             pos.exit_order_id = oid
+            if self.on_sell:
+                self.on_sell(pos)
             log.info("%s 청산(%s) 시장가 매도 %s주 → %s", pos.symbol, reason, remaining, oid)
             start = self.clock()
             od = self.toss.get_order(oid)
-            while od.get("status") in OPEN_STATUSES and (self.clock() - start).total_seconds() < SELL_WAIT_SEC:
+            while od.get("status") in OPEN_STATUSES and (self.clock() - start).total_seconds() < self.sell_wait_sec:
                 self.sleep(SELL_POLL_SEC)
                 od = self.toss.get_order(oid)
             self._settle_exit(pos, reason)

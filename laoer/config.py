@@ -131,6 +131,7 @@ class DaytradeConfig:
     gap_regime: bool = False
     # 모의 전용 (2026-12-22, dry_run 만): 갭 신호 없는 날만 첫 60분 돌파 + MACD, 익절 2배. 근거 market-data analysis-gap-complement-2026-12-22
     gap_orb: bool = False
+    gap_max_pct: float = 15.0  # 갭이 이보다 크면(±%) 시세 이상으로 보고 그날은 안 산다 + 경보 (2026-12-22 감사 5번)
 
     def limits(self):
         from .daytrade.skill import Limits  # 지연 import: 순환 방지
@@ -147,7 +148,7 @@ class DaytradeConfig:
 
 @dataclass(frozen=True)
 class KrtradeConfig:
-    """국장 단타 (python -m laoer krtrade). 미장 단타·TECL 봇과 별도 프로세스·별도 상태. 주문은 내부 모의 체결만."""
+    """국장 단타 (python -m laoer krtrade). 미장 단타·TECL 봇과 별도 프로세스·별도 상태. 주문은 live_orders = true 일 때만 토스로 나간다."""
     enabled: bool
     budget_krw: int
     skill: dict                 # vendor 국장 스킬 설정 (trader-kr/config.json 에 그대로). send_orders 는 늘 false
@@ -174,6 +175,7 @@ class KrtradeConfig:
     # 모의 전용 변형 (2026-12-22, 근거 market-data analysis-kr-gap-variants-2026-12-22): 위 갭만 레버리지 / 손절선 = 갭의 이만큼 되돌림
     gap_long_only: bool = False
     gap_stop_back: float = 0.5
+    gap_max_pct: float = 12.0  # 갭이 이보다 크면(±%) 시세 이상으로 보고 그날은 안 산다 + 경보 (2026-12-22 감사 5번)
 
 
 @dataclass(frozen=True)
@@ -310,6 +312,7 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
         gap_tqqq=_bool(dt, "gap_tqqq", False),
         gap_regime=_bool(dt, "gap_regime", False),
         gap_orb=_bool(dt, "gap_orb", False),
+        gap_max_pct=_gap_max(dt, "daytrade", 15.0, 2.0),
         paper_fee_pct=_dec(dt.get("paper_fee_pct", "0.1"), "[daytrade] paper_fee_pct"),
     )
     if cfg.budget_usd <= 0:
@@ -323,6 +326,13 @@ def _load_daytrade(dt: dict) -> DaytradeConfig:
     if cfg.gap_regime and not (cfg.dry_run and cfg.gap_follow and cfg.entry_mode == "none" and not cfg.gap_tqqq):
         raise ConfigError("[daytrade] gap_regime 은 모의 전용: dry_run = true, gap_follow = true, entry_mode = \"none\", gap_tqqq 꺼짐일 때만.")
     return cfg
+
+
+def _gap_max(sec: dict, name: str, default: float, low: float) -> float:
+    v = sec.get("gap_max_pct", default)
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not low < v <= 100:
+        raise ConfigError(f"[{name}] gap_max_pct 는 갭 기준 {low:g} 보다 크고 100 이하인 % 숫자여야 합니다: {v!r}")
+    return float(v)
 
 
 def _try_daytrade(raw: dict) -> tuple[DaytradeConfig | None, str | None]:
@@ -363,6 +373,9 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         raise ConfigError(f"[krtrade.skill] 모르는 키: {', '.join(bad)} (vendor/day-trader-skill-kr/trader-kr-budget/config.example.json 참고)")
     if "send_orders" in skill or "budget" in skill:
         raise ConfigError("[krtrade.skill] 에는 send_orders 와 budget 을 넣지 않습니다 (예산은 budget_krw, 주문은 늘 모의).")
+    cap = skill.get("max_loss_per_trade_krw", 0)  # 갭 매수 수량 상한에도 쓴다 (엔진 _gap_step). 0·없음 = 안 씀
+    if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not 0 <= cap < float("inf"):
+        raise ConfigError(f"[krtrade.skill] max_loss_per_trade_krw 는 0 이상 숫자(원)여야 합니다: {cap!r}")
     try:
         budget = int(kt.get("budget_krw", 0))
         watch, scan = int(kt.get("watch_sec", 5)), int(kt.get("scan_sec", 300))
@@ -391,6 +404,7 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         gap_min_pct=_kpct(kt),
         gap_long_only=_kbool(kt, "gap_long_only", False),
         gap_stop_back=float(back),
+        gap_max_pct=_gap_max(kt, "krtrade", 12.0, _kpct(kt)),
         live_orders=live,
         live_budget_krw=lb,
     )

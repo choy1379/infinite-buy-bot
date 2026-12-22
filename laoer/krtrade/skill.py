@@ -31,6 +31,7 @@ if str(VENDOR) not in sys.path:
     sys.path.insert(0, str(VENDOR))
 
 from krcommon import krx  # noqa: E402  (vendor: 호가 단위·비용·한국 시간. GET 전용 토스 시세 클라이언트도 vendor 것)
+from .. import krtoken  # noqa: E402
 from .today_run import patch_session_slots  # noqa: E402
 
 patch_session_slots()  # 봇 안에서 쓰는 session_slots(감시 현황·'샀다면'·손절 정황)도 첫 체결 전 거래량 0 봉을 버림
@@ -76,10 +77,12 @@ class KrSkill:
                  TOSS_CLIENT_ID=self.toss[0], TOSS_CLIENT_SECRET=self.toss[1])
         if self.kt.dart_api_key:
             e["DART_API_KEY"] = self.kt.dart_api_key
-        return e  # KRX 키는 넘기지 않는다(시세·종목은 모두 토스), KIS 키도 안 넘김(주문은 봇 안의 모의 체결뿐)
+        return e  # KRX 키는 넘기지 않는다(시세·종목은 모두 토스), KIS 키도 안 넘김(실제 주문은 엔진의 broker 만)
 
     def _cmd(self, rel: str, args: list[str]) -> list[str]:
-        return [self.python, str(VENDOR / rel), *args]
+        if Path(rel).is_absolute():  # today_run.py 는 스스로 토큰 잠금을 끼운다
+            return [self.python, rel, *args]
+        return [self.python, krtoken.__file__, str(VENDOR / rel), *args]  # 토큰을 봇과 같은 잠금으로 받게 감싼다
 
     def _run(self, rel: str, args: list[str], timeout: float) -> subprocess.CompletedProcess:
         self.home.mkdir(parents=True, exist_ok=True)
@@ -267,9 +270,9 @@ class KrSkill:
     # ------------------------------------------------------------ 시세 (GET 전용)
 
     def _quotes(self):
-        from krcommon import toss  # vendor 시세 클라이언트: GET 만 보낸다 (주문 함수가 없다)
-        if not hasattr(self, "_client"):
-            self._client = toss.Client(credentials=self.toss, token_path=str(self.home / ".tossinvest" / "token.json"))
+        if not hasattr(self, "_client"):  # vendor 시세 클라이언트: GET 만 보낸다 (주문 함수가 없다). 토큰만 봇과 같은 잠금으로
+            self._client = krtoken.SharedTokenClient(credentials=self.toss, token_path=str(self.home / ".tossinvest" / "token.json"),
+                                                     limits=krtoken.READ_LIMITS)
         return self._client
 
     def names(self, symbols: list[str]) -> dict:

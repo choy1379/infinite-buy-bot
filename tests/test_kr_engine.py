@@ -6,6 +6,7 @@ import unittest
 from datetime import datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
+from types import SimpleNamespace
 
 from laoer.config import ConfigError, KrtradeConfig, _load_krtrade
 from laoer.daytrade import journal as J
@@ -616,6 +617,9 @@ class FakeToss:
         self.bp = D(10_000_000)
         self.held = 0
 
+    def holding(self, sym):  # 토스 계좌 보유 (0주면 None)
+        return SimpleNamespace(qty=D(self.held)) if self.held else None
+
     def sellable_quantity(self, sym):
         return D(self.held)
 
@@ -637,6 +641,7 @@ class FakeBroker:
             raise self.errs.pop(0)
         from laoer.daytrade.broker import Position
         q = qty if self.fill_qty is None else self.fill_qty
+        self.toss.held += q
         return None if q == 0 else Position(symbol, q, D("20010"), D(0), D(0), None, "2026-12-16T09:01:05", "OID", n, date=date, fees=D(30))
 
     def find_entry(self, *a):
@@ -647,6 +652,7 @@ class FakeBroker:
         if self.errs:
             p.exit_order_id = "X1"
             raise self.errs.pop(0)
+        self.toss.held -= p.qty - p.exit_qty
         p.exit_qty, p.exit_amount, p.fees, p.exit_order_id = p.qty, D(19800) * p.qty, p.fees + D(1500), None
         return D(19800)
 
@@ -811,9 +817,16 @@ class LiveToss(dtb.FakeToss):
                  **({"clientOrderId": o["cid"]} if self.rows_have_cid else {})}
                 for k, o in self.orders.items() if o["symbol"] == symbol and o["status"] not in ("PENDING", "PARTIAL_FILLED")]
 
+    def total(self):
+        return D(self.held + sum(o["filled"] * (1 if o["side"] == "BUY" else -1) for o in self.orders.values()))
+
+    def holding(self, sym):
+        self.err("holding")
+        return SimpleNamespace(qty=self.total()) if self.total() else None
+
     def sellable_quantity(self, sym):
         self.err("sellable")
-        return D(self.held + sum(o["filled"] * (1 if o["side"] == "BUY" else -1) for o in self.orders.values()))
+        return self.total()
 
 
 class KrLiveFaultTest(unittest.TestCase):

@@ -108,6 +108,11 @@ def _retry_after(headers) -> float:
         return 1.0
 
 
+# 단타 봇의 조회(GET·토큰 발급) 제한: 한 번에 4초, 재시도까지 다 합쳐 10초. 시세 서버가 답이 없어도 손절 감시 루프가 오래 안 멈추게.
+# 주문(POST)은 접수 여부를 놓치지 않게 timeout·max_attempts 그대로, TECL 봇은 안 넘겨서 예전 그대로다.
+READ_LIMITS = {"read_timeout": 4.0, "read_total": 10.0}
+
+
 class TossClient:
     def __init__(
         self,
@@ -121,6 +126,8 @@ class TossClient:
         timeout: float = 15.0,
         max_attempts: int = 5,
         sleep=time.sleep,
+        read_timeout: float | None = None,
+        read_total: float | None = None,
     ):
         self.client_id = client_id
         self.client_secret = client_secret
@@ -130,6 +137,7 @@ class TossClient:
         self._opener = opener or urllib.request.build_opener()
         self.timeout = timeout
         self.max_attempts = max_attempts
+        self.read_timeout, self.read_total = read_timeout, read_total
         self._sleep = sleep
         self._access_token: str | None = None
         self._token_lock = threading.Lock()  # 실시간 호가 서버 스레드와 봇이 토큰을 같이 씀
@@ -229,10 +237,10 @@ class TossClient:
                 pass
 
     # ------------------------------------------------------------------ http
-    def _http(self, method: str, url: str, headers: dict, data: bytes | None):
+    def _http(self, method: str, url: str, headers: dict, data: bytes | None, timeout: float):
         req = urllib.request.Request(url, data=data, method=method, headers=headers)
         try:
-            with self._opener.open(req, timeout=self.timeout) as resp:
+            with self._opener.open(req, timeout=timeout) as resp:
                 return resp.status, resp.headers, _parse(resp.read(), resp.headers.get("Content-Encoding"))
         except urllib.error.HTTPError as e:
             headers = e.headers or {}
@@ -244,6 +252,13 @@ class TossClient:
             url += "?" + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
         reauths = 0
         attempt = 0
+        read = method == "GET" or path == "/oauth2/token"
+        timeout = self.read_timeout if read and self.read_timeout else self.timeout
+        end = time.monotonic() + self.read_total if read and self.read_total else float("inf")
+
+        def room(wait: float = 0) -> bool:  # 쉬었다 한 번 더 부를 시간이 남았나
+            return time.monotonic() + wait + 1 <= end
+
         while True:
             attempt += 1
             headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
@@ -261,9 +276,9 @@ class TossClient:
             if account:
                 headers["X-Tossinvest-Account"] = str(self.account_seq)
             try:
-                status, resp_headers, payload = self._http(method, url, headers, data)
+                status, resp_headers, payload = self._http(method, url, headers, data, min(timeout, max(1.0, end - time.monotonic())))
             except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
-                if retry and attempt < self.max_attempts:
+                if retry and attempt < self.max_attempts and room(min(2**attempt, 30)):
                     log.warning("%s %s 네트워크 오류, 재시도 %d: %s", method, path, attempt, e)
                     self._sleep(min(2**attempt, 30))
                     continue
@@ -272,17 +287,17 @@ class TossClient:
             if 200 <= status < 300:
                 return payload
             # 3개 봇이 동시에 다시 받으면 방금 읽은 토큰도 무효일 수 있어 몇 번 더 본다 (401 은 처리 전 거절이라 주문도 안전)
-            if status == 401 and auth and reauths < 3:
+            if status == 401 and auth and reauths < 3 and room():
                 reauths += 1
                 attempt -= 1
                 self._token(force=True, stale=token)
                 continue
-            if status == 429 and attempt < self.max_attempts:
+            if status == 429 and attempt < self.max_attempts and room(_retry_after(resp_headers)):
                 wait = _retry_after(resp_headers)
                 log.warning("%s %s 요청 한도 초과, %.1f초 후 재시도", method, path, wait)
                 self._sleep(wait)
                 continue
-            if status >= 500 and retry and attempt < self.max_attempts:
+            if status >= 500 and retry and attempt < self.max_attempts and room(min(2**attempt, 30)):
                 log.warning("%s %s 서버 오류 %d, 재시도 %d", method, path, status, attempt)
                 self._sleep(min(2**attempt, 30))
                 continue

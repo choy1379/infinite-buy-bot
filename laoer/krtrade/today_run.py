@@ -70,4 +70,8 @@ def load(min_volume_x: str):
 
 
 if __name__ == "__main__":
-    sys.exit(load(sys.argv[1]).main(sys.argv[2:]))
+    today = load(sys.argv[1])
+    sys.path.append(str(PATH.parents[3]))
+    from laoer import krtoken
+    krtoken.toss.Client = krtoken.SharedTokenClient  # 토큰은 봇과 같은 잠금으로 (vendor 가 다른 봇 토큰을 지우지 않게)
+    sys.exit(today.main(sys.argv[2:]))

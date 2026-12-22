@@ -329,20 +329,24 @@ class DayTrader:
             self._ai_on = False
             self._send(Message(f"[단타] AI 꺼짐 ({self.ai.unavailable_reason}) — 스킬 규칙만으로 계속합니다", [], "warn"))
 
+    def _rule_lines(self) -> list[str]:
+        """지금 실제로 도는 진입 규칙 (시작 알림·상태 화면이 같이 쓴다)."""
+        cap = self._limits().max_loss_per_trade
+        lines = ["다른 진입 없음 (entry_mode=none)" if self.dt.entry_mode == "none" else M._safe_rules(self.params(), cap)]
+        if self.dt.gap_follow:
+            if self.dt.gap_orb:
+                lines.append("갭 신호 없는 날: SOXX 첫 60분 돌파(14:00 전, 전날 MACD 같은 방향), 손절 반대편·익절 2배, 15:58 정리")
+            lines.append("갭 따라가기 켜짐: 09:31 SOXX 갭 ±2%·MACD 같은 방향이면 SOXL/SOXS, 손절 갭 절반 되돌림, 15:58 정리 · "
+                         + (f"스킬 위험 한도 (1회 손실 {M.usd(cap)})" if self.dt.gap_risk_limits else "장부 현금 전부 (1회 손실 한도 안 씀)"))
+        return lines
+
     def announce_start(self) -> Message:
         mode = "모의" if self.paper else "실거래"
         ai = "AI 켜짐" if self.ai.available else f"AI 꺼짐 ({self.ai.unavailable_reason})"
         p = self.params()
         # 사용자가 config.toml 규칙을 바꿨으면 직전 값을 장부에 남긴다 (--revert 로 확인). 실제 시작 때만: --status 가 장부를 쓰지 않게
         change = record_change(self.ledger, p, self.clock().astimezone(KST).date().isoformat())
-        lines = [f"장부 {M.usd(self.ledger.equity())} (예산 {M.usd(self.dt.budget_usd)}) · 상태 {self.ledger.mode}",
-                 "다른 진입 없음 (entry_mode=none)" if self.dt.entry_mode == "none"
-                 else M._safe_rules(p, self._limits().max_loss_per_trade), ai]
-        if self.dt.gap_follow:
-            if self.dt.gap_orb:
-                lines.append("갭 신호 없는 날: SOXX 첫 60분 돌파(14:00 전, 전날 MACD 같은 방향), 손절 반대편·익절 2배, 15:58 정리")
-            lines.append("갭 따라가기 켜짐: 09:31 SOXX 갭 ±2%·MACD 같은 방향이면 SOXL/SOXS, 손절 갭 절반 되돌림, 15:58 정리 · "
-                         + ("스킬 위험 한도" if self.dt.gap_risk_limits else "장부 현금 전부"))
+        lines = [f"장부 {M.usd(self.ledger.equity())} (예산 {M.usd(self.dt.budget_usd)}) · 상태 {self.ledger.mode}", *self._rule_lines(), ai]
         if change:
             lines.append(f"설정 바뀜: {change} (직전 값 기록, --revert 로 확인)")
         for p in self.positions:
@@ -353,11 +357,11 @@ class DayTrader:
 
     def status(self) -> Message:
         day = self.state.get("day") or {}
-        return M.state_msg(paper=self.paper, equity=self.ledger.equity(), mode=self.ledger.mode, params=self.params(),
+        return M.state_msg(paper=self.paper, equity=self.ledger.equity(), mode=self.ledger.mode,
                            positions=[{**pos_to_json(p), "qty": p.qty - p.exit_qty} for p in self.positions], ai_on=self.ai.available,
                            ai_reason=self.ai.unavailable_reason, entries_today=len(day.get("entries") or []),
                            max_trades=self.dt.max_trades_per_day, entry_blocked=bool(day.get("entry_blocked")),
-                           max_loss=self._limits().max_loss_per_trade, full_cash=self.ledger.full_cash)
+                           rules=self._rule_lines(), full_cash=self.ledger.full_cash)
 
     # ------------------------------------------------------------------ 설정·현금
 
@@ -1021,6 +1025,13 @@ class DayTrader:
                  {1: GAP_LONG, -1: GAP_SHORT}.get(sig["side"], "신호 없음"))
         if prev and sig["prevDate"] != prev:  # 야후 일봉이 전날 장을 아직 안 실었다: 그저께 종가로 갭을 재면 안 됨
             return self._skip(GAP_REF, f"갭 따라가기: 야후 일봉 마지막 {sig['prevDate']} ≠ 전 거래일 {prev}")
+        if abs(sig["gap"]) * 100 > self.dt.gap_max_pct:  # 시세 이상 의심: 갭·TQQQ·첫 60분 돌파 모두 오늘 새로 안 산다
+            info["note"] = f"갭 {sig['gap'] * 100:+.2f}% 가 상한 ±{self.dt.gap_max_pct:g}% 를 넘음 (시세 이상 의심)"
+            self.save()
+            log.warning("갭 따라가기: %s", info["note"])
+            self._send(Message("[단타] ⚠️ 갭이 너무 커서 오늘 진입 안 함", [
+                f"SOXX 시가 {open_} · 전날 종가 {sig['prevClose']:.2f} · {info['note']}", "실제 급변인지 토스 앱에서 확인하세요."], "warn"))
+            return
         if self.dt.gap_tqqq:
             self._tqqq_step(w, sig["side"], prev)
         if not sig["side"]:
@@ -1115,6 +1126,9 @@ class DayTrader:
             if qty <= 0:
                 why = getattr(self.skill, "refusal", None)
                 return self._skip(sym, f"수량 0: {why}"[:300] if why else "수량 0")
+            qty = min(qty, int(limits.max_loss_per_trade / risk))  # 스킬 계산과 별개로 1회 손실 한도 ÷ 손절 폭을 넘지 않게
+            if qty <= 0:
+                return self._skip(sym, f"1회 손실 한도 {M.usd(limits.max_loss_per_trade)} 로는 1주도 못 삼 (손절 폭 {M.usd(risk)})")
             why, _ = self._risk(sym, plan, qty, cash, limits)
             if why:
                 return self._skip(sym, why)
