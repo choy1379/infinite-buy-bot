@@ -2211,6 +2211,26 @@
     box.innerHTML = `<h2 style="margin-bottom:0">점검</h2>${part('오늘 일일 점검', d)}${part('지난 주간 총정리', w)}
       <p class="src">AI 가 기록을 보고 낸 제안이에요 · 제안만 하고 자동으로 고치지 않아요</p>`;
   }
+  // ---- 스윙 모의 카드: 서버 PC 의 스윙 모의 기록기가 화~토 07:20 에 swing-data 브랜치에 올림 (비중·% 만, 금액·주식 수 없음). 주문 없음, 실전 봇과 무관
+  let swing = null;
+  const SWING_NAMES = { B: '스윙 모의 (후보 B)', SOXX: 'SOXX 사서 그냥 보유', HALF: 'SOXX 절반 + 현금 절반' };
+  function swingCard() {
+    const s = swing;
+    if (!s) return '';
+    const hold = w => ['SOXX', 'SOXL'].filter(k => num(w && w[k]) > 0).map(k => `${k} ${Math.round(num(w[k]) * 100)}%`).join(' · ') || '전부 현금';
+    const stale = Date.now() - Date.parse(s.at) > 4 * 864e5;   // 주말(토→화 3일)은 정상
+    const rows = (s.rows || []).filter(r => SWING_NAMES[r.name]);
+    return `<section class="card"><h2>스윙 모의 <small class="muted">며칠~몇 주 들고 가는 규칙 · 주문 없음</small> <span class="pill idle">모의</span>${stale ? ' <span class="pill bad">멈춤</span>' : ''}</h2>
+      <dl class="kv">
+        <div><dt>지금 보유</dt><dd>${hold(s.have)}</dd></div>
+        <div><dt>다음 거래일 시가에</dt><dd>${s.trade ? `${hold(s.have)} → ${hold(s.want)}` : '그대로 (매매 없음)'}</dd></div>
+        <div><dt>SOXX 추세</dt><dd>${s.on ? '상승' : '하락'} <small class="muted">200일 평균 대비 <span class="mono">${pct(s.trend)}</span></small></dd></div>
+      </dl>
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>${esc(md(s.start))}부터</th><th class="num">누적</th><th class="num">가장 크게 빠진 폭</th><th class="num">매매한 날</th></tr></thead><tbody>
+        ${rows.map(r => `<tr><td>${SWING_NAMES[r.name]}</td><td class="num mono ${sign(r.pct)}">${pct(r.pct)}</td><td class="num mono">${(num(r.mdd) * 100).toFixed(1)}%</td><td class="num mono">${num(r.orders)}일</td></tr>`).join('')}
+        </tbody></table></div>` : `<p class="muted" style="margin:8px 0 0">성적은 ${esc(md(s.start))} 미국장부터 세요 · 첫 장이 끝난 다음 날 아침에 나와요</p>`}
+      <p class="src">규칙: SOXX가 200일 평균보다 2% 넘게 위면 보유(많이 출렁일수록 적게), 2% 넘게 아래면 전부 현금. 과거 검증에서 한때 36% 빠져 정해 둔 기준 30%를 넘었기 때문에 실전에는 쓰지 않고 지켜보기만 해요 · ${esc(md(s.signalDay))} 종가 기준 · 갱신 ${esc(ago(s.at))}</p></section>`;
+  }
   // ---- 트레이딩룸 장식: 전광판은 공개 데이터(T값·감시 종목 %)와 선물 시세 줄, 벽시계 짧은 바늘은 한국 시각
   function updateLed() {
     const box = el('led');
@@ -4097,7 +4117,7 @@
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L))}</span></div>
         <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 한국${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>
       </section>
-      ${gapCard(L)}${compareHtml(L, null)}
+      ${gapCard(L)}${compareHtml(L, null)}${swingCard()}
       <section class="card"><h2>보유 <small class="muted">${plist(L).length ? `${plist(L).length}종목` : ''}</small></h2>${plist(L).length ? plist(L).map(q => `<div style="margin-bottom:6px"><div><strong>${esc(q.symbol)}</strong> <span class="muted mono">${esc(kt(L.date, q.opened) || '?')} 진입</span></div>
         <div class="muted" style="font-size:0.85rem">${pbasis(q.basis, L.date)}</div></div>`).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}${skippedCard}${debateHtml(L, null)}${infraHtml()}
@@ -4131,7 +4151,7 @@
           <div><dt>그날 손익</dt><dd class="mono"><span class="${sign(v.todayPnl)}">${usd(v.todayPnl)}</span> <small class="muted">${v.gapOnly && !v.gapRiskLimits ? '한도 없음 (장부 전액)' : `한도 -${usd(v.maxDailyLoss)}`}</small></dd></div>
         </dl>
       </section>
-      ${gapCard(L)}${compareHtml(L, v)}
+      ${gapCard(L)}${compareHtml(L, v)}${swingCard()}
       <section class="card"><h2>보유 <small class="muted">${plist(v).length ? `${plist(v).length}종목` : ''}${dtSecretAt ? ` · 실시간 ${seoulHms(dtSecretAt)}` : ''}</small></h2>${plist(v).length ? plist(v).map(p => {
           const now = p.last || null;  // 손절·목표까지 거리는 현재가 기준 (없으면 진입가 기준)
           return `<dl class="kv" style="margin-bottom:6px">
@@ -4173,7 +4193,9 @@
 
   async function load() {
     if (DEMO) {
-      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); morning = demoMorning(); weekly = { daily: { at: new Date().toISOString(), items: [{ text: '(데모) 예시 제안 한 줄' }] }, weekly: { at: new Date().toISOString(), items: [] } }; }
+      if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); morning = demoMorning(); weekly = { daily: { at: new Date().toISOString(), items: [{ text: '(데모) 예시 제안 한 줄' }] }, weekly: { at: new Date().toISOString(), items: [] } };
+        swing = { at: new Date().toISOString(), start: '2026-12-22', signalDay: '2027-01-15', on: true, trend: 0.041, trade: true, have: { SOXX: 0.41, SOXL: 0 }, want: { SOXX: 0.55, SOXL: 0 },
+          rows: [{ name: 'B', pct: 0.0123, mdd: 0.021, orders: 2 }, { name: 'SOXX', pct: 0.0342, mdd: 0.067, orders: 1 }, { name: 'HALF', pct: 0.0169, mdd: 0.034, orders: 1 }] }; }
       render();
       el('lock').hidden = true;
       el('notice').innerHTML = '<div class="notice warn">데모 데이터 (모의 매매) · 실제 화면은 주소에서 <span class="mono">?demo=1</span> 삭제</div>';
@@ -4200,6 +4222,10 @@
       try {   // 주간 점검(제안만): 없어도 나머지 화면은 그대로 (카드는 숨김)
         const wr = await fetch(`${source('weekly-data', 'weekly.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (wr.ok) weekly = await wr.json();
+      } catch (e) {}
+      try {   // 스윙 모의(주문 없음): 없어도 나머지 화면은 그대로 (카드는 숨김)
+        const sr = await fetch(`${source('swing-data', 'swing.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+        if (sr.ok) swing = await sr.json();
       } catch (e) {}
       try {   // 비교 종가는 없어도 나머지 화면은 그대로
         const ar = await fetch(`${source('alt-data', 'alt.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });

@@ -433,7 +433,7 @@
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L))}</span></div>
         <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 한국${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>
       </section>
-      ${gapCard(L)}${compareHtml(L, null)}
+      ${gapCard(L)}${compareHtml(L, null)}${swingCard()}
       <section class="card"><h2>보유 <small class="muted">${plist(L).length ? `${plist(L).length}종목` : ''}</small></h2>${plist(L).length ? plist(L).map(q => `<div style="margin-bottom:6px"><div><strong>${esc(q.symbol)}</strong> <span class="muted mono">${esc(kt(L.date, q.opened) || '?')} 진입</span></div>
         <div class="muted" style="font-size:0.85rem">${pbasis(q.basis, L.date)}</div></div>`).join('') : '<p class="muted" style="margin:0">보유 없음</p>'}</section>
       ${watchCard}${skippedCard}${debateHtml(L, null)}${infraHtml()}
@@ -467,7 +467,7 @@
           <div><dt>그날 손익</dt><dd class="mono"><span class="${sign(v.todayPnl)}">${usd(v.todayPnl)}</span> <small class="muted">${v.gapOnly && !v.gapRiskLimits ? '한도 없음 (장부 전액)' : `한도 -${usd(v.maxDailyLoss)}`}</small></dd></div>
         </dl>
       </section>
-      ${gapCard(L)}${compareHtml(L, v)}
+      ${gapCard(L)}${compareHtml(L, v)}${swingCard()}
       <section class="card"><h2>보유 <small class="muted">${plist(v).length ? `${plist(v).length}종목` : ''}${dtSecretAt ? ` · 실시간 ${seoulHms(dtSecretAt)}` : ''}</small></h2>${plist(v).length ? plist(v).map(p => {
           const now = p.last || null;  // 손절·목표까지 거리는 현재가 기준 (없으면 진입가 기준)
           return `<dl class="kv" style="margin-bottom:6px">
