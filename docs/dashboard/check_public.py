@@ -12,6 +12,7 @@ block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", pa
 
 JS = r"""
 const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
+const DEMO = false, num = Number, kst = String; let password = null;
 __BLOCK__
 const assert = (ok, why) => { if (!ok) throw new Error(why); };
 const gap = (symbol, r) => ({ symbol, r, date: '2000-01-03', basis: { entryMode: 'gap' } });
@@ -36,6 +37,19 @@ assert(!/REALMARK|[$₩]|98\.76/.test(out), '공개 화면에 실전 표식·금
 rows = scoreRows({ paper: true, gapFollow: true, trades: [] }, kr, { paper: true, budget: '100', trades: [{ pnl: '2', basis: { entryMode: 'gap' } }] },
   { budget: 1000, trades: [{ date: '2000-01-03', symbol: 'PAPERONE', pnl: 10 }, { date: '2000-01-03', symbol: 'REALMARK', pnl: 500 }] });
 assert(rows[0].money === '+$2' && rows[0].pct === 2 && rows[1].money === '+₩10' && rows[1].pct === 1, JSON.stringify(rows));
+
+// 추세·자산배분 반반: 잠겨 있으면 받아 둔 내용이 남아 있어도 카드·말풍선에 아무것도 안 나옴
+const at = h => new Date(Date.now() + h * 36e5).toISOString(), order = { symbol: 'REALMARK', side: 'buy', qty: 98.76 };
+const mine = { at: at(0), started: true, signalDay: '2000-01-03', openAt: at(1), closeAt: at(2), staleAfter: at(3), sheet: 'REALMARK', ban: '', warn: [], orders: [order], nextSignal: '2000-01-31', nextIn: 3, fills: 0, lastFill: null, sleeves: [{ cash: 1, cashWeight: 1, rows: [] }] };
+comboFull = mine;
+assert(comboHtml(comboNow(), '', Date.now()) === '' && JSON.stringify(comboRoles(comboNow(), Date.now())) === '{}', '잠긴 화면에 반반 정보가 나옴');
+password = 'x';
+assert(comboHtml(comboNow(), '', Date.now()).includes('REALMARK') && comboRoles(comboNow(), 0)[8], '잠금을 풀어도 반반 카드가 안 나옴');
+
+// 오늘 할 일: 오래됐거나 확인할 것이 있으면 주문을 보여 주지 않음
+const today = x => comboToday({ ...mine, ...x }, Date.now());
+assert(!today({}).stop && today({}).text.includes('살 것') && today({ orders: [] }).text === '오늘 할 일 없음', '오늘 할 일');
+for (const t of [today({ at: at(-1) }), today({ staleAfter: at(-1) }), today({ closeAt: at(-1) }), today({ ban: 'x' }), today({ warn: ['x'] }), today({ sheet: null })]) assert(t.stop && !t.text.includes('살 것'), '막아야 할 주문: ' + t.text);
 console.log('ok');
 """.replace("__BLOCK__", block)
 

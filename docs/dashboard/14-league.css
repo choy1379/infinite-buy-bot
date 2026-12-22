@@ -1,8 +1,12 @@
   /* 모의 리그 탭 */
-  #league { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  #lg-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .lg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  #lg-combo:not(:empty) { margin-bottom: 16px; }
+  #lg-combo h3 { margin: 0 0 6px; font-size: 1rem; }
+  .cb-r { padding: 8px 0; border-top: 1px solid var(--line); } .cb-r > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; } .cb-r .mono { margin-left: auto; } .cb-r .bar { margin: 6px 0 4px; }
+  .cb-c { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; } .cb-c span { padding: 4px 8px; background: var(--soft); color: var(--muted); } .cb-c .on { background: var(--low-bg); color: var(--ink); font-weight: 700; outline: 2px solid var(--accent); }
   .lg-w { margin: 4px 0 0; padding-left: 18px; }
-  #league .cols .kv { grid-template-columns: minmax(0, 1fr); }
+  #lg-main .cols .kv { grid-template-columns: minmax(0, 1fr); }
   .lg-act { background: var(--soft); padding: 12px 14px; }
   .lg-act.on { background: var(--low-bg); }
   .lg-act ul { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -17,4 +21,4 @@
   .lg-r th small, .lg-r td small { display: block; color: var(--muted); font-weight: 400; font-size: 0.8rem; }
   .lg-r tbody th { color: var(--ink); overflow-wrap: anywhere; } .lg-r .num { white-space: nowrap; } .lg-r thead small { white-space: normal; }
   @media (max-width: 480px) { #tabbar button { padding-inline: 8px; white-space: nowrap; } }   /* 탭 5개(회의실 포함)가 390px 한 줄에 */
-  @media (max-width: 480px) { #league .card { padding: 16px 12px; } .lg-r { font-size: 0.78rem; } .lg-r tbody th { font-size: 0.8rem; } .lg-r th, .lg-r td { padding: 6px 2px; } .lg-r th small, .lg-r td small { font-size: 0.72rem; } }
+  @media (max-width: 480px) { #lg-main .card { padding: 16px 12px; } .lg-r { font-size: 0.78rem; } .lg-r tbody th { font-size: 0.8rem; } .lg-r th, .lg-r td { padding: 6px 2px; } .lg-r th small, .lg-r td small { font-size: 0.72rem; } }

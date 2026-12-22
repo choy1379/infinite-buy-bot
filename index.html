@@ -667,10 +667,14 @@
   .if-row.r5 .ifc.has { flex-direction: column; align-items: flex-start; gap: 2px; } .if-row.r5 .ifi { width: 48px; }
   @media (max-width: 500px) { .ifa { flex: 0 0 100%; text-align: center; font-size: 0; line-height: 1; } .ifa::before { content: '↓'; font-size: 1rem; } }   /* 좁은 화면: 칸이 아래로 쌓이므로 화살표도 아래 방향·한 줄 (혼자 옆에 뜨지 않게) */
   /* 모의 리그 탭 */
-  #league { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  #lg-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .lg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  #lg-combo:not(:empty) { margin-bottom: 16px; }
+  #lg-combo h3 { margin: 0 0 6px; font-size: 1rem; }
+  .cb-r { padding: 8px 0; border-top: 1px solid var(--line); } .cb-r > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; } .cb-r .mono { margin-left: auto; } .cb-r .bar { margin: 6px 0 4px; }
+  .cb-c { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; } .cb-c span { padding: 4px 8px; background: var(--soft); color: var(--muted); } .cb-c .on { background: var(--low-bg); color: var(--ink); font-weight: 700; outline: 2px solid var(--accent); }
   .lg-w { margin: 4px 0 0; padding-left: 18px; }
-  #league .cols .kv { grid-template-columns: minmax(0, 1fr); }
+  #lg-main .cols .kv { grid-template-columns: minmax(0, 1fr); }
   .lg-act { background: var(--soft); padding: 12px 14px; }
   .lg-act.on { background: var(--low-bg); }
   .lg-act ul { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -685,7 +689,7 @@
   .lg-r th small, .lg-r td small { display: block; color: var(--muted); font-weight: 400; font-size: 0.8rem; }
   .lg-r tbody th { color: var(--ink); overflow-wrap: anywhere; } .lg-r .num { white-space: nowrap; } .lg-r thead small { white-space: normal; }
   @media (max-width: 480px) { #tabbar button { padding-inline: 8px; white-space: nowrap; } }   /* 탭 5개(회의실 포함)가 390px 한 줄에 */
-  @media (max-width: 480px) { #league .card { padding: 16px 12px; } .lg-r { font-size: 0.78rem; } .lg-r tbody th { font-size: 0.8rem; } .lg-r th, .lg-r td { padding: 6px 2px; } .lg-r th small, .lg-r td small { font-size: 0.72rem; } }
+  @media (max-width: 480px) { #lg-main .card { padding: 16px 12px; } .lg-r { font-size: 0.78rem; } .lg-r tbody th { font-size: 0.8rem; } .lg-r th, .lg-r td { padding: 6px 2px; } .lg-r th small, .lg-r td small { font-size: 0.72rem; } }
   /* 아침 신문: 미국장 아침 요약 (GitHub Actions 가 morning-data 브랜치에 올리는 morning.json) */
   .paper { background: #f4ecd8; color: #2a241a; }
   .paper .mast { text-align: center; border-bottom: 4px double #2a241a; padding-bottom: 6px; margin-bottom: 10px; }
@@ -806,8 +810,9 @@
   </div>
 
   <div class="panel" id="tab-league" role="tabpanel" aria-labelledby="tabbtn-league">
+    <div id="lg-combo"></div>
     <div id="lg-office"></div>
-    <div id="league"></div>
+    <div id="lg-main"></div>
   </div>
 
   <div class="panel" id="tab-room" role="tabpanel" aria-labelledby="tabbtn-room" hidden>
@@ -2364,6 +2369,40 @@
       : '<p class="muted" style="margin:0">모의로 도는 규칙 기록이 없어요</p>'}
       <button type="button" class="ghost" data-dt-fold aria-expanded="${open}" style="margin-top:8px">${open ? '▾' : '▸'} 오늘 판단 · 감시 · 건너뛴 후보 (보유 · 복기 · 토론룸 포함)</button></section>`;
   }
+  // ---- 추세·자산배분 반반 (실제 돈): 잠금을 풀었을 때만. 공개 저장소의 card.json 에는 암호문만 있음
+  let combo = null, comboFull = null, comboMac = null, comboFail = '';
+  const comboNow = () => DEMO ? demoCombo() : password ? comboFull : null;   // 잠겨 있으면 언제나 null
+  const CB_NAME = { SOXX: '반도체', SOXL: '반도체 3배', QQQ: '나스닥', GLD: '금', TLT: '장기 국채', UUP: '달러', SGOV: '초단기 국채' };
+  function comboToday(c, now) {   // 오늘 할 일 한 줄. stop = 주문하면 안 되거나 확인이 먼저
+    if (!c.sheet) return { stop: true, text: '아직 주문표가 없어요' };
+    if (!(now - Date.parse(c.at) < 40 * 6e4)) return { stop: true, text: `카드가 ${kst(c.at)} 뒤로 안 바뀌었어요. 주문하지 말고 알림을 확인하세요` };
+    if (!(now <= Date.parse(c.staleAfter))) return { stop: true, text: '새 주문표가 안 왔어요. 지난 주문표로 주문하지 마세요' };
+    if (c.ban || c.warn.length) return { stop: true, text: '확인 전 주문 금지' };
+    if (!c.orders.length) return { text: '오늘 할 일 없음' };
+    if (now >= Date.parse(c.closeAt)) return { stop: true, text: `지난 개장 주문 ${c.orders.length}건이 기록 안 됐어요. 토스에서 체결을 확인하세요` };
+    return { text: ['sell', 'buy'].map(s => [s, c.orders.filter(o => o.side === s)]).filter(x => x[1].length).map(([s, z]) => `${s === 'sell' ? '팔 것' : '살 것'} ${z.map(o => `${o.symbol} ${o.qty}주`).join(', ')}`).join(' → ') };
+  }
+  function comboHtml(c, fail, now) {
+    const title = '추세·자산배분 반반 <span class="pill warn">실전</span>';
+    if (!c) return fail ? `<section class="card"><h2>${title}</h2><div class="notice bad" role="alert" style="margin:0">⚠ 실전 카드를 못 받았어요 (${esc(fail)}). 주문은 알림을 보고 하세요.</div></section>` : '';
+    const t = comboToday(c, now);
+    if (!c.sheet) return `<section class="card"><h2>${title}</h2><p style="margin:0">${esc(t.text)}</p></section>`;
+    const on = new Set(c.sleeves.flatMap(s => s.rows.filter(r => r.goal > .005).map(r => r.symbol))), w = v => `${Math.round(v * 100)}%`;
+    const side = (s, i) => `<div><h3>${['추세', '자산배분'][i]}</h3>${s.rows.map(r => `<div class="cb-r"><div><b>${esc(r.symbol)}</b> <small class="muted">${esc(CB_NAME[r.symbol] || '')}</small><span class="mono">${num(r.qty)}주 · ${w(r.weight)}</span></div><div class="bar"><span style="width:${Math.min(100, r.weight * 100)}%"></span></div><small class="muted">목표 ${w(r.goal)}</small></div>`).join('')}
+      <div class="cb-r"><div><b>현금</b><span class="mono">$${Math.round(s.cash).toLocaleString('en-US')} · ${w(s.cashWeight)}</span></div></div></div>`;
+    return `<section class="card"><h2>${title} <small class="muted">${esc(md(c.signalDay))} 종가 기준</small></h2>
+      <div class="lg-act${t.stop || c.orders.length ? ' on' : ''}"><b>${t.stop ? '⚠ ' : ''}${esc(t.text)}</b><br><small>${c.orders.length && !t.stop ? `개장 한국 ${esc(kst(c.openAt))} · 최종 주수와 지정가는 개장 알림을 따르세요<br>` : ''}자산배분 다음 신호 ${esc(md(c.nextSignal))} (${num(c.nextIn)}거래일 뒤)</small>
+        ${[c.ban, ...c.warn].filter(Boolean).map(x => `<p style="margin:8px 0 0">${esc(x)}</p>`).join('')}</div>
+      <div class="cols" style="margin-top:14px">${c.sleeves.map(side).join('')}</div>
+      <div class="cb-c">${Object.entries(CB_NAME).map(([a, x]) => `<span class="${on.has(a) ? 'on' : ''}">${a} <small>${x}</small></span>`).join('')}</div>
+      <details style="margin-top:12px"${c.started ? '' : ' open'}><summary>주문표 원문 · 체결 기록 ${num(c.fills)}건</summary><p style="white-space:pre-line;margin:8px 0 0">${esc(c.sheet)}</p></details></section>`;
+  }
+  function comboRoles(c, now) {   // 실제 정보 말풍선 셋. 잠겨 있으면 {} → 모의 말풍선 그대로
+    if (!c || !c.sheet) return {};
+    const n = s => c.orders.filter(o => o.side === s).length, f = c.lastFill;
+    return { 8: ['오늘 할 일 (실전)', comboToday(c, now).text], 2: ['자산배분 신호 (실전)', `다음 신호 ${md(c.nextSignal)} · D-${c.nextIn}`],
+      6: ['주문표·체결 (실전)', `남은 매수 ${n('buy')}건 · 매도 ${n('sell')}건 · 체결 ${c.fills}건${f ? ` (최근 ${md(f.date)} ${f.symbol} ${f.qty}주 ${f.side === 'buy' ? '매수' : '매도'})` : ''}`] };
+  }
   // 실전 단타를 잠금 없이 볼 때는 사무실에 실전 종목·진입 수를 넘기지 않음
   const officeLog = (L, v) => L.paper === false && !v ? { hidden: true, paper: true, status: 'active', entries: 0, maxTrades: L.maxTrades, positions: [], skipped: [] } : L;
   // 새 역할 말풍선 (장부 숫자 → 문장, AI 호출 없음). 담당 번호는 OF_TAG 순
@@ -2388,20 +2427,33 @@
     try {
       const v = (secret && secret.daytrade) || null, P = officeLog(L, v), W = P.watch, wout = !!(W && W.until && Date.now() > Date.parse(W.until));
       const roles = officeRoles(league, leagueAlert(league, leagueFail, Date.now()), scoreRows(L, data.krtradeLog, null, null), Date.now());
+      Object.assign(roles, comboRoles(comboNow(), Date.now()));
       dtPaint(box, officeHtml(P, v, W, wout, roles));
       const om = el('ofMeet');   // 사무실 회의 → 단타 실험 탭 토론룸에서 펼쳐 봄
       if (om) om.onclick = () => { dbDay = om.dataset.day; dbPick = om.dataset.key; dtFold = true; dtMode = 'live'; dtMarket = 'us'; try { localStorage.setItem(DB_OPEN_KEY, '1'); } catch (e) {} showTab('daytrade', true); renderDaytrade();
         const n = el('dt-debate'); if (n) n.scrollIntoView({ behavior: ofReduce() ? 'auto' : 'smooth', block: 'start' }); };
     } catch (e) { console.warn('사무실 그리기 실패', e); }   // 사무실 오류가 순위표를 막지 않게
   }
+  function renderCombo() {
+    if (!password) comboFull = comboMac = null;
+    else if (combo && comboMac !== combo.secret.mac) {
+      const mac = comboMac = combo.secret.mac;
+      decrypt(password, combo.secret).then(v => { if (password && comboMac === mac) { comboFull = v; renderLeague(); } }, () => { comboFail = '잠금을 못 풀었어요'; });
+    }
+    const box = el('lg-combo'), was = box.querySelector('details'), open = was && was.open, fail = password ? comboFail : '';
+    try { box.innerHTML = comboHtml(comboNow(), fail, Date.now()); } catch (e) { box.innerHTML = comboHtml(null, '형식이 달라요', 0); }
+    const d = box.querySelector('details');
+    if (was && d) d.open = open;   // 다시 그려도 펼친 채로
+  }
   function renderLeague() {
+    renderCombo();
     if (!password) leagueFull = leagueMac = null;
     else if (league && league.secret && leagueMac !== league.secret.mac) {
       const mac = leagueMac = league.secret.mac;
       decrypt(password, league.secret).then(v => { if (password && leagueMac === mac) { leagueFull = v; renderLeague(); } }, () => {});   // 못 풀면 공개분만
     }
     renderOffice();
-    el('league').innerHTML = leaguePage(league, league && leagueFull && leagueFull.at === league.at ? leagueFull : null, leagueFail, Date.now());
+    el('lg-main').innerHTML = leaguePage(league, league && leagueFull && leagueFull.at === league.at ? leagueFull : null, leagueFail, Date.now());
   }
   async function loadLeague() {
     if (DEMO) league = league || demoLeague();
@@ -2410,7 +2462,18 @@
       if (!r.ok) throw new Error(r.status === 404 ? '파일 없음' : `HTTP ${r.status}`);
       league = await r.json(); leagueFail = '';
     } catch (e) { leagueFail = e.message; }
+    if (!DEMO) try {
+      const r = await fetch(`${source('card-data', 'card.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      combo = await r.json(); comboFail = '';
+    } catch (e) { comboFail = e.message; }
     renderLeague();
+  }
+  function demoCombo() {   // 지어낸 숫자 (실제 계좌와 무관)
+    const at = h => new Date(Date.now() + h * 36e5).toISOString(), row = (symbol, qty, weight, goal) => ({ symbol, qty, weight, goal });
+    return { at: at(-.1), started: true, signalDay: '2027-02-26', openAt: at(12), closeAt: at(18.5), staleAfter: at(20), sheet: '(데모) 2027-02-26 종가 기준 → 2027-03-01 개장\n매도: GLD 11주 → 매수: QQQ 7주', ban: '', warn: [],
+      orders: [{ symbol: 'GLD', side: 'sell', qty: 11 }, { symbol: 'QQQ', side: 'buy', qty: 7 }], nextSignal: '2027-03-12', nextIn: 10, fills: 5, lastFill: { date: '2027-02-16', symbol: 'UUP', side: 'buy', qty: 90 },
+      sleeves: [{ cash: 111, cashWeight: .01, rows: [row('SOXX', 33, .78, .79), row('SGOV', 22, .21, .21)] }, { cash: 222, cashWeight: .02, rows: [row('QQQ', 0, 0, .5), row('GLD', 11, .49, 0), row('UUP', 90, .49, .5)] }] };
   }
   function demoLeague() {
     const at = h => new Date(Date.now() + h * 36e5).toISOString(), P = (name, ret, dd, mdd, weight, fills, riskFills) => ({ name, ret, dayRet: ret / 20, dd, mdd, weight, cash: .01, vsBm1: ret - .021, vsBm2: ret - .012, fills, riskFills });
