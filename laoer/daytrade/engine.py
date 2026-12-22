@@ -1104,10 +1104,14 @@ class DayTrader:
         level = Decimal(str(sig["level"])).quantize(Decimal("0.0001"))
         if sym in self.blocked():
             return self._skip(sym, J.HELD + " (이미 보유 중이라 진입 안 함)")
-        try:
-            ref, price = self.toss.price(GAP_REF), self.toss.price(sym)
-        except Exception as e:  # noqa: BLE001
-            return self._skip(sym, f"토스 현재가 조회 실패: {e}"[:300])
+        for i in range(3):  # 조회 하나가 최대 10초로 짧아서(READ_LIMITS) 몇 번 더 본다
+            try:
+                ref, price = self.toss.price(GAP_REF), self.toss.price(sym)
+                break
+            except Exception as e:  # noqa: BLE001
+                if i == 2:
+                    return self._skip(sym, f"토스 현재가 조회 실패: {e}"[:300])
+                self.sleep(3)
         if (ref - level) * side <= 0:
             return self._skip(sym, f"SOXX 현재가 {ref} 가 이미 손절선 {level} 을 넘음")
         limit = (price * (1 + self.dt.entry_slip_pct / 100)).quantize(CENT)
@@ -1630,9 +1634,10 @@ class DayTrader:
         self.save()
         threading.Thread(target=self._book_note, args=(sym, qty, plan, n, date), daemon=True).start()  # 429 대기가 주문을 밀지 않게
         out = self._enter_order(sym, qty, plan, w, reason, n, date, before, basis)
-        self.state["pending_entry"] = None  # 예외면 남겨 둔다: 다음 감시(_settle_pending)가 토스에서 찾는다
+        if out != "pending":
+            self.state["pending_entry"] = None  # 예외·"pending" 이면 남겨 둔다: 다음 감시(_settle_pending)가 토스에서 찾는다
         self.save()
-        return out
+        return "stop" if out == "pending" else out
 
     def _book_note(self, sym: str, qty: int, plan, n: int, date: str) -> None:
         """진입 주문 직전 1호가·잔량을 state/daytrade/book.jsonl 에 덧붙임 (백테스트 체결 가정 점검용). 실패해도 매매엔 영향 없음."""
@@ -1684,8 +1689,7 @@ class DayTrader:
         if pos is None and ambiguous is not None:
             self._record_entry(sym, qty, plan, "unknown")  # 접수됐을 수도 있으니 거래 수에 넣는다
             self._skip(sym, f"주문 상태 모름: {ambiguous}")
-            self._resolve_ambiguous(sym, plan, w.flat_by, n, date, before, ambiguous, qty, basis)
-            return "stop"
+            return "stop" if self._resolve_ambiguous(sym, plan, w.flat_by, n, date, before, ambiguous, qty, basis) else "pending"
         self._record_entry(sym, qty, plan, "filled" if pos else "unfilled")
         if pos is None:
             self._skip(sym, "미체결 취소")
@@ -1723,8 +1727,9 @@ class DayTrader:
         self.save()
 
     def _resolve_ambiguous(self, sym: str, plan, flat_by: datetime, n: int, date: str, before: int | None,
-                           err, qty: int, basis: dict | None = None) -> None:
-        """접수 여부를 모르는 매수: 미체결 목록(clientOrderId) → 보유 증가분 순으로 찾는다. 못 찾으면 알림 + 오늘 진입 중단."""
+                           err, qty: int, basis: dict | None = None) -> bool:
+        """접수 여부를 모르는 매수: 미체결 목록(clientOrderId) → 보유 증가분 순으로 찾는다. 못 찾으면 알림 + 오늘 진입 중단.
+        False = 토스 조회가 안 돼 아직 모름 (pending_entry 를 남겨 다음 감시에서 다시)."""
         cid = client_id(date, sym, n, "buy")
         lookup_failed = False
         try:
@@ -1745,7 +1750,7 @@ class DayTrader:
             self.save()
             self._send(Message(f"[단타] {sym} 매수 주문 확인 ({oid}) — 체결분을 계속 확인합니다", [str(err)[:200]], "warn"))
             self._watch_entry_order()
-            return
+            return True
         after = self._held_qty(sym)
         if before is not None and after is not None and after > before:
             new = after - before
@@ -1758,11 +1763,16 @@ class DayTrader:
                 self._block_today(date)
                 lines += ["매수 주문이 아직 남아 있을 수 있음, 토스 앱 확인", "오늘은 더 진입하지 않습니다."]
             self._send(Message(f"[단타] {sym} 보유 {new}주 확인 — 단타 포지션으로 감시합니다", lines, "warn"))
-            return
+            return True
+        if after is None or lookup_failed:  # 샀을 수도 있다: '없음' 으로 닫으면 손절 없이 남는다
+            self._notify_error(err if isinstance(err, Exception) else TossError(0, "lookup", str(err)),
+                               f"{sym} 매수 주문이 어떻게 됐는지 토스에서 아직 못 봤습니다 (토스 앱에서도 확인): ")
+            return False
         self.state["pending_entry"] = None
         self._block_today(date)
         self._send(Message(f"[단타] 매수 주문 확인 불가 {sym}: 토스 앱 확인",
                            [str(err)[:200], "오늘은 더 진입하지 않습니다."], "error"))
+        return True
 
     def _open(self, pos: Position, flat_by: datetime) -> Position:
         pos.flat_by = _iso(flat_by)
@@ -1986,14 +1996,16 @@ class DayTrader:
             self.save()
             self._send(Message(f"[단타] {sym} 모의 진입 결과를 모름 (진입 중 멈춤) — 버립니다", [], "warn"))
             return
+        if not pe.get("told"):  # 조회가 될 때까지 되풀이되니 알림은 한 번
+            pe["told"] = True
+            self._send(Message(f"[단타] {sym} 진입 주문 결과를 모름 — 토스에서 찾습니다",
+                               [f"주문 ID {pe['cid']} · {pe['qty']}주 지정가 {M.usd(pe['limit'])}"], "warn"))
         self.save()
-        self._send(Message(f"[단타] {sym} 진입 주문 결과를 모름 (진입 대기 중 멈춤) — 토스에서 찾습니다",
-                           [f"주문 ID {pe['cid']} · {pe['qty']}주 지정가 {M.usd(pe['limit'])}"], "warn"))
         plan = SimpleNamespace(entry=Decimal(pe["limit"]), stop=Decimal(pe["stop"]), target=Decimal(pe["target"]))
-        self._resolve_ambiguous(sym, plan, _t(pe["flat_by"]), int(pe["n"]), date, pe.get("before"),
-                                "진입 대기 중 프로세스가 멈춤", int(pe["qty"]), pe.get("basis"))
-        self.state["pending_entry"] = None
-        self.save()
+        if self._resolve_ambiguous(sym, plan, _t(pe["flat_by"]), int(pe["n"]), date, pe.get("before"),
+                                   "진입 주문 응답을 못 받음", int(pe["qty"]), pe.get("basis")):
+            self.state["pending_entry"] = None
+            self.save()
 
     def _watch_entry_order(self) -> None:
         """확정 못 한 진입 주문: 체결분을 포지션으로 들이고, 열려 있으면 취소, 닫히면 목표 주문."""

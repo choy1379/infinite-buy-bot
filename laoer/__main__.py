@@ -289,7 +289,6 @@ def cmd_krtrade(cfg: Config, args) -> int:
     if args.status:
         print(eng.status().text())
     elif args.once:
-        eng.reconcile()
         wait = eng.tick()
         if eng.today_proc is not None:  # 스캔을 띄웠으면 결과까지 보고 끝낸다 (자식을 남기지 않게)
             eng.today_proc.wait()

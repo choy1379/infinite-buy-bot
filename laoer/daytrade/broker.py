@@ -179,6 +179,7 @@ class _Base:
 class DtBroker(_Base):
     """실거래. place_order/cancel_order 를 실제로 부른다."""
     sell_wait_sec = SELL_WAIT_SEC  # 시장가 매도 한 번을 기다리는 시간 (국장 엔진은 15:20 동시호가 앞뒤로 바꿔 쓴다)
+    lack = 0                       # 장부엔 있는데 계좌엔 없는 봇 몫 (직접 판 것 등, 국장 엔진이 채움): 그만큼은 안 판다 (사용자 주식을 대신 팔지 않게)
     on_sell = None                 # 청산 매도 접수 직후 부르는 함수(Position): 체결을 기다리다 꺼져도 주문 번호가 남게
 
     def enter(self, symbol: str, qty: int, limit: Decimal, timeout_sec: int, date: str, n: int) -> Position | None:
@@ -386,15 +387,17 @@ class DtBroker(_Base):
                                   order_id=pos.target_order_id)
             self._record_od(pos, od)
             pos.target_order_id = None
-        remaining = pos.qty - pos.exit_qty
+        remaining = pos.qty - pos.exit_qty - self.lack
+        if self.lack and remaining <= 0:
+            raise BrokerError(f"{pos.symbol} 남은 {pos.qty - pos.exit_qty}주는 계좌에 없음", order_id="lack")
         if remaining > 0:
             # 응답 없이 실패한 이전 매도가 실제로 체결됐을 수 있다 → 계좌 매도가능 수량을 넘겨 팔지 않는다
             sellable = int(self.toss.sellable_quantity(pos.symbol))
             if sellable < remaining and self._cancel_strays(pos, reason):
                 # ID 를 잃은 이 포지션의 매도 주문(목표 등)이 수량을 묶고 있었다 → 취소·체결 반영 뒤 다시 잰다
-                remaining = pos.qty - pos.exit_qty
+                remaining = pos.qty - pos.exit_qty - self.lack
                 if remaining <= 0:
-                    return self._exit_price(pos)
+                    return self.flatten(pos, reason)  # 더 팔 것 없음: 위에서 마무리
                 sellable = int(self.toss.sellable_quantity(pos.symbol))
             if sellable <= 0:
                 raise BrokerError(f"청산 수량 불일치: 남은 {remaining}주인데 매도가능 0주 — 이미 팔렸을 수 있음, 토스 앱 확인")

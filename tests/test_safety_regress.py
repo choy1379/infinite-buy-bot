@@ -180,26 +180,74 @@ class KrSafetyTest(KrLive):
         broker = self.eng.broker
         self.eng = E.KrTrader(self.eng.kt, self.skill, self.notes, Path(self.tmp.name), clock=self.clock, sleep=self.clock.sleep)
         self.eng.broker = broker
-        self.eng.reconcile()
+        self.eng.tick()
 
     def test_07_manual_sale_found_at_restart_is_never_sold_again(self):
         self.eng.tick()
         self.toss.held = -49  # 봇이 꺼진 동안 토스 앱에서 직접 팖
         self.restart()
+        self.assertEqual(len(self.eng.st["positions"]), 1)  # 한 번 읽고 바로 버리지는 않는다
+        self.run_for(E.GONE_SEC + 10)
         self.assertEqual((self.eng.st["positions"], self.eng.st["orphans"][0]["held"]), ([], 0))
-        self.assertTrue(any("수량이 안 맞아" in t for t in self.titles("error")))
+        self.assertTrue(any("장부에서 뺍니다" in t for t in self.titles("error")))
         self.toss.held = 0  # 그 뒤 사용자가 같은 종목을 다시 삼
         self.at(15, 18)
         self.assertEqual(self.sells(), [])
-        self.assertIn("손 뗌 233740", self.eng.status().text())
+        self.assertIn("장부에서 뺌 233740", self.eng.status().text())
 
-    def test_07_partial_manual_sale_before_exit_is_not_sold(self):
+    def test_07_partial_manual_sale_still_exits_the_rest(self):
+        """일부를 직접 팔아도 남은 봇 몫은 손절·정리하고, 원래 있던 7주는 남긴다 (통째로 손 떼지 않는다)."""
         self.toss.held = 7
         self.eng.tick()
         self.toss.held = 7 - 20
         self.skill.prices["229200"] = D(10100)
-        self.run_for(30)
-        self.assertEqual((self.sells(), self.eng.st["positions"], self.eng.st["orphans"][0]["held"]), ([], [], 36))
+        self.eng.tick()
+        self.assertEqual((self.sells(), self.toss.total()), ([("MARKET", 29)], 7))
+        self.run_for(E.GONE_SEC + 20)
+        self.assertEqual((self.sells(), self.toss.total(), self.eng.st["positions"]), ([("MARKET", 29)], 7, []))
+        self.assertLess(self.eng.st["cash"], 1_010_000)  # 없는 20주만 어림해 돌려놓음 (두 번 더하지 않음)
+
+    def test_07_one_share_short_is_not_abandoned_at_1518(self):
+        self.eng.tick()
+        self.toss.held = -1
+        self.at(15, 18)
+        self.assertEqual(self.sells(), [("MARKET", 48)])
+
+    def test_07_user_shares_not_sold_when_holdings_lookup_fails(self):
+        self.toss.held = 7
+        self.eng.tick()
+        self.toss.held = 7 - 49  # 봇 몫을 다 직접 팖
+        self.toss.errs["holding"] = [DOWN] * 999  # 매도가능 수량(7주)만 읽힘
+        self.at(15, 18)
+        self.run_for(300)
+        self.assertEqual((self.sells(), self.toss.total()), ([], 7))
+
+    def test_07_mixed_shares_wait_until_account_is_readable(self):
+        self.toss.held = 7
+        self.eng.tick()
+        self.toss.errs.update(holding=[DOWN] * 2, sellable=[DOWN] * 2)
+        self.at(15, 18)
+        self.assertEqual(self.sells(), [])
+        self.assertTrue(any("계좌 보유 확인 실패" in t for t in self.titles("warn")))
+        self.run_for(15)
+        self.assertEqual((self.sells(), self.toss.total()), ([("MARKET", 49)], 7))
+
+    def test_07_lost_sell_reply_after_partial_fill_is_settled(self):
+        """매도가 접수돼 20주만 팔렸는데 응답이 끊김: 직접 판 것으로 오해하지 않고 그 주문을 정산한 뒤 나머지를 판다."""
+        self.eng.tick()
+        place = self.toss.place_order
+
+        def place_order(**kw):
+            oid = place(**kw)
+            if kw["side"] == "SELL" and len(self.toss.placed("SELL")) == 1 and self.toss.orders[oid]["filled"] == 49:
+                self.toss.orders[oid].update(status="PARTIAL_FILLED", filled=20)
+                raise TossError(0, "network-error", "timeout")
+            return oid
+        self.toss.place_order = place_order
+        self.at(15, 18)
+        self.run_for(15)
+        self.assertEqual((self.sells(), self.toss.total(), self.eng.st["positions"]), ([("MARKET", 49), ("MARKET", 29)], 0, []))
+        self.assertFalse(self.eng.st.get("orphans"))
 
     def test_07_own_shares_are_kept_apart(self):
         self.toss.held = 7
@@ -288,6 +336,17 @@ class KrSafetyTest(KrLive):
         self.assertEqual(self.sells(), [])
         self.at(15, 18)
         self.assertEqual(self.sells(), [("MARKET", 49)])
+
+    def test_13_refusals_from_1518_do_not_push_exit_into_the_auction(self):
+        self.eng.tick()
+        self.toss.errs["reject"] = [REFUSED] * 9999
+        self.clock.t = datetime(2026, 12, 16, 15, 18)
+        self.run_for(80)  # 15:19:20 까지 거절
+        self.toss.errs["reject"] = []
+        while not self.sells() and self.clock.t < datetime(2026, 12, 16, 15, 21):
+            self.run_for(5)
+        self.assertEqual(self.sells(), [("MARKET", 49)])
+        self.assertLessEqual(self.clock.t, datetime(2026, 12, 16, 15, 19, 40))
 
     def test_13_no_sell_order_outside_market_hours(self):
         self.eng.tick()
@@ -426,6 +485,39 @@ class UsGapTest(unittest.TestCase):
     def test_14_status_shows_limit_when_on(self):
         eng = self._go("101", "gap_risk_limits=true\n")
         self.assertIn("1회 손실 $50", eng.status().text())
+
+
+class UsRecoveryTest(unittest.TestCase):
+    """9번으로 조회 제한이 짧아진 뒤에도 미장이 산 주식을 잊지 않는다."""
+    setUp, make, at = US.EngineTest.setUp, US.EngineTest.make, US.EngineTest.at
+    _kill_during_wait, _go = US.FinalFixTest._kill_during_wait, US.GapEngineTest._go
+
+    def test_09_filled_buy_is_found_after_a_long_outage(self):
+        self._kill_during_wait(fill_now=True)
+        self.toss.holdings["NVDA"] = US.Holding(10, "100.2")
+        holding, self.toss.open_orders_fail = self.toss.holding, True
+        self.toss.holding = mock.Mock(side_effect=DOWN)
+        self.clock.t = US.et(10, 1)
+        eng = self.make(dry_run=False)
+        eng.reconcile()
+        for m in (2, 3, 4):  # 몇 분째 조회가 안 됨: '안 샀다' 로 닫지 않고, 새로 사지도 않는다
+            self.at(US.et(10, m))
+            self.assertEqual((eng.positions, eng.state["pending_entry"]["symbol"]), ([], "NVDA"))
+        self.assertEqual(len([t for t in self.cap.titles() if "진입 주문 결과를 모름" in t]), 1)
+        self.toss.holding, self.toss.open_orders_fail = holding, False
+        self.at(US.et(10, 5))
+        self.assertEqual((US.pos1(eng).qty, eng.state["pending_entry"]), (10, None))
+        self.assertEqual(len(eng.state["day"]["entries"]), 1)
+
+    def test_09_gap_entry_survives_a_short_price_failure(self):
+        price, fails = self.toss.price, [DOWN, DOWN]
+
+        def flaky(sym):
+            if sym == "SOXX" and self.clock.t >= US.et(9, 31) and fails:
+                raise fails.pop()
+            return price(sym)
+        self.toss.price = flaky
+        self.assertEqual((US.pos1(self._go()).symbol, fails), ("SOXL", []))
 
 
 class ConfigTextTest(unittest.TestCase):

@@ -203,13 +203,13 @@ class TossClient:
 
     def _issue_token_once(self, stale: str | None) -> str:
         """새 토큰 받기는 한 프로세스만: 토큰 파일 옆 잠금 파일을 잡고, 그 사이 다른 프로세스가 받아 뒀으면 그걸 쓴다.
-        잠금을 못 잡아도(20초) 막히지 않고 그냥 받는다 (실전 손절·주문이 우선)."""
+        잠금을 못 잡아도(20초, 단타 봇은 10초) 막히지 않고 그냥 받는다 (실전 손절·주문이 우선)."""
         if not self.token_path:
             return self._issue_token()
         lock = self.token_path.with_name(self.token_path.name + ".lock")
         lock.parent.mkdir(parents=True, exist_ok=True)
         fd = None
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + min(20, self.read_total or 20)
         while fd is None:
             try:
                 fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
