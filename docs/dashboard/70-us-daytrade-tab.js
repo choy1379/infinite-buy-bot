@@ -347,7 +347,7 @@
     dtRUsd = v && Number(v.maxLoss) > 0 ? Number(v.maxLoss) : null;
     dbOld = document.getElementById('dt-debate');   // 5초마다 다시 그려도 같은 토론이면 돌던 애니메이션을 그대로 둠
     dbT0 = dbOld?.querySelector('.db-line')?.getAnimations?.()[0]?.startTime ?? null;
-    const st = s => ({ active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[s] || s);
+    const st = x => x.status === 'half' && x.gapOnly && !x.gapRiskLimits ? '재개 (장부 전액)' : ({ active: '정상', half: '절반 한도로 재개', paused: '쉬는 중' }[x.status] || x.status);
     const why = { target: '목표가', stop: '손절', flat: '마감 정리', open: '다음 날 시가' };
     // 금액 없는 공개 기록 (복기용): 근거는 % 로만
     const pbasis = (b, dt) => !b ? '근거 기록 없음' : b.entryMode === 'lasthour' ? `근거 한국 ${esc(kt(dt, b.bar))} 봉 마감 기준 시가 대비 +${esc(b.movePct)}% · 그날 고점 대비 ${esc(b.pctOver)}% · ${ruleTxt(b.stopRule, b.target)}` : '근거 ' + [`한국 ${esc(kt(dt, b.bar))}에 초반 고점(개장 15분 고가)을 넘고 마감 +${esc(b.pctOver)}%`,
@@ -430,7 +430,7 @@
       dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `${officeHtml(L, null, W, wout)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
-          <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L.status))}</span></div>
+          <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L))}</span></div>
         <p class="muted" style="margin:0">${L.date ? md(L.date) : '오늘'} 진입 ${L.entries}/${L.maxTrades}회 · 금액은 무한매수 탭에서 비밀번호를 넣으면 보여요 · 시각은 한국${dtLiveAt ? ` · 실시간 ${seoulHms(dtLiveAt)}` : ''}</p>
       </section>
       ${gapCard(L)}${compareHtml(L, null)}
@@ -459,7 +459,7 @@
     dtPaint(box, dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `${officeHtml(L, v, W, wout)}
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
-          <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v.status))}</span></div>
+          <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v))}</span></div>
         <dl class="kv">
           <div><dt>장부</dt><dd class="mono">${usd(v.equity)} <small class="${sign(v.realized)}">${ret === null ? '' : pct(ret)}</small></dd></div>
           <div><dt>예산</dt><dd class="mono">${usd(v.budget)}</dd></div>

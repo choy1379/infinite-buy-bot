@@ -30,6 +30,6 @@ jobs:
           python -m unittest discover -s tests 2>&1 | Tee-Object -FilePath test-out.txt
           if ($LASTEXITCODE -ne 0) {
             # 로그는 로그인해야 보이니, 실패한 테스트마다 이름과 마지막 줄을 주석(annotation)으로 남긴다 (API 로 누구나 읽힘)
-            python -c "import re; t=open('test-out.txt',encoding='utf-8',errors='replace').read(); [print('::error::'+b.splitlines()[0].strip()+' | '+[l for l in b.split('-'*70,1)[-1].strip().splitlines() if l.strip()][-1].strip()) for b in re.split(r'^={70}$', t, flags=re.M)[1:]]"
+            python -c "import re; t=open('test-out.txt',encoding='utf-8',errors='replace').read(); [print('::error::'+b.strip().splitlines()[0]+' | '+[l for l in b.split('-'*70,1)[-1].strip().splitlines() if l.strip()][-1].strip()) for b in re.split(r'^={70}$', t, flags=re.M)[1:]]"
             exit 1
           }

@@ -500,6 +500,8 @@ class KrGapTest(unittest.TestCase):
         self.eng.tick()
         self.assertEqual(self.eng.st["positions"], [])
         self.assertIn("안 삼", self.eng.st["gap"]["note"])
+        self.assertTrue(self.notes.sent[-1].title.endswith("오늘 갭 매매 안 함"))
+        self.assertIn("안 삼", self.notes.sent[-1].lines[-1])
         self.eng.st["gap_day"] = None
         self.bars[-1] = candle("2026-12-16T09:02", 10200, 10200)
         self.skill.prices = {"229200": D(10090), "233740": D(20000)}
