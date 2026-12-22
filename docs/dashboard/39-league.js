@@ -115,7 +115,9 @@
     if (c.ban || c.warn.length) return { stop: true, text: '확인 전 주문 금지' };
     if (!c.orders.length) return { text: '오늘 할 일 없음' };
     if (now >= Date.parse(c.closeAt)) return { stop: true, text: `지난 개장 주문 ${c.orders.length}건이 기록 안 됐어요. 토스에서 체결을 확인하세요` };
-    return { text: ['sell', 'buy'].map(s => [s, c.orders.filter(o => o.side === s)]).filter(x => x[1].length).map(([s, z]) => `${s === 'sell' ? '팔 것' : '살 것'} ${z.map(o => `${o.symbol} ${o.qty}주`).join(', ')}`).join(' → ') };
+    const list = ['sell', 'buy'].map(s => [s, c.orders.filter(o => o.side === s)]).filter(x => x[1].length).map(([s, z]) => `${s === 'sell' ? '팔 것' : '살 것'} ${z.map(o => `${o.symbol} ${o.qty}주`).join(', ')}`).join(' → ');
+    // 개장 뒤에는 이미 낸 주문일 수 있음 (기록이 카드에 오기까지 늦음) → 두 번 내지 않게
+    return now >= Date.parse(c.openAt) ? { stop: true, text: `아직 기록 안 된 주문: ${list}. 이미 냈으면 다시 내지 말고 기록하세요 (기록 뒤 여기 바뀌기까지 최대 20분쯤)` } : { text: list };
   }
   function comboHtml(c, fail, now) {
     const title = '추세·자산배분 반반 <span class="pill warn">실전</span>';
@@ -126,7 +128,7 @@
     const side = (s, i) => `<div><h3>${['추세', '자산배분'][i]}</h3>${s.rows.map(r => `<div class="cb-r"><div><b>${esc(r.symbol)}</b> <small class="muted">${esc(CB_NAME[r.symbol] || '')}</small><span class="mono">${num(r.qty)}주 · ${w(r.weight)}</span></div><div class="bar"><span style="width:${Math.min(100, r.weight * 100)}%"></span></div><small class="muted">목표 ${w(r.goal)}</small></div>`).join('')}
       <div class="cb-r"><div><b>현금</b><span class="mono">$${Math.round(s.cash).toLocaleString('en-US')} · ${w(s.cashWeight)}</span></div></div></div>`;
     return `<section class="card"><h2>${title} <small class="muted">${esc(md(c.signalDay))} 종가 기준</small></h2>
-      <div class="lg-act${t.stop || c.orders.length ? ' on' : ''}"><b>${t.stop ? '⚠ ' : ''}${esc(t.text)}</b><br><small>${c.orders.length && !t.stop ? `개장 한국 ${esc(kst(c.openAt))} · 최종 주수와 지정가는 개장 알림을 따르세요<br>` : ''}자산배분 다음 신호 ${esc(md(c.nextSignal))} (${num(c.nextIn)}거래일 뒤)</small>
+      <div class="lg-act${t.stop || c.orders.length ? ' on' : ''}"><b>${t.stop ? '⚠ ' : ''}${esc(t.text)}</b><br><small>${c.orders.length ? `개장 한국 ${esc(kst(c.openAt))} · 최종 주수와 지정가는 개장 알림을 따르세요<br>토스 보유 대조는 알림에서만 해요. 알림에 '확인 전 주문 금지'가 있으면 주문하지 마세요<br>` : ''}자산배분 다음 신호 ${esc(md(c.nextSignal))} (${num(c.nextIn)}거래일 뒤)</small>
         ${[c.ban, ...c.warn].filter(Boolean).map(x => `<p style="margin:8px 0 0">${esc(x)}</p>`).join('')}</div>
       <div class="cols" style="margin-top:14px">${c.sleeves.map(side).join('')}</div>
       <div class="cb-c">${Object.entries(CB_NAME).map(([a, x]) => `<span class="${on.has(a) ? 'on' : ''}">${a} <small>${x}</small></span>`).join('')}</div>

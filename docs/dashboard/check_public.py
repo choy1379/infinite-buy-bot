@@ -49,6 +49,8 @@ assert(comboHtml(comboNow(), '', Date.now()).includes('REALMARK') && comboRoles(
 // 오늘 할 일: 오래됐거나 확인할 것이 있으면 주문을 보여 주지 않음
 const today = x => comboToday({ ...mine, ...x }, Date.now());
 assert(!today({}).stop && today({}).text.includes('살 것') && today({ orders: [] }).text === '오늘 할 일 없음', '오늘 할 일');
+assert(today({ openAt: at(-1) }).stop && today({ openAt: at(-1) }).text.includes('다시 내지 말고'), '개장 뒤 두 번 주문 막기');
+assert(comboHtml(mine, '', Date.now()).includes('확인 전 주문 금지'), '알림 확인 안내');
 for (const t of [today({ at: at(-1) }), today({ staleAfter: at(-1) }), today({ closeAt: at(-1) }), today({ ban: 'x' }), today({ warn: ['x'] }), today({ sheet: null })]) assert(t.stop && !t.text.includes('살 것'), '막아야 할 주문: ' + t.text);
 console.log('ok');
 """.replace("__BLOCK__", block)
