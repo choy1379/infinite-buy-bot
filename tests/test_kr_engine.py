@@ -3,7 +3,7 @@ import os
 import re
 import tempfile
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal as D
 from pathlib import Path
 
@@ -11,8 +11,11 @@ from laoer.config import ConfigError, KrtradeConfig, _load_krtrade
 from laoer.daytrade import journal as J
 from laoer.krtrade import engine as E
 from laoer.krtrade import skill as S
+from laoer.toss import TossError
+from tests import test_dt_broker as dtb
 
 ROOT = Path(__file__).resolve().parents[1]
+DOWN = TossError(500, "x", "down")
 
 
 def kt(**kw):
@@ -483,6 +486,17 @@ class KrGapTest(unittest.TestCase):
         self.assertEqual(len(self.notes.sent), n + 3)  # 복구는 한 번만
         self.assertEqual(len(self.eng.st["positions"]), 1)  # 매매는 그대로
 
+    def test_paper_flat_waits_for_price_then_sells(self):  # 모의는 체결가를 지어내지 않고 시세가 돌아온 바퀴에 판다
+        self.skill.prices = {"229200": D(10190), "233740": D(20000)}
+        self.eng.tick()
+        self.now = datetime(2026, 12, 16, 15, 18, 1)
+        self.skill.prices = {}
+        self.eng.tick()
+        self.assertEqual(len(self.eng.st["positions"]), 1)
+        self.skill.prices = {"229200": D(10190), "233740": D(20100)}
+        self.eng.tick()
+        self.assertEqual(self.eng.st["closed"][0]["reason"], "flat")
+
     def test_gap_down_buys_inverse_and_flat_1518(self):
         self.bars[-1] = candle("2026-12-16T09:02", 9800, 9790)
         self.skill.prices = {"229200": D(9810), "251340": D(5000)}
@@ -625,6 +639,9 @@ class FakeBroker:
         q = qty if self.fill_qty is None else self.fill_qty
         return None if q == 0 else Position(symbol, q, D("20010"), D(0), D(0), None, "2026-12-16T09:01:05", "OID", n, date=date, fees=D(30))
 
+    def find_entry(self, *a):
+        return None  # 토스 주문 목록에 없음
+
     def flatten(self, p, reason):
         self.flats.append(reason)
         if self.errs:
@@ -752,6 +769,219 @@ class KrLiveGapTest(unittest.TestCase):
         self.eng.st.update(mode="paper", cash=4_000_000)
         self.eng.save()
         self.assertEqual(self.make().st["cash"], 1_000_000)
+
+
+class LiveToss(dtb.FakeToss):
+    """진짜 DtBroker 에 붙이는 가짜 토스. 지정가 매수는 시세(px)가 지정가 이하면 바로 체결, 같은 주문 ID 는 앞 주문을 돌려준다.
+    errs[이름] 에 넣은 오류를 차례로 던진다 (place 는 접수한 뒤에 던짐 = 응답만 끊김, reject 는 접수 전 거절)."""
+
+    def __init__(self, px):
+        super().__init__()
+        self.px, self.held, self.market_fill, self.errs = D(px), 0, D(px), {}
+
+    def err(self, name):
+        if self.errs.get(name):
+            raise self.errs[name].pop(0)
+
+    def buying_power(self, cur):
+        return D(1_000_000)
+
+    def place_order(self, **kw):
+        oid = next((k for k, o in self.orders.items() if o["cid"] == kw["client_order_id"]), None)
+        if oid is None:
+            self.err("reject")
+            oid = super().place_order(**kw)
+            if kw["side"] == "BUY" and self.px <= kw["price"]:
+                self.fill(oid, kw["qty"], self.px)
+        self.err("place")
+        return oid
+
+    def get_order(self, oid):
+        self.err("get")
+        return super().get_order(oid)
+
+    def cancel_order(self, oid):
+        self.err("cancel")
+        return super().cancel_order(oid)
+
+    def closed_orders(self, *, symbol, start, end):
+        self.err("closed")
+        assert start == end == "2026-12-16"
+        return [{"orderId": k, "side": o["side"], "orderType": o["type"], "price": str(o["price"]), "quantity": str(o["qty"]),
+                 **({"clientOrderId": o["cid"]} if self.rows_have_cid else {})}
+                for k, o in self.orders.items() if o["symbol"] == symbol and o["status"] not in ("PENDING", "PARTIAL_FILLED")]
+
+    def sellable_quantity(self, sym):
+        self.err("sellable")
+        return D(self.held + sum(o["filled"] * (1 if o["side"] == "BUY" else -1) for o in self.orders.values()))
+
+
+class KrLiveFaultTest(unittest.TestCase):
+    """실전 엔진 결함 1~3 (2026-12-22 감사): 시세 끊김 매도, 재시도 거절, 8분 뒤 살아 있는 매수."""
+
+    def setUp(self):
+        from laoer.daytrade.broker import DtBroker
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.clock = dtb.Clock(datetime(2026, 12, 16, 9, 1, 5))
+        self.skill = FakeSkill(self.tmp.name)
+        bars = [candle("2026-12-16T09:02", 10200, 10210), candle("2026-12-15T15:30", 10000, 10000)]
+        self.skill.bars_1m = lambda sym: bars
+        self.skill.prices = {"229200": D(10190), "233740": D(20000)}
+        self.skill.price = self.price
+        self.notes, self.toss = Notes(), LiveToss(20000)
+        self.eng = E.KrTrader(kt(gap_follow=True, entry_mode="none", live_orders=True, live_budget_krw=1_000_000), self.skill, self.notes,
+                              Path(self.tmp.name), clock=self.clock, sleep=self.clock.sleep)
+        self.eng.broker = DtBroker(self.toss, self.clock, self.clock.sleep)
+
+    def price(self, sym):
+        p = self.skill.prices.get(sym)
+        if isinstance(p, Exception):
+            raise p
+        return p
+
+    def run_for(self, sec):
+        end = self.clock.t + timedelta(seconds=sec)
+        while self.clock.t < end:
+            self.eng.tick()
+            self.clock.sleep(5)
+
+    def sells(self):
+        return [c[2:4] for c in self.toss.placed("SELL")]
+
+    # 1. 보유 ETF 시세 실패
+    def etf_outage_stops_by_ref(self, bad):
+        self.eng.tick()
+        self.skill.prices = {"229200": D(10110), "233740": bad}
+        self.run_for(30)
+        self.assertEqual(self.sells(), [])  # 손절선(10,100) 위: 안 판다
+        self.skill.prices["229200"] = D(10100)
+        self.eng.tick()
+        self.assertEqual(self.sells(), [("MARKET", 49)])
+        self.assertEqual((self.eng.st["positions"], self.eng.st["closed"][0]["reason"]), ([], "stop"))
+
+    def test_etf_price_error_still_stops_by_ref(self):
+        self.etf_outage_stops_by_ref(DOWN)
+
+    def test_etf_price_empty_still_stops_by_ref(self):
+        self.etf_outage_stops_by_ref(None)
+
+    def test_all_prices_out_still_flat_at_1518(self):
+        self.eng.tick()
+        self.skill.prices = {"229200": DOWN, "233740": DOWN}
+        self.clock.t = datetime(2026, 12, 16, 15, 17, 50)
+        self.eng.tick()
+        self.assertEqual(self.sells(), [])
+        self.clock.t = datetime(2026, 12, 16, 15, 18)
+        self.eng.tick()
+        self.assertEqual(self.sells(), [("MARKET", 49)])
+        [c] = self.eng.st["closed"]
+        self.assertEqual((c["reason"], c["sell_slip"]), ("flat", None))
+        self.assertEqual(self.eng.st["positions"], [])
+
+    def test_started_sell_finishes_during_price_outage(self):
+        self.eng.tick()
+        self.toss.errs["sellable"] = [DOWN]
+        self.skill.prices["229200"] = D(10100)
+        self.eng.tick()
+        self.assertEqual(self.sells(), [])
+        self.skill.prices = {"229200": DOWN, "233740": DOWN}
+        self.eng.tick()
+        self.assertEqual(self.sells(), [("MARKET", 49)])
+        self.assertEqual(self.eng.st["closed"][0]["reason"], "stop")
+
+    # 2. 응답이 끊긴 매수를 다시 보냈더니 거절
+    def lost_then_rejected(self, **errs):
+        self.toss.errs = {"place": [TossError(0, "network-error", "timeout"), TossError(400, "x", "매수가능 부족")], **errs}
+
+    def retry_reject_adopts_real_fill(self):
+        self.lost_then_rejected()
+        self.run_for(60)
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["qty"], p["entry"], p["entry_order_id"]), (49, 20000, "oid-1"))  # 어림값이 아니라 실제 체결가
+        self.assertIsNone(self.eng.st["live_entry"])
+        self.skill.prices["229200"] = D(10100)
+        self.eng.tick()
+        self.assertEqual(self.sells(), [("MARKET", 49)])
+
+    def test_retry_reject_finds_order_by_client_id(self):
+        self.retry_reject_adopts_real_fill()
+
+    def test_retry_reject_finds_order_without_client_id_in_rows(self):
+        self.toss.rows_have_cid = False
+        self.retry_reject_adopts_real_fill()
+
+    def test_reject_not_final_until_lookup_works(self):
+        self.lost_then_rejected(closed=[DOWN] * 3)
+        self.run_for(60)
+        self.assertIsNotNone(self.eng.st["live_entry"])  # 조회가 안 되는 동안 '안 샀다'로 닫지 않는다
+        self.assertNotIn("note", self.eng.st["gap"])
+        self.run_for(120)
+        self.assertEqual(self.eng.st["positions"][0]["qty"], 49)
+        self.assertEqual(len(self.toss.placed("BUY")), 1)
+
+    def test_true_reject_closes_and_never_resends(self):
+        self.toss.held = 7  # 원래 갖고 있던 주식: 봇 것으로 넣지 않는다
+        self.toss.errs = {"reject": [TossError(400, "x", "잔고 부족")], "closed": [DOWN]}
+        self.run_for(120)
+        self.assertEqual((self.eng.st["live_entry"], self.eng.st["positions"], self.toss.placed()), (None, [], []))
+        self.assertIn("매수 거절", self.eng.st["gap"]["note"])
+        self.assertIn("7주", " ".join(self.notes.sent[-1].lines))
+
+    # 3. 8분 동안 못 정한 매수가 아직 살아 있음
+    def live_unknown(self, sec):
+        """지정가 위라 안 차고, 조회·취소가 계속 실패 → 주문은 살아 있는데 봇은 모름."""
+        self.toss.px = D(20200)
+        self.toss.errs = {"get": [DOWN] * 9999, "cancel": [DOWN] * 9999}
+        self.run_for(sec)
+        self.assertEqual(self.toss.orders["oid-1"]["status"], "PENDING")
+        self.assertIsNotNone(self.eng.st["live_entry"])  # 확인 못 하면 닫지 않는다
+
+    def test_live_order_after_8_min_is_canceled_before_closing(self):
+        self.live_unknown(700)
+        self.toss.errs = {}
+        self.run_for(60)
+        self.assertEqual(self.toss.orders["oid-1"]["status"], "CANCELED")
+        self.assertEqual((self.eng.st["live_entry"], self.eng.st["positions"]), (None, []))
+        self.assertEqual(len(self.toss.placed("BUY")), 1)
+
+    def test_unknown_order_id_after_8_min_is_found_in_open_orders(self):
+        self.toss.px = D(20200)
+        self.toss.errs = {"place": [TossError(0, "network-error", "timeout")] * 99}  # 접수됐는데 주문 번호를 끝내 못 받음
+        self.run_for(600)
+        self.assertEqual(self.toss.orders["oid-1"]["status"], "CANCELED")
+        self.assertEqual((self.eng.st["live_entry"], self.eng.st["positions"]), (None, []))
+
+    def test_late_partial_fill_after_8_min_is_adopted_and_sold(self):
+        self.live_unknown(700)
+        self.toss.errs = {}
+        self.toss.fill("oid-1", 20, D(20050))  # 20주만 늦게 체결, 나머지는 살아 있음
+        self.run_for(60)
+        self.assertEqual(self.toss.orders["oid-1"]["status"], "CANCELED")
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["qty"], p["entry"]), (20, 20050))
+        self.clock.t = datetime(2026, 12, 16, 15, 18)
+        self.eng.tick()
+        self.assertEqual(self.sells(), [("MARKET", 20)])
+
+    def test_cancel_not_confirmed_is_not_closed(self):
+        self.live_unknown(700)
+        self.toss.errs = {}
+        real, self.toss.cancel_order = self.toss.cancel_order, lambda oid: oid  # 취소를 받았다는데 상태는 그대로
+        self.run_for(60)
+        self.assertIsNotNone(self.eng.st["live_entry"])
+        self.toss.cancel_order = real
+        self.run_for(60)
+        self.assertIsNone(self.eng.st["live_entry"])
+
+    def test_unsettled_entry_is_not_overwritten_next_day(self):
+        self.live_unknown(700)
+        self.clock.t = datetime(2026, 12, 17, 9, 1, 5)
+        bars = [candle("2026-12-17T09:01", 10200, 10200), candle("2026-12-16T15:30", 10000, 10000)]
+        self.skill.bars_1m = lambda sym: bars
+        self.eng.tick()
+        self.assertEqual(self.eng.st["live_entry"]["date"], "2026-12-16")
+        self.assertEqual(len(self.toss.placed("BUY")), 1)
 
 
 class KrStaleOpenTest(unittest.TestCase):

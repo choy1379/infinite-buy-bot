@@ -213,6 +213,28 @@ class DtBroker(_Base):
         return Position(symbol, filled, amount / filled, ZERO, ZERO, None, self.clock().isoformat(), oid, n, date=date,
                         fees=_fees(od))
 
+    def find_entry(self, symbol: str, qty: int, limit: Decimal, date: str, n: int) -> str | None:
+        """응답을 못 받은 매수의 주문 ID 를 그날 주문 목록(미체결 → 종료)에서 찾는다. 없으면 None, 조회 실패는 예외 그대로."""
+        cid = client_id(date, symbol, n, "buy")
+        # 미체결을 먼저 읽는다: 그 사이 닫힌 주문도 종료 목록에 잡힌다
+        for r in self.toss.open_orders(symbol) + self.toss.closed_orders(symbol=symbol, start=date, end=date):
+            got = r.get("clientOrderId")
+            if str(r.get("side") or "").upper() == "BUY" and (got == cid if got is not None else _same_limit(r, (qty,), limit)):
+                return str(r["orderId"])
+        return None
+
+    def settle_entry(self, symbol: str, order_id: str, date: str, n: int) -> Position | None:
+        """결과를 모르는 매수 주문을 닫고(살아 있으면 취소) 최종 체결분으로 Position (0주면 None). 못 닫으면 BrokerError."""
+        od = self._cancel_and_settle(order_id)
+        if od.get("status") in OPEN_STATUSES:
+            raise BrokerError(f"진입 주문 {order_id} 취소 미확인 ({od.get('status')})", order_id=order_id)
+        filled, amount = _fill(od)
+        log.info("%s 진입 주문 %s 확정: 상태 %s, 체결 %s주", symbol, order_id, od.get("status"), filled)
+        if filled <= 0:
+            return None
+        return Position(symbol, filled, amount / filled, ZERO, ZERO, None, self.clock().isoformat(), order_id, n, date=date,
+                        fees=_fees(od))
+
     def arm_target(self, pos: Position) -> Position:
         if hasattr(self.toss, "place_oco"):
             stop = _tick_down(pos.stop)
