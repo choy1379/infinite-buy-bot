@@ -235,7 +235,8 @@ class DayTrader:
         state_dir = Path(cfg.run.state_dir)
         skill = Skill(state_dir / "daytrade")
         ledger = Ledger(state_dir / "daytrade.json", dt.budget_usd, dt.dry_run,
-                        stop_equity_pct=dt.stop_equity_pct, pause_days=dt.pause_days)
+                        stop_equity_pct=dt.stop_equity_pct, pause_days=dt.pause_days,
+                        full_cash=dt.gap_follow and dt.entry_mode == "none" and not dt.gap_risk_limits)
         broker = PaperBroker(toss, clock, sleep, realistic=getattr(cfg, "paper", None) is not None) if dt.dry_run else DtBroker(toss, clock, sleep)
         eng = cls(cfg, toss, notifier, skill, AI(dt.ai, now=clock), ledger, broker, clock, sleep)
         if getattr(cfg, "paper", None) is None:  # 모의 실험실은 AI 토론을 안 붙인다 (Claude 사용량)
@@ -349,7 +350,7 @@ class DayTrader:
                            positions=[{**pos_to_json(p), "qty": p.qty - p.exit_qty} for p in self.positions], ai_on=self.ai.available,
                            ai_reason=self.ai.unavailable_reason, entries_today=len(day.get("entries") or []),
                            max_trades=self.dt.max_trades_per_day, entry_blocked=bool(day.get("entry_blocked")),
-                           max_loss=self._limits().max_loss_per_trade)
+                           max_loss=self._limits().max_loss_per_trade, full_cash=self.ledger.full_cash)
 
     # ------------------------------------------------------------------ 설정·현금
 
@@ -616,7 +617,8 @@ class DayTrader:
         day["reviewed"] = True
         self.save()
         self._send(M.day_msg(date, trades, self.ledger.equity(), review, self.ai.cost_usd_today,
-                             ai_on=self.ai.available, mode=self.ledger.mode, paper=self.paper))
+                             ai_on=self.ai.available, mode=self.ledger.mode, paper=self.paper,
+                             full_cash=self.ledger.full_cash))
 
     def _whatif(self, date: str) -> int:
         """그날 건너뛴 후보마다 '샀다면'을 journal 에 (학습 표본 늘리기, 판단·주문·규칙엔 안 씀). 실패해도 마감 처리는 계속."""

@@ -43,6 +43,13 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(lg.loss_limit(D("50")), D("25"))
         self.assertTrue(lg.can_enter())
 
+    def test_resume_message_full_cash(self):
+        lg = Ledger(self.path, D("4440"), False, full_cash=True)
+        lg.record_exit({"date": "2026-12-15"}, D("-889"))
+        [note] = lg.on_new_session("2026-12-22", lambda s: 5)
+        self.assertIn("장부 현금 전부", note)
+        self.assertNotIn("절반", note)
+
     def test_recover_to_active(self):
         lg = self.ledger()
         lg.record_exit({}, D("-889"))

@@ -26,12 +26,13 @@ def available_cash(equity: Decimal, buying_power: Decimal, tecl_budget_left: Dec
 
 class Ledger:
     def __init__(self, path: Path, budget: Decimal, paper: bool, *,
-                 stop_equity_pct: int = 80, pause_days: int = 5):
+                 stop_equity_pct: int = 80, pause_days: int = 5, full_cash: bool = False):
         self.path = Path(path)
         self.budget = Decimal(budget)
         self.key = "paper" if paper else "live"
         self.stop_equity_pct = stop_equity_pct
         self.pause_days = pause_days
+        self.full_cash = full_cash  # 갭 규칙만 + 위험 한도 끔: 절반 한도가 적용 안 됨 (알림 문구용)
         self.realized = Decimal(0)
         self.trades: list[dict] = []
         self.mode = "active"
@@ -97,7 +98,7 @@ class Ledger:
         elif self.mode == "half" and eq >= line:
             self.mode = "active"
             self.half_start_equity = None
-            notes.append(f"[단타] 장부 회복 {_usd(eq)} — 원래 한도로 복귀")
+            notes.append(f"[단타] 장부 회복 {_usd(eq)} — {'정상 상태' if self.full_cash else '원래 한도'}로 복귀")
         elif self.mode == "half" and self.half_start_equity is not None \
                 and eq < self.half_start_equity - self.budget * 5 / 100:
             floor = self.half_start_equity - self.budget * 5 / 100
@@ -118,7 +119,8 @@ class Ledger:
         self.paused_until = None
         self.half_start_equity = self.equity()
         self.save()
-        return ["[단타] 쉬는 기간 끝 — 1회 손실 한도 절반($25)으로 재개 "
+        how = "재개, 갭 거래는 장부 현금 전부로 삽니다" if self.full_cash else "1회 손실 한도 절반($25)으로 재개"
+        return [f"[단타] 쉬는 기간 끝 — {how} "
                 f"(장부 {_usd(self.equity())}, 정지선 {_usd(self.stop_line)})"]
 
     def loss_limit(self, base: Decimal) -> Decimal:

@@ -142,7 +142,7 @@ def exit_msg(symbol: str, reason: str, pnl, equity, qty: int, price, paper: bool
 
 
 def day_msg(date: str, trades: list[dict], equity, review: str, ai_cost, *, ai_on: bool, mode: str = "active",
-            paper: bool = False) -> Message:
+            paper: bool = False, full_cash: bool = False) -> Message:
     pnl = sum((Decimal(str(t.get("pnl", "0"))) for t in trades), Decimal(0))
     title = f"[단타] 오늘 결과 {_mmdd(date)} · {len(trades)}건 · {signed(pnl)} · 장부 {usd(equity)}"
     lines = [f"{t.get('symbol')} {EXIT_LABELS.get(t.get('reason'), t.get('reason'))} {signed(t.get('pnl', '0'))}"
@@ -150,7 +150,7 @@ def day_msg(date: str, trades: list[dict], equity, review: str, ai_cost, *, ai_o
     if mode == "paused":
         lines.append("정지 중 (자동 재개 대기)")
     elif mode == "half":
-        lines.append("재개 후 1회 손실 한도 절반")
+        lines.append("재개 상태 (갭 거래는 장부 현금 전부)" if full_cash else "재개 후 1회 손실 한도 절반")
     if review:
         lines.append("복기: " + clean(review, REVIEW_MAX))
     elif not ai_on:
@@ -169,8 +169,8 @@ def week_msg(notes: list[str]) -> Message:
 
 def state_msg(*, paper: bool, equity, mode: str, params: dict, positions: list[dict], ai_on: bool,
               ai_reason: str = "", entries_today: int = 0, max_trades: int = 0,
-              entry_blocked: bool = False, max_loss=None) -> Message:
-    mode_label = {"active": "정상", "paused": "정지", "half": "재개(한도 절반)"}.get(mode, mode)
+              entry_blocked: bool = False, max_loss=None, full_cash: bool = False) -> Message:
+    mode_label = {"active": "정상", "paused": "정지", "half": "재개(장부 현금 전부)" if full_cash else "재개(한도 절반)"}.get(mode, mode)
     lines = [
         f"{'모의' if paper else '실거래'} · 장부 {usd(equity)} · 상태 {mode_label}",
         "설정 " + _safe_rules(params, max_loss),
