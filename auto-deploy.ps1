@@ -43,7 +43,7 @@ function Test-ProcAlive($name) {   # state\<name>.pid 의 프로세스가 살아
 # 일부러 멈춘 모의는 그대로 둔다. 실패해도 실전 재시작 결과·알림에는 영향 없음 (기록만).
 function Restart-Paper {
     try {
-        foreach ($n in 'retest', 'lasthour', 'gaptqqq', 'regime', 'gaporb', 'krlev') {
+        foreach ($n in 'retest', 'lasthour', 'gaptqqq', 'regime', 'gaporb', 'krlev', 'krgap1') {
             $f = Join-Path $root "state-paper\$n\$(if ($n -like 'kr*') { 'krtrade' } else { 'daytrade' }).pid"
             if (-not (Test-Path $f)) { continue }
             $id = [int](Get-Content $f -Raw).Trim()

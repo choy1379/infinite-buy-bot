@@ -38,6 +38,7 @@ BOTS = (
     ("모의 regime", "../state-paper/regime/daytrade.pid", ("laoer", "paper-lab", "regime"), ()),
     ("모의 gaporb", "../state-paper/gaporb/daytrade.pid", ("laoer", "paper-lab", "gaporb"), ()),
     ("모의 krlev", "../state-paper/krlev/krtrade.pid", ("laoer", "paper-lab", "krlev"), ()),
+    ("모의 krgap1", "../state-paper/krgap1/krtrade.pid", ("laoer", "paper-lab", "krgap1"), ()),
 )
 LOG_MINUTES = 60
 BAD_LOG = re.compile(r"SSL|Traceback")

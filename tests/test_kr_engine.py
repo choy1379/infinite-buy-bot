@@ -514,6 +514,17 @@ class KrGapTest(unittest.TestCase):
         self.assertEqual(self.eng.st["positions"], [])
         self.assertIn("늦음", self.eng.st["gap"]["note"])
 
+    def test_small_gap_buys_only_at_one_percent(self):  # 모의 krgap1(1.0%·전부 되돌림) vs 실전(1.5%)
+        self.bars[-1] = candle("2026-12-16T09:02", 10120, 10120)
+        self.skill.prices = {"229200": D(10115), "233740": D(20000)}
+        self.eng.tick()  # 실전 설정 1.5%
+        self.assertEqual(self.eng.st["positions"], [])
+        self.eng.st["gap_day"] = None
+        self.eng.kt = kt(gap_follow=True, entry_mode="none", gap_fade=False, gap_min_pct=1.0, gap_stop_back=1.0)
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["symbol"], p["ref"]["level"], p["flat_by"]), ("233740", 10000.0, "15:18"))
+
     def test_paper_leverage_only_full_gap_stop(self):
         self.eng.kt = kt(gap_follow=True, entry_mode="none", gap_fade=False, gap_min_pct=1.5, gap_long_only=True, gap_stop_back=1.0)
         self.bars[-1] = candle("2026-12-16T09:02", 9800, 9790)

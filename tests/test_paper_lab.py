@@ -251,6 +251,16 @@ class ConfigOverlayTests(unittest.TestCase):
                          ("gaporb", True, True, True, "none", False, 7200, 1))
         self.assertFalse(d.ai.enabled)
 
+    def test_krgap1_lab_file_is_paper_only_one_percent(self):
+        base = self.root / "config.toml"
+        base.write_text(BASE + '\n[krtrade]\nenabled = true\nlive_orders = true\nlive_budget_krw = 1000000\nbudget_krw = 5000000\n', encoding="utf-8")
+        text = (Path(__file__).resolve().parents[1] / "paper-lab" / "krgap1.toml").read_text(encoding="utf-8")
+        k = self.paper(text.replace('"../state-paper/krgap1"', '"krgap1"')).krtrade
+        self.assertEqual((k.live_orders, k.budget_krw, k.gap_min_pct, k.gap_long_only, k.gap_stop_back, k.gap_fade, k.entry_mode),
+                         (False, 1000000, 1.0, False, 1.0, False, "none"))
+        live = load_config(base).krtrade
+        self.assertEqual((live.live_orders, live.gap_min_pct, live.gap_stop_back), (True, 1.5, 0.5))
+
     def test_unsafe_overlays_refuse_to_start(self):
         for text, why in (
             (PAPER.replace('state_dir = "retest"', 'state_dir = "../state"'), "state-paper"),

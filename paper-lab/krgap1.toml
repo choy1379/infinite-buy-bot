@@ -1,0 +1,30 @@
+# 모의 실험실(국장): 갭 ±1.0% · 양방향 · 갭 전부 되돌림 손절 · 15:18 정리 (2026-12-22 사용자 결정 "1.0%도 모의로", 가상 100만원)
+#   09:01 KODEX 코스닥150 갭 +1.0% 이상이면 233740, -1.0% 이하면 251340 매수, 229200 이 전날 종가로 돌아오면 시장가 손절, 하루 1번
+# 나머지(진입 방식·감시 간격·휴장/늦게 여는 날)는 실전 설정 그대로. 시세 조회만, 주문 기능 없음 (live_orders 는 늘 꺼짐).
+# 실행: paper-lab.ps1 start krgap1
+[base]
+path = "../config.toml"
+
+[paper]
+name = "krgap1"
+min_gap_sec = 1            # 손절 감시가 5초 간격이라 실전에 가깝게 (시세 2건)
+yield_gap_sec = 10
+
+[run]
+state_dir = "../state-paper/krgap1"
+
+[krtrade]
+enabled = true
+entry_mode = "none"
+gap_follow = true
+gap_fade = false
+gap_min_pct = 1.0
+gap_long_only = false
+gap_stop_back = 1.0
+budget_krw = 1000000
+
+[daytrade]                 # 모의 실험실 안전 조건용 (이 프로세스는 미장을 안 돈다)
+enabled = false
+dry_run = true
+gap_follow = false
+entry_mode = "lasthour"
