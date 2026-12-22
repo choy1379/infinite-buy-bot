@@ -205,7 +205,7 @@ class TossClient:
         while fd is None:
             try:
                 fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            except FileExistsError:
+            except (FileExistsError, PermissionError):  # Windows: 남이 지우는 중인 잠금은 접근 거부로 보인다
                 try:
                     if time.time() - lock.stat().st_mtime > 60:  # 죽은 프로세스가 남긴 잠금
                         lock.unlink()

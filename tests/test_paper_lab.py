@@ -1,6 +1,7 @@
 """모의 실험실: 시세 전용 토스 클라이언트(주문 불가·토큰 안 받음·양보), 토큰 잠금, 설정 겹쳐 쓰기, 호가 기준 가상 체결, 하루 요약."""
 import io
 import json
+import os
 import tempfile
 import threading
 import time
@@ -9,6 +10,8 @@ import urllib.error
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal as D
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 from laoer.config import ConfigError, load_config
 from laoer.daytrade.broker import PaperBroker, Position, walk_book
@@ -131,6 +134,34 @@ class TokenLockTests(unittest.TestCase):
         self.assertEqual(op.issued, 1)
         self.assertEqual(len(out), 4)
         self.assertFalse((tmp / "toss_token.json.lock").exists())
+
+    def test_lock_access_denied_waits_instead_of_issuing(self):
+        tmp = Path(tempfile.mkdtemp())
+        path, op, real, denied, clock = tmp / "toss_token.json", Opener(), os.open, [], [0.0]
+        fake = SimpleNamespace(time=time.time, sleep=lambda s: clock.__setitem__(0, clock[0] + s), monotonic=lambda: clock[0])
+
+        def deny_once(p, *a, **k):
+            if str(p).endswith(".lock") and not denied:
+                denied.append(p)
+                token_file(tmp, "other-tok")  # 그 사이 다른 프로세스가 받아 둠
+                raise PermissionError(13, "denied")
+            return real(p, *a, **k)
+
+        def deny_always(p, *a, **k):
+            if str(p).endswith(".lock"):
+                raise PermissionError(13, "denied")
+            return real(p, *a, **k)
+
+        with mock.patch("laoer.toss.time", fake):
+            with mock.patch("os.open", deny_once):
+                TossClient("id", "sec", base_url="https://openapi.test", token_path=path, opener=op).price("SOXL")
+            self.assertEqual(op.issued, 0)
+            path.unlink()
+            clock[0] = 0.0
+            with mock.patch("os.open", deny_always):  # 계속 거부돼도 20초 뒤에는 그냥 받는다
+                TossClient("id", "sec", base_url="https://openapi.test", token_path=path, opener=op).price("SOXL")
+            self.assertEqual(op.issued, 1)
+            self.assertTrue(20 < clock[0] < 22, clock[0])
 
 
 BASE = """
