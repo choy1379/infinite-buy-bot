@@ -5,11 +5,13 @@
     const head = '<h2>국장 모의: 레버리지만 사기 <span class="pill idle">모의 · 실제 주문 아님</span></h2>';
     const card = body => `<section class="card">${head}${body}</section>`, muted = t => `<p class="muted" style="margin:0">${t}</p>`;
     if (!m) return card(muted(fail ? `기록을 못 받았어요 (${esc(fail)})` : '불러오는 중…'));
-    const x = m.rules.find(r => r.name === 'krlev'), warn = [x && x.error, fail ? `새로 받기 실패 (${fail})` : '',
+    const x = m.rules.find(r => r.name === 'krlev'), warn = [...m.rules.filter(r => r.error).map(r => `${KRLAB[r.name] || r.name}: ${r.error}`), fail ? `새로 받기 실패 (${fail})` : '',
       now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : ''].filter(Boolean).map(t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`).join('');
     if (!x || x.error) return card(warn || muted('기록이 없어요'));
     const today = new Date(now + 9 * 36e5).toISOString().slice(0, 10), mine = s && s.krlev;
-    const none = x.deals.some(d => d.date === today) ? '' : `<p style="margin:0 0 8px"><b>오늘 거래 없음</b> <small class="muted">${x.day.date !== today ? '오늘 갭 판단 기록이 없어요 (09:01 전이거나 휴장)' : esc(x.day.reason || '판단 중')}</small></p>`;
+    // 업로드는 10분 간격: 갭 판단 이유가 올라온 날만 '거래 없음'이라고 말한다
+    const none = x.deals.some(d => d.date === today) ? '' : x.day.date === today && x.day.reason ? `<p style="margin:0 0 8px"><b>오늘 거래 없음</b> <small class="muted">${esc(x.day.reason)}</small></p>`
+      : '<p class="muted" style="margin:0 0 8px">오늘 판단 기록이 아직 없어요 (09:01 전, 휴장, 또는 갱신 전)</p>';
     const won = v => `${Number(v).toLocaleString('en-US')}원`;
     const rows = x.deals.map((d, i) => { const q = mine && mine.deals[i];
       return `<tr><th scope="row">${esc(md(d.date))} ${esc(d.symbol)}<br><small class="muted">${d.open ? '보유 중' : '팔았음'}</small></th>${q ? `<td class="num mono">${won(q.fill)}</td><td class="num mono">${won(q.avg)}</td><td class="num mono">${num(q.qty)}주</td>` : `<td colspan="3" class="muted">${password ? '아직 못 풀었어요' : '무한매수 탭에서 잠금 해제'}</td>`}</tr>`; }).join('');

@@ -94,7 +94,8 @@ assert(box.innerHTML.includes('233740') && box.innerHTML.includes('잠금 해제
 krlab.rules[0].deals = [];
 const krDay = d => krlabHtml(krlab, null, '', Date.parse(d + 'T10:00:00+09:00'));
 assert(krDay('2000-01-03').includes('오늘 거래 없음') && krDay('2000-01-03').includes('갭 +0.55%'), '안 산 이유');
-assert(krDay('2000-01-04').includes('갭 판단 기록이 없'), '판단 전·휴장 표시');
+assert(krDay('2000-01-04').includes('판단 기록이 아직 없') && !krDay('2000-01-04').includes('오늘 거래 없음'), '판단 전·휴장 표시');
+assert(krDay('2000-01-03').includes('갭 1%부터: 못 읽음'), '다른 규칙 오류 표시');
 console.log('ok');
 """.replace("__BLOCK__", block)
 
