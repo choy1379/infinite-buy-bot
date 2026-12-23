@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
-block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0)
+block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0)
 
 JS = r"""
 const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
@@ -80,6 +80,21 @@ assert(broken.includes('기록 파일이 없음') && !broken.includes('0/30') &&
 password = 'x'; maxMac = 'm'; maxFull = { pnl: 777, worst: -555 }; maxfee = { at: at(0), error: '기록 파일이 없음', n: null, win: null, loss: null, bad: null };
 renderMaxfee();
 assert(!/777|555/.test(box.innerHTML) && box.innerHTML.includes('기록 파일이 없음'), '못 읽었는데 예전 금액이 남음: ' + box.innerHTML);
+// 국장 모의 실험실: 잠긴 화면엔 체결가·평단가·수량·원이 없고, 다시 잠그면 안 남음. 성적표에 두 규칙 줄
+var data = null;
+krlab = { at: new Date().toISOString(), secret: { mac: 'k' }, rules: [{ name: 'krlev', error: null, n: 1, wins: 1, losses: 0, pct: 1.5, day: { date: '2000-01-03', gapPct: '0.55', reason: '갭 +0.55% < ±1.5%, 안 삼' }, deals: [{ date: '2000-01-03', symbol: '233740', open: false }] }, { name: 'krgap1', error: '못 읽음' }] };
+password = 'x'; krMac = 'k'; krlabFull = { krlev: { pnl: 7777, deals: [{ fill: 8881, avg: 8882, qty: 777 }] } };
+renderKrlab();
+assert(['8,881원', '8,882원', '777주', '모의'].every(t => box.innerHTML.includes(t)), '잠금을 풀어도 체결 정보가 안 나옴: ' + box.innerHTML);
+assert(scoreRows(null, null, null, {}).some(r => r.n === 1 && r.money === '+₩7,777'), '성적표 원');
+assert(scoreRows(null, null, null, null).map(r => r.money).join('') === '', '공개 성적표에 원');
+password = null; renderKrlab();
+assert(krlabFull === null && !/888|777|₩/.test(box.innerHTML + JSON.stringify(scoreRows(null, null, null, null))), '잠긴 화면에 체결 정보: ' + box.innerHTML);
+assert(box.innerHTML.includes('233740') && box.innerHTML.includes('잠금 해제'), '잠긴 카드: ' + box.innerHTML);
+krlab.rules[0].deals = [];
+const krDay = d => krlabHtml(krlab, null, '', Date.parse(d + 'T10:00:00+09:00'));
+assert(krDay('2000-01-03').includes('오늘 거래 없음') && krDay('2000-01-03').includes('갭 +0.55%'), '안 산 이유');
+assert(krDay('2000-01-04').includes('갭 판단 기록이 없'), '판단 전·휴장 표시');
 console.log('ok');
 """.replace("__BLOCK__", block)
 

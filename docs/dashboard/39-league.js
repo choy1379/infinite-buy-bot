@@ -70,6 +70,8 @@
   }
   // ---- 단타 모의 성적표와 사무실 말풍선. 모의 기록만 읽음: 실전 줄(paper:false)은 세지도 보여 주지도 않음
   const LAB_NAME = { gaporb: '갭 + 첫 60분 돌파', gaptqqq: '갭 + TQQQ 반등', lasthour: '마지막 1시간', regime: '장 상태 따라', retest: '되돌림' };
+  const KRLAB = { krlev: '국장 갭 따라가기, 오르는 날만', krgap1: '국장 갭 따라가기, 갭 1%부터' };
+  let krlab = null, krlabFull = null;   // 국장 모의 실험실 (72-krlab.js 가 채움)
   function scoreRows(L, K, v, kv) {   // v·kv = 잠금 해제한 미장·국장 장부 (잠겨 있으면 null → % 와 승패만)
     const rows = [], tally = xs => { const k = xs.filter(x => x !== null && x !== undefined), wins = k.filter(x => Number(x) > 0).length; return { wins, losses: k.length - wins }; };   // 손익을 모르는 거래는 승패에서 뺌
     const money = (m, cur) => `${m < 0 ? '-' : '+'}${cur}${Math.abs(m).toLocaleString('en-US', { maximumFractionDigits: cur === '$' ? 2 : 0 })}`;
@@ -93,6 +95,11 @@
         const mine = kv ? (kv.trades || []).filter(t => g.some(r => r.date === t.date && r.symbol === t.symbol)) : [], sum = mine.reduce((a, t) => a + Number(t.pnl), 0);
         rows.push({ name, n: g.length, ...tally(g.map(r => r.pnl_r)), pct: mine.length ? sum / Number(kv.budget) * 100 : null, money: mine.length ? money(sum, '₩') : '' });
       }
+    }
+    for (const x of (krlab && krlab.rules) || []) {
+      if (x.error) continue;   // 못 읽은 것을 0건으로 꾸미지 않는다 (카드에 표시)
+      const s = kv && krlabFull && krlabFull[x.name];
+      rows.push({ name: KRLAB[x.name] || x.name, n: x.n, wins: x.wins, losses: x.losses, pct: x.pct, money: s && x.n ? money(s.pnl, '₩') : '' });
     }
     return rows;
   }

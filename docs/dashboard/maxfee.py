@@ -1,6 +1,6 @@
 """'MAX 구독료 벌기' 카드: 손으로 한 SOXL 매매 기록을 읽어 대시보드에 올린다. 주문 기능 없음, 기록 파일은 읽기만.
 
-py -3 -B docs/dashboard/maxfee.py     (예약 maxfee-card: 1시간마다. 등록은 maxfee-task.ps1, 기록은 state/maxfee.log)
+py -3 -B docs/dashboard/maxfee.py     (예약 dashboard-cards: 10분마다. 등록은 cards-task.ps1, 기록은 state/cards.log)
 
 공개분은 횟수·승패만. 금액(누적 손익, 보유 중 최대 손실, 1회 예산)은 암호문(secret)에만 들어간다. %도 금액이 역산돼 안 올린다.
 tools/ 가 아니라 여기 두는 이유: docs/ 밖이 바뀌면 서버 자동 배포가 봇을 재시작한다."""
@@ -73,23 +73,27 @@ def pack(path, now, password, encrypt):
     return json.dumps(doc, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
-def main():
+def publish(branch, file, make, now):
+    """make(now, 비밀번호, encrypt) 가 만든 것을 데이터 브랜치에 올린다 (krlab.py 도 쓴다)."""
     if sys.stdout is None:      # 예약은 창 없는 pyw 로 돈다
         (ROOT / "state").mkdir(exist_ok=True)
-        sys.stdout = sys.stderr = open(ROOT / "state" / "maxfee.log", "a", encoding="utf-8", buffering=1)
-    now = dt.datetime.now(dt.timezone.utc)
+        sys.stdout = sys.stderr = open(ROOT / "state" / "cards.log", "a", encoding="utf-8", buffering=1)
     try:
         from laoer.config import load_config
         from laoer.dashboard import GitHubPublisher, encrypt
         c = load_config(ROOT / "config.toml", require_toss=False).dashboard
         if not c or not c.password:
             raise RuntimeError("봇 설정에 대시보드 비밀번호가 없음: 올리지 않음")
-        GitHubPublisher(c.github_token, c.repo, BRANCH, FILE).put(pack(JOURNAL, now, c.password, encrypt), "maxfee")
+        GitHubPublisher(c.github_token, c.repo, branch, file).put(make(now, c.password, encrypt), file)
     except Exception as e:  # noqa: BLE001 — 화면이 오래된 시각을 보고 알려 준다
-        print(f"{now:%Y-%m-%d %H:%M} 실패: {type(e).__name__}: {e}")
+        print(f"{now:%Y-%m-%d %H:%M} {file} 실패: {type(e).__name__}: {e}")
         return 1
-    print(f"{now:%Y-%m-%d %H:%M} 올림")
+    print(f"{now:%Y-%m-%d %H:%M} {file} 올림")
     return 0
+
+
+def main():
+    return publish(BRANCH, FILE, lambda now, pw, enc: pack(JOURNAL, now, pw, enc), dt.datetime.now(dt.timezone.utc))
 
 
 if __name__ == "__main__":

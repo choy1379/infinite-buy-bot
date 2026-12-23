@@ -1,6 +1,7 @@
   async function load() {
     loadLeague();   // 봇 데이터를 못 받아도 모의 리그 탭은 따로 (경고 표시까지)
     loadMaxfee();
+    loadKrlab();
     if (DEMO) {
       if (!data) { const d = demoData(); data = d.public; secret = d.secret; alt = demoAlt(); pollPerp(); dtJournal = demoJournal(); morning = demoMorning(); weekly = { daily: { at: new Date().toISOString(), items: [{ text: '(데모) 예시 제안 한 줄' }] }, weekly: { at: new Date().toISOString(), items: [] } };
         swing = { at: new Date().toISOString(), start: '2026-12-22', signalDay: '2027-01-15', on: true, trend: 0.041, trade: true, have: { SOXX: 0.41, SOXL: 0 }, want: { SOXX: 0.55, SOXL: 0 },
