@@ -77,6 +77,9 @@ password = null; renderMaxfee();
 assert(maxFull === null && !/[$]|777|555|999/.test(box.innerHTML) && box.innerHTML.includes('1승 1패'), '잠긴 화면에 금액: ' + box.innerHTML);
 const broken = maxfeeHtml({ at: at(0), error: '기록 파일이 없음', n: null, win: null, loss: null, bad: null }, null, '', Date.now());
 assert(broken.includes('기록 파일이 없음') && !broken.includes('0/30') && maxfeeHtml({ ...maxfee, bad: 2 }, null, '', Date.now()).includes('못 읽은 줄 2개'), '못 읽음 표시');
+password = 'x'; maxMac = 'm'; maxFull = { pnl: 777, worst: -555 }; maxfee = { at: at(0), error: '기록 파일이 없음', n: null, win: null, loss: null, bad: null };
+renderMaxfee();
+assert(!/777|555/.test(box.innerHTML) && box.innerHTML.includes('기록 파일이 없음'), '못 읽었는데 예전 금액이 남음: ' + box.innerHTML);
 console.log('ok');
 """.replace("__BLOCK__", block)
 
