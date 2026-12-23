@@ -703,7 +703,7 @@
   @keyframes lg-bob { 50% { transform: translateY(-3px); } }
   @keyframes lg-flow { to { background-position-x: 16px; } }
   @media (prefers-reduced-motion: reduce) { .lg-g b, .lg-z span, .lg-s { animation: none !important; } }
-  .lg-row { cursor: pointer; }
+  .lg-row { cursor: pointer; } .lg-mine { background: var(--low-bg); } .lg-mine .pill { white-space: nowrap; font-size: 0.78rem; padding: 2px 6px; }
   .lg-row button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; min-height: 0; text-align: left; cursor: pointer; } .lg-row button i { font-style: normal; color: var(--muted); }
   .lg-row [aria-expanded="true"] i { display: inline-block; transform: rotate(180deg); }
   .lg-hold td { text-align: left; } .lg-hold .day { margin: 12px 14px 20px 10px; max-width: 460px; } .lg-hold .ord { grid-template-columns: 1fr auto; padding: 8px 12px; font-size: 0.85rem; } .lg-hold .ord .num { text-align: right; }
@@ -2322,6 +2322,7 @@
     const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
     const px = r => F ? ` <small class="muted">$${(F.gauge.trend.close * (1 + r)).toFixed(2)}</small>` : '';
 
+    const mine = r => F && r.player === 'combo_50_50_qtr';   // 실제로 쓰는 방식이라 잠금을 풀었을 때만 표시
     const groups = new Map();   // 선수·칸마다 한 줄
     j.actions.forEach((a, i) => { const k = `${a.name}${a.cell ? ` ${a.cell}` : ''}`; groups.set(k, [...(groups.get(k) || []), { ...a, f: F && F.actions[i] }]); });
     const acts = [...groups].map(([k, z]) => `<li><span>${esc(k)} <small class="muted">${esc(z[0].reason)}</small></span><span>${z.map(a =>
@@ -2332,11 +2333,12 @@
     const top = Math.max(...m.rank.map(a => Math.abs(m.scores[a])), 1e-9), s = j.slippage;
     return `<section class="card"><h2>모의 리그 순위 <small class="muted">${esc(j.startDay)} 종가부터</small></h2>
         <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">하루<small>어제 대비</small></th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
-        ${j.ranking.map((r, i) => `<tr class="lg-row" data-p="${esc(r.player || r.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(r.player || r.name)}">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)} <i aria-hidden="true">▾</i></button><small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
+        ${j.ranking.map((r, i) => `<tr class="lg-row${mine(r) ? ' lg-mine' : ''}" data-p="${esc(r.player || r.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(r.player || r.name)}">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)} <i aria-hidden="true">▾</i></button>${mine(r) ? ' <span class="pill ok">내 방식</span>' : ''}<small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
           <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
           <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
           <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
           <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr><tr class="lg-hold"${lgOpen.has(r.player || r.name) ? '' : ' hidden'}><td colspan="6">${holdHtml(lgHold, r.player || r.name, j.signalDay, DEMO ? lgHold && lgHold.full : password ? lgHoldFull : null)}</td></tr>`).join('')}</tbody></table></div>
+        ${j.ranking.some(mine) ? '<p class="src"><b>내 방식</b> = 실제 돈으로 굴리는 반반과 같은 규칙. 이 줄의 금액은 모의 돈이고, 실제 돈은 위의 실전 카드에 있어요</p>' : ''}
         <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
       <div id="lg-month"></div>
       <section class="card"><h2>오늘의 액션 <small class="muted">${opened ? '이미 지난 개장' : '다음 개장'} 한국 ${esc(j.nextOpenKst)}${j.nextEarlyClose ? ' · 새벽 3시 조기 마감' : ''}</small></h2>
