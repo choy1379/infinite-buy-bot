@@ -26,6 +26,7 @@ jobs:
       - run: python -X utf8 docs/dashboard/test_monthly.py   # 월말 결산: 계산, 공개분에 금액·실제 정보가 없는지
       - run: python -X utf8 docs/dashboard/test_maxfee.py    # 손 매매 카드: 기록 읽기, 공개분에 금액이 없는지
       - run: python -X utf8 docs/dashboard/test_krlab.py     # 국장 모의 카드: 공개분에 체결가·수량이 없는지
+      - run: python -X utf8 docs/dashboard/test_holdings.py  # 순위표 보유 종목 칸: 계산, 공개분에 금액이 없는지
       - name: 테스트
         shell: pwsh
         env:

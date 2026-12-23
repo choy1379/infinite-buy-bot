@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
-block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0)
+block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0)
 
 JS = r"""
 const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
@@ -96,6 +96,10 @@ const krDay = d => krlabHtml(krlab, null, '', Date.parse(d + 'T10:00:00+09:00'))
 assert(krDay('2000-01-03').includes('오늘 거래 없음') && krDay('2000-01-03').includes('갭 +0.55%'), '안 산 이유');
 assert(krDay('2000-01-04').includes('판단 기록이 아직 없') && !krDay('2000-01-04').includes('오늘 거래 없음'), '판단 전·휴장 표시');
 assert(krDay('2000-01-03').includes('갭 1%부터: 못 읽음'), '다른 규칙 오류 표시');
+// 순위표 보유 칸: 값이 없으면 0 이 아니라 '자료 없음'
+const held = { date: '2000-01-03', players: { p: [{ symbol: 'AAA', ret: .0123 }, { symbol: 'BBB', ret: null }], q: [] } };
+assert(holdHtml(held, 'p').includes('1.23%') && holdHtml(held, 'p').includes('자료 없음') && !holdHtml(held, 'p').includes('0.00%'), '보유 칸');
+assert(holdHtml(held, 'q').includes('지금 든 종목이 없어요') && holdHtml(null, 'p').includes('자료 없음') && !holdHtml(held, 'p').includes('$'), '빈 보유 칸');
 console.log('ok');
 """.replace("__BLOCK__", block)
 

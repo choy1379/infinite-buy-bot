@@ -8,6 +8,15 @@
     if (!(now <= Date.parse(j.staleAfter))) return `${j.signalDay} 종가 뒤로 새 브리핑이 안 들어왔어요. 아래는 지난 값이에요.`;
     return fail ? `방금 새로 받기에 실패했어요 (${fail}). 아래는 마지막으로 받은 값이에요.` : '';
   }
+  // 순위표 줄을 누르면 펼쳐지는 보유 종목 칸 (docs/dashboard/holdings.py 가 holdings-data 브랜치에 올림, % 만)
+  let lgHold = null; const lgOpen = new Set();
+  function holdHtml(h, key) {
+    const list = h && h.players && h.players[key];
+    if (!list) return '<small class="muted">자료 없음</small>';
+    const ret = v => v == null ? '<small class="muted">자료 없음</small>' : `<span class="${sign(v)}">${pct(v)}</span>`;
+    return `${list.length ? `<ul>${list.map(x => `<li><span><b>${esc(x.symbol)}</b> <small class="muted">${esc(CB_NAME[x.symbol] || '')}</small></span><span class="mono">${ret(x.ret)}</span></li>`).join('')}</ul>` : '<p style="margin:0">지금 든 종목이 없어요</p>'}
+      <small class="muted">${esc(md(h.date))} 종가 ÷ 평균 매수가 (가상 체결, 수수료·배당 제외)</small>`;
+  }
   function leagueHtml(j, F, now) {   // F = 잠금 해제한 원본 브리핑 (잠겨 있으면 null)
     const g = j.gauge, t = g.trend, m = g.macro, u = g.uup, q = g.quarter;
     const p1 = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`, pp = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)}%p`, bp = v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}bp`;
@@ -27,11 +36,11 @@
     const top = Math.max(...m.rank.map(a => Math.abs(m.scores[a])), 1e-9), s = j.slippage;
     return `<section class="card"><h2>모의 리그 순위 <small class="muted">${esc(j.startDay)} 종가부터</small></h2>
         <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">하루<small>어제 대비</small></th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
-        ${j.ranking.map((r, i) => `<tr><th scope="row">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)}<small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
+        ${j.ranking.map((r, i) => `<tr class="lg-row" data-p="${esc(r.player || r.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(r.player || r.name)}">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)} <i aria-hidden="true">▾</i></button><small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
           <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
           <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
           <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
-          <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr>`).join('')}</tbody></table></div>
+          <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr><tr class="lg-hold"${lgOpen.has(r.player || r.name) ? '' : ' hidden'}><td colspan="6">${holdHtml(lgHold, r.player || r.name)}</td></tr>`).join('')}</tbody></table></div>
         <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
       <div id="lg-month"></div>
       <section class="card"><h2>오늘의 액션 <small class="muted">${opened ? '이미 지난 개장' : '다음 개장'} 한국 ${esc(j.nextOpenKst)}${j.nextEarlyClose ? ' · 새벽 3시 조기 마감' : ''}</small></h2>
@@ -200,11 +209,23 @@
     renderOffice();
     el('lg-main').innerHTML = leaguePage(league, league && leagueFull && leagueFull.at === league.at ? leagueFull : null, leagueFail, Date.now());
     renderMonth();   // 순위표 아래 월말 결산 (39-month.js)
+    el('lg-main').onclick = ev => {
+      const tr = ev.target.closest('tr.lg-row');
+      if (!tr) return;
+      const key = tr.dataset.p, open = !lgOpen.has(key);
+      lgOpen[open ? 'add' : 'delete'](key);
+      tr.nextElementSibling.hidden = !open;
+      tr.querySelector('button').setAttribute('aria-expanded', open);
+    };
   }
   async function loadLeague() {
     loadMonth();
-    if (DEMO) league = league || demoLeague();
-    else try {
+    if (DEMO) { league = league || demoLeague(); lgHold = demoHold(); }
+    if (!DEMO) try {
+      const r = await fetch(`${source('holdings-data', 'holdings.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (r.ok) lgHold = await r.json();
+    } catch (e) {}   // 못 받으면 마지막 것 (날짜가 칸에 적혀 있음), 처음이면 '자료 없음'
+    if (!DEMO) try {
       const r = await fetch(`${source('league-data', 'league.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error(r.status === 404 ? '파일 없음' : `HTTP ${r.status}`);
       league = await r.json(); leagueFail = '';
@@ -221,6 +242,11 @@
     return { at: at(-.1), started: true, signalDay: '2027-02-26', openAt: at(12), closeAt: at(18.5), staleAfter: at(20), sheet: '(데모) 2027-02-26 종가 기준 → 2027-03-01 개장\n매도: GLD 11주 → 매수: QQQ 7주', ban: '', warn: [],
       orders: [{ symbol: 'GLD', side: 'sell', qty: 11 }, { symbol: 'QQQ', side: 'buy', qty: 7 }], nextSignal: '2027-03-12', nextIn: 10, fills: 5, lastFill: { date: '2027-02-16', symbol: 'UUP', side: 'buy', qty: 90 },
       sleeves: [{ cash: 111, cashWeight: .01, rows: [row('SOXX', 33, .78, .79), row('SGOV', 22, .21, .21)] }, { cash: 222, cashWeight: .02, rows: [row('QQQ', 0, 0, .5), row('GLD', 11, .49, 0), row('UUP', 90, .49, .5)] }] };
+  }
+  function demoHold() {   // 지어낸 숫자
+    const H = (...z) => z.map(([symbol, ret]) => ({ symbol, ret }));
+    return { date: '2027-02-26', players: { '① 추세·변동성형': H(['SOXX', .041], ['SGOV', .002]), 'BM1 SOXX 50%+SGOV': H(['SOXX', .041], ['SGOV', .002]), '①+② 분기 50:50': H(['SOXX', .041], ['QQQ', -.012], ['UUP', .006], ['SGOV', null]),
+      'BM2 QQQ 100%': H(['QQQ', -.012]), '② 안전판(UUP 없음)': H(['SGOV', .002], ['QQQ', -.012]), '② 자산배분형 원형': H() } };
   }
   function demoLeague() {
     const at = h => new Date(Date.now() + h * 36e5).toISOString(), P = (name, ret, dd, mdd, weight, fills, riskFills) => ({ name, ret, dayRet: ret / 20, dd, mdd, weight, cash: .01, vsBm1: ret - .021, vsBm2: ret - .012, fills, riskFills });
