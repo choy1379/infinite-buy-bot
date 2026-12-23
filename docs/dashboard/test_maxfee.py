@@ -61,6 +61,8 @@ class MaxFeeTest(unittest.TestCase):
         self.assertEqual(sec["today"], dict(deal=dict(sym="SOXL", state="held", qty=77, buy="$88.88", at="01:00")))
         for hidden in ("77", "88.88", "held", "state"):
             self.assertNotIn(hidden, raw)
+        ok, bad = ("23:29", "open SOXX 프리장 -1.245%"), "{} 시세 실패: 조건을 판단하지 않음"
+        self.assertEqual([go(day, *z)[1]["today"]["fail"] for z in ([ok, ("23:30", bad.format("open"))], [ok, ("00:50", bad.format("buy"))], [("23:30", bad.format("open"))])], [False, True, True])
         buy = ("23:31", "SOXS 77주 매수 완료 | 산 가격 $88.88 · 총 $1")
         sold = go(day, buy, ("23:40", "SOXS 손절: 산 값보다 5% 넘게 내려 지금 팝니다 | 글"), ("23:41", "SOXS 전량 매도 완료 | 판 가격 $1 · 산 가격 $2 · 77주 / 실현 손익 -$1,234.50 (-5.10%, 글)"))[2]["today"]["deal"]
         self.assertEqual((sold["state"], sold["gain"], sold["at"]), ("sold", -1234.5, "23:41"))

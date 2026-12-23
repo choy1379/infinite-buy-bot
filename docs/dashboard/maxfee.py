@@ -110,8 +110,8 @@ def today(path, now):
             continue
         elif x := re.match(r"(open|buy) SOXX 프리장 ([+-][\d.]+)%", s):
             pub.update(slot=x[1], drop=float(x[2]), fail=False)
-        elif re.match(r"(open|buy) 시세 실패", s):
-            pub["fail"] = True
+        elif x := re.match(r"(open|buy) 시세 실패", s):
+            pub["fail"] = pub["fail"] or x[1] != pub["slot"]       # 같은 확인을 이미 했으면 다시 받다 실패한 것은 괜찮다
         elif re.match(r"SOX[LS] 지난 매매 정리", s):
             deal = None if deal and deal.get("old") else deal
         elif x := re.match(r"(SOX[LS]) (\d+)주 매수 완료 \| 산 가격 (\$[\d,.]+)", s):
