@@ -98,8 +98,9 @@ assert(krDay('2000-01-04').includes('판단 기록이 아직 없') && !krDay('20
 assert(krDay('2000-01-03').includes('갭 1%부터: 못 읽음'), '다른 규칙 오류 표시');
 // 순위표 보유 칸: 값이 없으면 0 이 아니라 '자료 없음'
 const held = { date: '2000-01-03', players: { p: [{ symbol: 'AAA', ret: .0123 }, { symbol: 'BBB', ret: null }], q: [] } };
-assert(holdHtml(held, 'p').includes('1.23%') && holdHtml(held, 'p').includes('자료 없음') && !holdHtml(held, 'p').includes('0.00%'), '보유 칸');
-assert(holdHtml(held, 'q').includes('지금 든 종목이 없어요') && holdHtml(null, 'p').includes('자료 없음') && !holdHtml(held, 'p').includes('$'), '빈 보유 칸');
+assert(holdHtml(held, 'p', '2000-01-03').includes('1.23%') && holdHtml(held, 'p', '2000-01-03').includes('자료 없음') && !holdHtml(held, 'p', '2000-01-03').includes('0.00%'), '보유 칸');
+assert(holdHtml(held, 'q', '2000-01-03').includes('지금 든 종목이 없어요') && holdHtml(null, 'p', '2000-01-03').includes('자료 없음') && !holdHtml(held, 'p', '2000-01-03').includes('$'), '빈 보유 칸');
+assert(holdHtml(held, 'p', '2000-01-04').includes('날짜가 달라요') && !holdHtml(held, 'p', '2000-01-03').includes('날짜가 달라요'), '날짜 어긋남 표시');
 console.log('ok');
 """.replace("__BLOCK__", block)
 

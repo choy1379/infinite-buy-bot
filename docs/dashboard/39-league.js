@@ -10,11 +10,11 @@
   }
   // 순위표 줄을 누르면 펼쳐지는 보유 종목 칸 (docs/dashboard/holdings.py 가 holdings-data 브랜치에 올림, % 만)
   let lgHold = null; const lgOpen = new Set();
-  function holdHtml(h, key) {
+  function holdHtml(h, key, day) {
     const list = h && h.players && h.players[key];
     if (!list) return '<small class="muted">자료 없음</small>';
     const ret = v => v == null ? '<small class="muted">자료 없음</small>' : `<span class="${sign(v)}">${pct(v)}</span>`;
-    return `${list.length ? `<ul>${list.map(x => `<li><span><b>${esc(x.symbol)}</b> <small class="muted">${esc(CB_NAME[x.symbol] || '')}</small></span><span class="mono">${ret(x.ret)}</span></li>`).join('')}</ul>` : '<p style="margin:0">지금 든 종목이 없어요</p>'}
+    return `${h.date !== day ? `<p class="down" style="margin:0 0 4px">⚠ 순위표(${esc(md(day))})와 날짜가 달라요 (갱신 전 자료)</p>` : ''}${list.length ? `<ul>${list.map(x => `<li><span><b>${esc(x.symbol)}</b> <small class="muted">${esc(CB_NAME[x.symbol] || '')}</small></span><span class="mono">${ret(x.ret)}</span></li>`).join('')}</ul>` : '<p style="margin:0">지금 든 종목이 없어요</p>'}
       <small class="muted">${esc(md(h.date))} 종가 ÷ 평균 매수가 (가상 체결, 수수료·배당 제외)</small>`;
   }
   function leagueHtml(j, F, now) {   // F = 잠금 해제한 원본 브리핑 (잠겨 있으면 null)
@@ -40,7 +40,7 @@
           <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
           <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
           <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
-          <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr><tr class="lg-hold"${lgOpen.has(r.player || r.name) ? '' : ' hidden'}><td colspan="6">${holdHtml(lgHold, r.player || r.name)}</td></tr>`).join('')}</tbody></table></div>
+          <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr><tr class="lg-hold"${lgOpen.has(r.player || r.name) ? '' : ' hidden'}><td colspan="6">${holdHtml(lgHold, r.player || r.name, j.signalDay)}</td></tr>`).join('')}</tbody></table></div>
         <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
       <div id="lg-month"></div>
       <section class="card"><h2>오늘의 액션 <small class="muted">${opened ? '이미 지난 개장' : '다음 개장'} 한국 ${esc(j.nextOpenKst)}${j.nextEarlyClose ? ' · 새벽 3시 조기 마감' : ''}</small></h2>
@@ -218,14 +218,19 @@
       tr.querySelector('button').setAttribute('aria-expanded', open);
     };
   }
-  async function loadLeague() {
-    loadMonth();
-    if (DEMO) { league = league || demoLeague(); lgHold = demoHold(); }
-    if (!DEMO) try {
+  async function loadHold() {
+    if (DEMO) lgHold = demoHold();
+    else try {
       const r = await fetch(`${source('holdings-data', 'holdings.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (r.ok) lgHold = await r.json();
     } catch (e) {}   // 못 받으면 마지막 것 (날짜가 칸에 적혀 있음), 처음이면 '자료 없음'
-    if (!DEMO) try {
+    if (league) renderLeague();
+  }
+  async function loadLeague() {
+    loadMonth();
+    loadHold();   // 기다리지 않음: 늦어도 순위표·실전 카드는 먼저
+    if (DEMO) league = league || demoLeague();
+    else try {
       const r = await fetch(`${source('league-data', 'league.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error(r.status === 404 ? '파일 없음' : `HTTP ${r.status}`);
       league = await r.json(); leagueFail = '';

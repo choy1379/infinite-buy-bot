@@ -24,7 +24,7 @@
   .lg-row button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; min-height: 0; text-align: left; cursor: pointer; } .lg-row button i { font-style: normal; color: var(--muted); }
   .lg-row [aria-expanded="true"] i { display: inline-block; transform: rotate(180deg); }
   .lg-hold td { background: var(--soft); text-align: left; } .lg-hold ul { list-style: none; margin: 0 0 4px; padding: 0; max-width: 360px; } .lg-hold li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
-  .lg-hold td small { display: inline; }
+  .lg-r .lg-hold small { display: inline; }
   .lg-r th small, .lg-r td small { display: block; color: var(--muted); font-weight: 400; font-size: 0.8rem; }
   .lg-r tbody th { color: var(--ink); overflow-wrap: anywhere; } .lg-r .num { white-space: nowrap; } .lg-r thead small { white-space: normal; }
   @media (max-width: 480px) { #tabbar button { padding-inline: 8px; white-space: nowrap; } }   /* 탭 5개(회의실 포함)가 390px 한 줄에 */
