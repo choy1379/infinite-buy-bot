@@ -1,21 +1,28 @@
-"""'MAX 구독료 벌기' 카드: 손으로 한 SOXL 매매 기록을 읽어 대시보드에 올린다. 주문 기능 없음, 기록 파일은 읽기만.
+"""'MAX 구독료 벌기' 카드: SOXL·SOXS 당일매매의 오늘 상황과 성적을 대시보드에 올린다. 주문 기능 없음, 읽기만.
 
 py -3 -B docs/dashboard/maxfee.py     (예약 dashboard-cards: 10분마다. 등록은 cards-task.ps1, 기록은 state/cards.log)
 
-공개분은 횟수·승패만. 금액(누적 손익, 보유 중 최대 손실, 1회 예산)은 암호문(secret)에만 들어간다. %도 금액이 역산돼 안 올린다.
+공개분은 횟수·승패와 SOXX 등락률(시세)만. 금액·보유·매매 진행은 암호문(secret)에만 들어간다. 매매 %도 금액이 역산돼 안 올린다.
+오늘 상황은 alert.log 에서만 읽는다: state.json·trades/*.json 은 매매 프로그램이 재시도 없이 바꿔치기해서, 여기서 열고 있으면 주문 도중 저장이 실패한다.
 tools/ 가 아니라 여기 두는 이유: docs/ 밖이 바뀌면 서버 자동 배포가 봇을 재시작한다."""
 import datetime as dt
 import json
 import re
+import shutil
 import sys
+import tempfile
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.dont_write_bytecode = True
 
-JOURNAL = Path(r"C:\mode\soxl-drop-alert\매매기록.md")
+DESK = Path(r"C:\mode\soxl-drop-alert")
+JOURNAL, LOG = DESK / "매매기록.md", DESK / "alert.log"
 BRANCH, FILE = "maxfee-data", "maxfee.json"
+OPEN = ("held", "stop", "left", "unknown")       # 아직 들고 있을 수 있는 상태
+NY, KST = ZoneInfo("America/New_York"), ZoneInfo("Asia/Seoul")
 MONEY = re.compile(r"([+\-−]?)\$([\d,]+(?:\.\d+)?)")
 
 
@@ -60,16 +67,85 @@ def parse(path=JOURNAL):
             losses.append(min(money(worst), 0.0))
         else:
             unknown += 1
-    budget = re.search(r"한 번에 (\$[\d,]+) 이내", text)
     public = dict(error=None, n=len(pnl), win=sum(x > 0 for x in pnl), loss=sum(x < 0 for x in pnl), bad=bad)
-    return public, dict(pnl=round(sum(pnl), 2) if pnl else None, worst=min(losses, default=None), noWorst=unknown, budget=budget and budget[1])
+    return public, dict(pnl=round(sum(pnl), 2) if pnl else None, worst=min(losses, default=None), noWorst=unknown)
 
 
-def pack(path, now, password, encrypt):
-    public, secret = parse(path)
-    doc = dict(at=now.isoformat(timespec="seconds"), **public)
-    if secret is not None:      # 길이를 맞춰 암호문 길이로 자릿수가 안 드러나게
-        doc["secret"] = encrypt(password, json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(512))
+def both(path):
+    """SOXS 성적과 두 종목이 같이 굴리는 돈. 매매 프로그램의 계산을 그대로 쓴다. 못 읽으면 None."""
+    try:
+        sys.path.insert(0, str(DESK))
+        import drop_alert as A
+        good, bad = A.read_trades(path, soxs=True)
+        gain = [g[4] for g in good]
+        soxs = dict(n=len(gain), win=sum(x > 0 for x in gain), loss=sum(x < 0 for x in gain), bad=bad)
+    except Exception:  # noqa: BLE001
+        return None, None, None
+    try:
+        pot = float(A.pot("실제", path))
+    except Exception:  # noqa: BLE001  못 읽은 줄이 있으면 매매 프로그램도 금액을 안 믿는다
+        pot = None
+    return soxs, round(sum(gain), 2), pot
+
+
+def today(path, now):
+    """(공개: 뉴욕 날짜·SOXX 등락률·한국 시각들, 잠글 것: 매매 진행). 로그에 하루 시작이 없으면 (None, None)."""
+    pub = deal = None
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None, None
+    for line in lines:
+        m = re.match(r"\d{4}-\d\d-\d\d (\d\d:\d\d):\S+ [A-Z]+ (.*)", line)
+        if not m:
+            continue
+        at, s = m.groups()
+        if x := re.match(r"(\d{4}-\d\d-\d\d) (시작|건너뜀.*)", s):
+            ny = lambda h, mi: dt.datetime.combine(dt.date.fromisoformat(x[1]), dt.time(h, mi), NY)
+            kst = lambda h, mi: f"{ny(h, mi).astimezone(KST):%H:%M}"
+            pub = dict(day=x[1], skip=x[2].startswith("건너뜀"), slot=None, drop=None, fail=False, check=kst(9, 29), soxs=kst(9, 31), again=kst(10, 50), soxl=kst(11, 0),
+                       past=x[1] != f"{now.astimezone(NY):%Y-%m-%d}", late=now > ny(11, 5))
+            deal = {**deal, "old": True} if deal and deal.get("state") in OPEN else None       # 못 판 채 날이 바뀌면 계속 보여 준다
+        elif not pub:
+            continue
+        elif x := re.match(r"(open|buy) SOXX 프리장 ([+-][\d.]+)%", s):
+            pub.update(slot=x[1], drop=float(x[2]), fail=False)
+        elif re.match(r"(open|buy) 시세 실패", s):
+            pub["fail"] = True
+        elif re.match(r"SOX[LS] 지난 매매 정리", s):
+            deal = None if deal and deal.get("old") else deal
+        elif x := re.match(r"(SOX[LS]) (\d+)주 매수 완료 \| 산 가격 (\$[\d,.]+)", s):
+            deal = dict(sym=x[1], state="held", qty=int(x[2]), buy=x[3], at=at)
+        elif x := re.match(r"(SOX[LS]) (안 샀음|0주 체결|판 것 없음|매수 결과 확인|손절:|전량 매도 완료|⚠️ \d+주 못 팖)", s):
+            state = {"안": "none", "0": "none", "판": "none", "매": "unknown", "손": "stop", "전": "sold", "⚠": "left"}[x[2][0]]
+            deal = {**(deal or {}), "sym": x[1], "state": state, "at": at}
+            deal.pop("error", None)
+            if g := re.search(r"실현 손익 (-?\$[\d,.]+)", s):
+                deal["gain"] = money(MONEY.match(g[1]))
+        elif re.match(r"실제 (매수|매수 확인|매도|손절) 실패", s):
+            deal = {**(deal or {}), "error": True}
+    if pub and pub["past"] and deal and deal.get("state") in OPEN:       # 그 뒤로 프로그램이 안 돌았음
+        deal["old"] = True
+    return pub, dict(deal=deal)
+
+
+def pack(path, now, password, encrypt, log=LOG):
+    with tempfile.TemporaryDirectory() as d:        # 원본은 한 번만 잠깐 연다 (매매 프로그램이 바꿔치기하는 파일)
+        snap = Path(d) / path.name
+        try:
+            shutil.copyfile(path, snap)
+        except OSError:
+            pass
+        public, secret = parse(snap)
+        soxs, soxs_pnl, pot = both(snap)
+    day, deal = today(log, now)
+    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day)
+    if secret is not None:      # 길이를 맞춰 암호문 길이로 자릿수·보유 여부가 안 드러나게
+        secret |= dict(soxsPnl=soxs_pnl, pot=pot, today=deal)
+        plain = json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(1024)
+        if len(plain) > 1024:
+            raise ValueError("잠글 내용이 1024바이트를 넘음")
+        doc["secret"] = encrypt(password, plain)
     return json.dumps(doc, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 

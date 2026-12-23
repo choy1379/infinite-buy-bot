@@ -10,7 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import maxfee as M  # noqa: E402
 
-HEAD = """조건: 뉴욕 11:00 매수 → 14:00 매도, 한 번에 $4,321 이내.
+HEAD = """조건: 뉴욕 11:00 매수 → 14:00 매도, 아래 돈 안에서만.
 
 ## 매매 표
 
@@ -24,24 +24,56 @@ def row(day, gain, low):
 
 
 class MaxFeeTest(unittest.TestCase):
-    def read(self, body):
+    def read(self, body, log="", now=dt.datetime(2027, 1, 4, 17, tzinfo=dt.timezone.utc)):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "a.md"
             p.write_text(body, encoding="utf-8")
+            (Path(d) / "a.log").write_text(log, encoding="utf-8")
             seen = {}
             enc = lambda pw, plain: seen.update(plain=plain) or {"data": "x"}
-            raw = M.pack(p, dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc), "pw", enc).decode("utf-8")
+            raw = M.pack(p, now, "pw", enc, Path(d) / "a.log").decode("utf-8")
             return raw, json.loads(raw), json.loads(seen["plain"]) if seen else None
 
     def test_parse_and_public(self):
         body = HEAD + row("2027-01-04", "+$1,111.11", "-$222.22 (-2.3%)") + row("2027-01-05", "-$333.33", "기록 없음") + row("2027-01-06", "$0.00", "+$5.00") \
             + row("2027-01-07", "기록 없음", "-$999.99") + row("2027-13-07", "+$444.44", "-$1") + "| 2027-01-08 | 칸 모자람 |\n\n뒤의 글\n"
         raw, pub, sec = self.read(body)
-        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "secret"})
+        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "secret"})
         self.assertEqual((pub["n"], pub["win"], pub["loss"], pub["bad"], pub["error"]), (3, 1, 1, 3, None))
-        self.assertEqual(sec, dict(pnl=777.78, worst=-222.22, noWorst=1, budget="$4,321"))
-        for money in ("$", "1111", "1,111", "222.22", "333.33", "777.78", "4,321", "4321"):
+        self.assertEqual({k: sec[k] for k in ("pnl", "worst", "noWorst")}, dict(pnl=777.78, worst=-222.22, noWorst=1))
+        for money in ("$", "1111", "1,111", "222.22", "333.33", "777.78"):
             self.assertNotIn(money, raw)
+
+    @unittest.skipUnless((M.DESK / "drop_alert.py").exists(), "매매 프로그램이 이 PC 에만 있음")
+    def test_soxs_and_pot(self):
+        cells = "| 2027-01-0{} | 2027-01-0{} | +4.5% | 23:31 | 00:00 | 7주 | $9.00 | $9.99 | $0.10 | {} | +1.00% |{} 메모 |\n"
+        body = "## SOXS 시험 매매\n\n| 한국 날짜 | SOXS 순손익 |\n|---|---|\n" + cells.format(5, 4, "-$11.11", "") + "\n" + HEAD
+        _, pub, sec = self.read(body)
+        self.assertEqual((pub["n"], pub["soxs"]), (0, dict(n=1, win=0, loss=1, bad=0)))
+        self.assertEqual((sec["soxsPnl"], sec["pot"]), (-11.11, 1048.44))
+
+    def test_today(self):
+        L = lambda t, s: f"2027-01-04 {t}:00,123 INFO {s}\n"
+        go = lambda *a: self.read(HEAD, "".join(L(*x) for x in a))
+        day = ("22:25", "2027-01-04 시작")
+        raw, pub, sec = go(day, ("23:29", "open SOXX 프리장 -4.567%"), ("00:50", "buy SOXX 프리장 -4.600%"), ("01:00", "SOXL 77주 매수 완료 | 산 가격 $88.88 · 총 $1 · 수수료 $1"))
+        self.assertEqual((pub["today"]["slot"], pub["today"]["drop"], pub["today"]["soxl"], pub["today"]["soxs"]), ("buy", -4.6, "01:00", "23:31"))
+        self.assertEqual(sec["today"], dict(deal=dict(sym="SOXL", state="held", qty=77, buy="$88.88", at="01:00")))
+        for hidden in ("77", "88.88", "held", "state"):
+            self.assertNotIn(hidden, raw)
+        buy = ("23:31", "SOXS 77주 매수 완료 | 산 가격 $88.88 · 총 $1")
+        sold = go(day, buy, ("23:40", "SOXS 손절: 산 값보다 5% 넘게 내려 지금 팝니다 | 글"), ("23:41", "SOXS 전량 매도 완료 | 판 가격 $1 · 산 가격 $2 · 77주 / 실현 손익 -$1,234.50 (-5.10%, 글)"))[2]["today"]["deal"]
+        self.assertEqual((sold["state"], sold["gain"], sold["at"]), ("sold", -1234.5, "23:41"))
+        nxt = ("22:25", "2027-01-05 시작")
+        self.assertEqual(go(day, buy, nxt)[2]["today"], dict(deal=dict(sym="SOXS", state="held", qty=77, buy="$88.88", at="23:31", old=True)))     # 어제 산 것을 판 기록이 없음
+        self.assertFalse(go(day, buy, nxt, ("22:26", "SOXS 지난 매매 정리: 글 | 글"))[2]["today"]["deal"])
+        self.assertEqual(go(day, ("23:31", "SOXS ⚠️ 3주 못 팖, 5분마다 다시 시도 | 글"))[2]["today"]["deal"]["state"], "left")
+        self.assertTrue(go(day, ("01:00", "실제 매수 실패"))[2]["today"]["deal"]["error"])
+        self.assertNotIn("error", go(day, ("01:00", "실제 매수 실패"), ("01:01", "SOXL 안 샀음 | 글"))[2]["today"]["deal"])
+        for now, past, late, old in ((dt.datetime(2027, 1, 4, 15, tzinfo=dt.timezone.utc), False, False, None), (dt.datetime(2027, 1, 5, 15, tzinfo=dt.timezone.utc), True, True, True)):
+            _, pub, sec = self.read(HEAD, L(*day) + L(*buy), now)
+            self.assertEqual((pub["today"]["past"], pub["today"]["late"], sec["today"]["deal"].get("old")), (past, late, old))
+        self.assertEqual((go()[1]["today"], go(("22:25", "2027-07-05 건너뜀 (휴장일)"))[1]["today"]["skip"], go(("22:25", "2027-07-06 시작"))[1]["today"]["soxl"]), (None, True, "00:00"))
 
     def test_empty(self):
         _, pub, sec = self.read(HEAD)

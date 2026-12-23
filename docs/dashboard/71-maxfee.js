@@ -1,18 +1,28 @@
-  // ---- MAX 구독료 벌기 (실제 돈, 손으로 주문): docs/dashboard/maxfee.py 가 maxfee-data 브랜치에 올림.
-  //      공개분은 횟수·승패만. 금액은 암호문(secret)이라 무한매수 탭에서 잠금 해제했을 때만
+  // ---- MAX 구독료 벌기 (SOXL·SOXS 당일매매, 실제 돈, 자동 주문): docs/dashboard/maxfee.py 가 maxfee-data 브랜치에 올림.
+  //      공개분은 횟수·승패·SOXX 등락률만. 금액·보유는 암호문(secret)이라 무한매수 탭에서 잠금 해제했을 때만
   let maxfee = null, maxFull = null, maxMac = null, maxFail = '';
   function maxfeeHtml(m, s, fail, now) {
-    const head = '<h2>MAX 구독료 벌기 <span class="pill warn">실전</span></h2>';
+    const head = '<h2>MAX 구독료 벌기 <span class="pill warn">실전</span> <small class="muted">SOXL·SOXS 당일매매</small></h2>';
     if (!m) return `<section class="card">${head}<p class="muted" style="margin:0">${fail ? `기록을 못 받았어요 (${esc(fail)})` : '불러오는 중…'}</p></section>`;
-    const warn = [m.error, m.bad ? `못 읽은 줄 ${num(m.bad)}개 (아래 숫자에서 빠졌어요)` : '',
-      now - Date.parse(m.at) > 864e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '', fail ? `새로 받기 실패 (${fail})` : ''].filter(Boolean);
+    const x = m.soxs, d = m.today, p = s && s.today, deal = p && p.deal, bad = num(m.bad || 0) + num(x && x.bad || 0);
+    const warn = [m.error, bad ? `못 읽은 줄 ${bad}개 (아래 숫자에서 빠졌어요)` : '', deal && deal.old ? '지난 매매를 판 기록이 없어요. 토스 앱에서 보유를 확인하세요' : '',
+      deal && (deal.error || deal.state === 'left' || deal.state === 'unknown') ? '주문이 깔끔히 안 끝났어요. 토스 앱에서 보유와 주문을 확인하세요' : '',
+      now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '', fail ? `새로 받기 실패 (${fail})` : ''].filter(Boolean);
     const usd = v => v == null ? '–' : `<span class="${sign(v)}">${v < 0 ? '-' : v > 0 ? '+' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>`;
     const locked = m.n == null ? '–' : `<small class="muted">${password ? '금액을 아직 못 풀었어요' : '잠금 해제하면 보여요'}</small>`;
     const cell = (k, v) => `<div><dt>${k}</dt><dd class="mono">${v}</dd></div>`;
+    const score = (r, pnl) => !r || r.n == null ? '확인 못 함' : `${num(r.n)}/30번 · ${num(r.win)}승 ${num(r.loss)}패${r.n - r.win - r.loss ? ` ${num(r.n - r.win - r.loss)}무` : ''}${s ? ` · ${usd(pnl)}` : ''}`;
+    const move = d && d.drop != null ? `SOXX <b class="${sign(d.drop)}">${d.drop > 0 ? '+' : ''}${num(d.drop).toFixed(2)}%</b> · ` : '';
+    const soxl = d && d.drop > -7 && d.drop <= -4;
+    const plan = !d ? '확인 못 함' : d.skip ? '쉬는 날' : d.fail && d.slot !== 'buy' ? `${move}시세를 못 받아 판단 못 함` : d.drop == null ? d.late ? '확인한 기록이 없어요' : `아직 확인 전 (한국 ${esc(d.check)}에 확인)`
+      : move + (d.slot === 'open' ? (d.drop >= 4 ? `SOXS 사는 날 (${esc(d.soxs)})` : `${soxl ? 'SOXL 후보' : '조건 아님'}${d.late ? '' : ` (${esc(d.again)}에 다시 확인)`}`) : soxl ? `SOXL 사는 날 (${esc(d.soxl)})` : '조건 아님, 안 사요');
+    const now1 = !s ? locked : !p ? '확인 못 함' : !deal || !deal.state ? '산 것 없음'
+      : `${esc(deal.sym)} ${{ held: `보유 중 · ${num(deal.qty)}주, 산 값 ${esc(deal.buy)}`, stop: '손절 중', left: '덜 팔림', unknown: '매수 확인 중', none: '안 샀음', sold: `다 팔았음 · ${usd(deal.gain)}` }[deal.state] || ''} <small class="muted">${esc(deal.at)}</small>`;
     return `<section class="card">${head}${warn.map(t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`).join('')}
-      <dl class="kv">${cell('횟수', m.n == null ? '–' : `${num(m.n)}/30번`)}${cell('승패', m.n == null ? '–' : `${num(m.win)}승 ${num(m.loss)}패${m.n - m.win - m.loss ? ` ${num(m.n - m.win - m.loss)}무` : ''}`)}
-        ${cell('누적 손익', s ? usd(s.pnl) : locked)}${cell('보유 중 최대 손실', s ? (s.worst == null ? '기록 없음' : usd(s.worst)) + (s.noWorst && s.worst != null ? ` <small class="muted">${num(s.noWorst)}번 기록 없음</small>` : '') : locked)}</dl>
-      <p class="src">SOXX 프리장 -4~-7%인 날 SOXL${s && s.budget ? `, ${esc(s.budget)}` : ''}, 한국 01:00 매수 → 04:00 매도, 주문은 손으로</p></section>`;
+      <dl class="kv" style="grid-template-columns:minmax(0,1fr)">${cell(d ? `${d.past ? '지난' : '오늘'} 조건 <small class="muted">${esc(d.day.slice(5))}</small>` : '조건', plan)}${cell('매매', now1)}
+        ${cell('SOXL 성적', score(m, s && s.pnl))}${cell('SOXS 성적', score(x, s && s.soxsPnl))}
+        ${cell('굴리는 돈', s ? (s.pot == null ? '확인 못 함' : `$${s.pot.toLocaleString('en-US', { minimumFractionDigits: 2 })}`) : locked)}${cell('SOXL 보유 중 최대 손실', s ? (s.worst == null ? '기록 없음' : usd(s.worst)) + (s.noWorst && s.worst != null ? ` <small class="muted">${num(s.noWorst)}번 기록 없음</small>` : '') : locked)}</dl>
+      <p class="src">개장 전 SOXX가 +4% 이상이면 SOXS${d && !d.skip ? ` (${esc(d.soxs)})` : ''}, -4~-7%면 SOXL${d && !d.skip ? ` (${esc(d.soxl)})` : ''}. 주문은 자동 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요</p></section>`;
   }
   function renderMaxfee() {
     const box = el('dt-max');
@@ -35,5 +45,7 @@
     renderMaxfee();
   }
   function demoMaxfee() {   // 지어낸 숫자 (실제 계좌와 무관)
-    return { open: { at: new Date().toISOString(), error: null, n: 4, win: 3, loss: 1, bad: 0 }, money: { pnl: 12.34, worst: -45.67, noWorst: 1, budget: '$500' } };
+    return { open: { at: new Date().toISOString(), error: null, n: 4, win: 3, loss: 1, bad: 0, soxs: { n: 1, win: 0, loss: 1, bad: 0 },
+        today: { day: '2027-03-01', skip: false, slot: 'buy', drop: -4.56, fail: false, check: '23:29', soxs: '23:31', again: '00:50', soxl: '01:00', past: false, late: true } },
+      money: { pnl: 12.34, worst: -45.67, noWorst: 1, soxsPnl: -7.89, pot: 504.45, today: { deal: { sym: 'SOXL', state: 'held', qty: 12, buy: '$34.56', at: '01:00' } } } };
   }
