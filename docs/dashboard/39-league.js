@@ -21,7 +21,7 @@
         <span class="num">${F ? `평가 ${qty === null || price === null ? none : `<b class="mono">${cash(qty * price)}</b>`}<br>` : ''}수익률 <span class="mono">${ret(x.ret)}</span></span></div>`;
     };
     return `${h.date !== day ? `<p class="down" style="margin:0 0 4px">⚠ 순위표(${esc(md(day))})와 날짜가 달라요 (갱신 전 자료)</p>` : ''}<div class="day">${list.length ? list.map(line).join('') : '<div class="ord muted">지금 든 종목이 없어요</div>'}</div>
-      <small class="muted">${esc(md(h.date))} 종가 기준, 실시간 아님 (모의 장부). 수익률 = 종가 ÷ 평균 매수가, 수수료·배당 제외${F || !list.length ? '' : '<br>주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</small>`;
+      <small class="muted">${esc(md(h.date))} 종가 기준, 실시간 아님 (모의 장부). 수익률 = 종가 ÷ 평균 매수가, 수수료·배당 제외${F || !list.length ? '' : password ? '<br>주수·금액: 자료 없음' : '<br>주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</small>`;
   }
   function leagueHtml(j, F, now) {   // F = 잠금 해제한 원본 브리핑 (잠겨 있으면 null)
     const g = j.gauge, t = g.trend, m = g.macro, u = g.uup, q = g.quarter;

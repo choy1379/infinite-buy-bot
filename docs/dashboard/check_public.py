@@ -106,6 +106,7 @@ assert(['1,234주', '$56.78', '$70,066.52', '1.23%', '자료 없음', '실시간
 renderCombo = renderOffice = renderMonth = () => {}; leaguePage = () => holdHtml(lgHold, 'p', '2000-01-03', lgHoldFull);
 comboFull = mine; leagueFull = null; leagueFail = ''; league = { at: at(0) }; lgHold = { ...held, secret: { mac: 'h' } }; password = 'x'; lgHoldMac = 'h'; lgHoldFull = heldFull; renderLeague();
 assert(box.innerHTML.includes('1,234주') && !box.innerHTML.includes('REALMARK'), '잠금을 풀어도 주수가 안 나옴: ' + box.innerHTML);
+assert(!holdHtml(held, 'p', '2000-01-03').includes('잠금 해제') && holdHtml(held, 'p', '2000-01-03').includes('주수·금액: 자료 없음'), '이미 풀었는데 잠금 해제하라고 함');
 password = null; renderLeague();
 assert(lgHoldFull === null && !/[$]|1,234|현재가/.test(box.innerHTML) && box.innerHTML.includes('잠금 해제') && !box.innerHTML.includes('REALMARK'), '잠긴 보유 칸: ' + box.innerHTML);
 assert(holdHtml(held, 'p', '2000-01-04').includes('날짜가 달라요') && !holdHtml(held, 'p', '2000-01-03').includes('날짜가 달라요'), '날짜 어긋남 표시');

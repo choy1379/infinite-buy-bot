@@ -35,9 +35,12 @@ class HoldingsTest(unittest.TestCase):
             live = sqlite3.connect(Path(d) / "combo_live" / "live.db")
             live.executescript("CREATE TABLE orders(player, sleeve, symbol, filled_qty); INSERT INTO orders VALUES('REALMARK', 'a', 'REALMARK', 9876);")
             live.close()
+            (Path(d) / "state").mkdir()          # TECL 봇 상태도 마찬가지
+            (Path(d) / "state" / "state.json").write_text('{"symbol": "REALMARK", "qty": 9876}', encoding="utf-8")
             doc = json.loads(H.pack(Path(d), dt.datetime(2027, 1, 9, tzinfo=dt.timezone.utc), "pw", encrypt))
         secret = decrypt("pw", doc.pop("secret")).decode("utf-8")
         raw = json.dumps(doc)
+        self.assertEqual(set(doc), {"at", "date", "players"})
         self.assertEqual(json.loads(secret), {"p": {"AAA": dict(qty=20, price=170.5), "BBB": dict(qty=6, price=50.0), "DDD": dict(qty=7, price=None)}})
         self.assertNotIn("REALMARK", raw + secret)
         self.assertEqual(json.loads(raw)["players"], {"p": [dict(symbol="AAA", ret=0.1), dict(symbol="BBB", ret=None), dict(symbol="DDD", ret=None)]})
