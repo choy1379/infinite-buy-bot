@@ -11,7 +11,7 @@ page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="
 block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
 
 JS = r"""
-const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
+const openAttr = () => ""; const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
 const DEMO = false, num = Number, kst = String; let password = null;
 __BLOCK__
 const assert = (ok, why) => { if (!ok) throw new Error(why); };
@@ -84,11 +84,11 @@ assert(!/777|555/.test(box.innerHTML) && box.innerHTML.includes('기록 파일�
 var data = null;
 krlab = { at: new Date().toISOString(), secret: { mac: 'k' }, rules: [{ name: 'krlev', error: null, n: 1, wins: 1, losses: 0, pct: 1.5, day: { date: '2000-01-03', gapPct: '0.55', reason: '갭 +0.55% < ±1.5%, 안 삼' }, deals: [{ date: '2000-01-03', symbol: '233740', open: false }] }, { name: 'krgap1', error: '못 읽음' }] };
 password = 'x'; krMac = 'k'; krlabFull = { krlev: { pnl: 7777, deals: [{ fill: 8881, avg: 8882, qty: 777 }] } };
-renderKrlab();
+box.innerHTML = krlabPart();
 assert(['8,881원', '8,882원', '777주', '모의'].every(t => box.innerHTML.includes(t)), '잠금을 풀어도 체결 정보가 안 나옴: ' + box.innerHTML);
 assert(scoreRows(null, null, null, {}).some(r => r.n === 1 && r.money === '+₩7,777'), '성적표 원');
 assert(scoreRows(null, null, null, null).map(r => r.money).join('') === '', '공개 성적표에 원');
-password = null; renderKrlab();
+password = null; box.innerHTML = krlabPart();
 assert(krlabFull === null && !/888|777|₩/.test(box.innerHTML + JSON.stringify(scoreRows(null, null, null, null))), '잠긴 화면에 체결 정보: ' + box.innerHTML);
 assert(box.innerHTML.includes('233740') && box.innerHTML.includes('잠금 해제'), '잠긴 카드: ' + box.innerHTML);
 krlab.rules[0].deals = [];

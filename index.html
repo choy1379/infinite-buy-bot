@@ -829,7 +829,6 @@
 
   <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
     <div id="dt-max" style="margin-bottom:12px"></div>
-    <div id="dt-krlab" style="margin-bottom:12px"></div>
     <div id="dt" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px"></div>
     <p class="src">단타 봇 장부 · 장부·보유·감시 현황이 바뀌면 5분 안에 올라옴 · 화면은 1분마다 새로고침 · 시각은 한국</p>
   </div>
@@ -2222,7 +2221,7 @@
 
   function render() {
     if (!data) return;
-    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); try { renderPaper(); } catch (e) { el('paper').innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">불러오기 실패 (그리는 중 오류)</p>'; } renderUsage(); renderWeekly(); renderLeague(); renderMaxfee(); renderKrlab();
+    renderStatus(); renderStats(); renderSecret(); renderAccount(); renderRealized(); renderTax(); renderNext(); renderDays(); renderHistory(); renderGap(); renderDaytrade(); try { renderPaper(); } catch (e) { el('paper').innerHTML = '<div class="mast"><h2>픽셀 데일리</h2><small>미국장 아침 요약</small></div><p class="na" style="margin:0">불러오기 실패 (그리는 중 오류)</p>'; } renderUsage(); renderWeekly(); renderLeague(); renderMaxfee();
     updateLed(); tickClock();
   }
 
@@ -2416,13 +2415,15 @@
     }
     return rows;
   }
-  function scoreHtml(rows, open) {
+  function scoreHtml(rows, open, kr = '') {   // kr = 국장 '오르는 날만' 자세히 (72-krlab.js)
+    const line = r => `<tr${r.n ? '' : ' class="muted"'}><td>${esc(r.name.slice(3))}</td><td class="num mono">${r.n}/30</td>
+        <td class="num mono"><span class="${sign(r.pct)}">${r.money || (r.pct === null ? '–' : pct(r.pct, 1))}</span> <small class="muted">${r.money && r.pct !== null ? `${pct(r.pct, 1)} · ` : ''}${res(r)}</small></td></tr>`;
+    const part = m => { const g = rows.filter(r => r.name.startsWith(m)); return g.length ? `<tr><th colspan="3" scope="colgroup">${m} ${g.length}개</th></tr>${g.map(line).join('')}` : ''; };
     const res = r => r.n ? `${r.wins}승 ${r.losses}패` : '아직 없음';
     return `<section class="card"><h2>모의 규칙 성적표 <span class="pill idle">모의</span></h2>
       <p class="muted" style="margin:0 0 8px;font-size:0.85rem">30건 차면 살릴지 결정해요</p>
-      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>규칙</th><th class="num">건수</th><th class="num">손익</th></tr></thead><tbody>${rows.map(r => `<tr><td>${esc(r.name)}</td><td class="num mono">${r.n}/30</td>
-        <td class="num mono"><span class="${sign(r.pct)}">${r.money || (r.pct === null ? '–' : pct(r.pct, 1))}</span> <small class="muted">${r.money && r.pct !== null ? `${pct(r.pct, 1)} · ` : ''}${res(r)}</small></td></tr>`).join('')}</tbody></table></div>`
-      : '<p class="muted" style="margin:0">모의로 도는 규칙 기록이 없어요</p>'}
+      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>규칙</th><th class="num">건수</th><th class="num">손익</th></tr></thead><tbody>${part('미장')}${part('국장')}</tbody></table></div>`
+      : '<p class="muted" style="margin:0">모의로 도는 규칙 기록이 없어요</p>'}${kr}
       <button type="button" class="ghost" data-dt-fold aria-expanded="${open}" style="margin-top:8px">${open ? '▾' : '▸'} 오늘 판단 · 감시 · 건너뛴 후보 (보유 · 복기 · 토론룸 포함)</button></section>`;
   }
   // ---- 추세·자산배분 반반 (실제 돈): 잠금을 풀었을 때만. 공개 저장소의 card.json 에는 암호문만 있음
@@ -4547,7 +4548,7 @@
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
       const market = dtMarketNow();
-      dtPaint(box, scoreHtml(scoreRows(L, data.krtradeLog, null, null), dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `
+      dtPaint(box, scoreHtml(scoreRows(L, data.krtradeLog, null, null), dtFold, krlabPart()) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L))}</span></div>
@@ -4576,7 +4577,7 @@
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
     const market = dtMarketNow();
-    dtPaint(box, scoreHtml(scoreRows(L, data.krtradeLog, v, secret.krtrade), dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `
+    dtPaint(box, scoreHtml(scoreRows(L, data.krtradeLog, v, secret.krtrade), dtFold, krlabPart()) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v))}</span></div>
@@ -4679,12 +4680,11 @@
   //      성적표 줄은 39-league.js, 카드는 '오르는 날만'(krlev). 체결가·평단가·수량은 암호문이라 잠금 해제했을 때만
   let krMac = null, krFail = '';
   function krlabHtml(m, s, fail, now) {
-    const head = '<h2>국장 모의: 레버리지만 사기 <span class="pill idle">모의 · 실제 주문 아님</span></h2>';
-    const card = body => `<section class="card">${head}${body}</section>`, muted = t => `<p class="muted" style="margin:0">${t}</p>`;
+    const card = (body, warn = '') => `${warn}<details class="more" data-fold="krlab"${openAttr('krlab')}><summary>${KRLAB.krlev} 자세히</summary>${body}</details>`, muted = t => `<p class="muted" style="margin:0">${t}</p>`;
     if (!m) return card(muted(fail ? `기록을 못 받았어요 (${esc(fail)})` : '불러오는 중…'));
     const x = m.rules.find(r => r.name === 'krlev'), warn = [...m.rules.filter(r => r.error).map(r => `${KRLAB[r.name] || r.name}: ${r.error}`), fail ? `새로 받기 실패 (${fail})` : '',
       now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : ''].filter(Boolean).map(t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`).join('');
-    if (!x || x.error) return card(warn || muted('기록이 없어요'));
+    if (!x || x.error) return card(muted('기록이 없어요'), warn);
     const today = new Date(now + 9 * 36e5).toISOString().slice(0, 10), mine = s && s.krlev;
     // 업로드는 10분 간격: 갭 판단 이유가 올라온 날만 '거래 없음'이라고 말한다
     const none = x.deals.some(d => d.date === today) ? '' : x.day.date === today && x.day.reason ? `<p style="margin:0 0 8px"><b>오늘 거래 없음</b> <small class="muted">${esc(x.day.reason)}</small></p>`
@@ -4692,18 +4692,17 @@
     const won = v => `${Number(v).toLocaleString('en-US')}원`;
     const rows = x.deals.map((d, i) => { const q = mine && mine.deals[i];
       return `<tr><th scope="row">${esc(md(d.date))} ${esc(d.symbol)}<br><small class="muted">${d.open ? '보유 중' : '팔았음'}</small></th>${q ? `<td class="num mono">${won(q.fill)}</td><td class="num mono">${won(q.avg)}</td><td class="num mono">${num(q.qty)}주</td>` : `<td colspan="3" class="muted">${password ? '아직 못 풀었어요' : '무한매수 탭에서 잠금 해제'}</td>`}</tr>`; }).join('');
-    return card(`${warn}${none}${rows ? `<div class="table-wrap"><table><thead><tr><th>날짜·종목</th><th class="num">매수 체결가</th><th class="num">평단가</th><th class="num">수량</th></tr></thead><tbody>${rows}</tbody></table></div>` : muted('아직 산 적이 없어요')}
-      <p class="src">코스닥150 이 1.5% 이상 올라 시작한 날만 233740 을 가상으로 삽니다. 모의는 한 번에 체결돼 체결가와 평단가가 같아요.</p>`);
+    return card(`${none}${rows ? `<div class="table-wrap"><table><thead><tr><th>날짜·종목</th><th class="num">매수 체결가</th><th class="num">평단가</th><th class="num">수량</th></tr></thead><tbody>${rows}</tbody></table></div>` : muted('아직 산 적이 없어요')}
+      <p class="src">코스닥150 이 1.5% 이상 올라 시작한 날만 233740 을 가상으로 삽니다. 모의는 한 번에 체결돼 체결가와 평단가가 같아요.</p>`, warn);
   }
-  function renderKrlab() {
-    const box = el('dt-krlab');
+  function krlabPart() {   // 성적표 카드 안에 들어가는 칸 (70-us-daytrade-tab.js 가 넣음)
     if (!password || (krlab && !krlab.secret)) krlabFull = krMac = null;
     else if (krlab && krMac !== krlab.secret.mac) {
       const mac = krMac = krlab.secret.mac;
       krlabFull = null;
-      decrypt(password, krlab.secret).then(v => { if (password && krMac === mac) { krlabFull = v; renderKrlab(); if (data && data.daytrade) renderDaytrade(); } }, () => {});
+      decrypt(password, krlab.secret).then(v => { if (password && krMac === mac) { krlabFull = v; if (data && data.daytrade) renderDaytrade(); } }, () => {});
     }
-    try { box.innerHTML = krlabHtml(krlab, DEMO ? demoKrlab().money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { box.innerHTML = krlabHtml(null, null, '형식이 달라요', 0); }
+    try { return krlabHtml(krlab, DEMO ? demoKrlab().money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { return krlabHtml(null, null, '형식이 달라요', 0); }
   }
   async function loadKrlab() {
     if (DEMO) krlab = demoKrlab().open;
@@ -4712,8 +4711,7 @@
       if (!r.ok) throw new Error(r.status === 404 ? '파일 없음' : `HTTP ${r.status}`);
       krlab = await r.json(); krFail = '';
     } catch (e) { krFail = e.message; }
-    renderKrlab();
-    if (data && data.daytrade) renderDaytrade();   // 성적표 줄
+    if (data && data.daytrade) renderDaytrade();   // 성적표 줄과 자세히 칸
   }
   function demoKrlab() {   // 지어낸 숫자
     const at = new Date().toISOString(), day = { date: at.slice(0, 10), gapPct: '0.40', reason: '갭 +0.40% < ±1.5%, 안 삼' };
