@@ -394,7 +394,9 @@ class DayTrader:
         return replace(w, entry_end=min(w.entry_end, w.open.replace(hour=hh, minute=mm)))
 
     def _limits(self):
-        return replace(self.dt.limits(), max_loss_per_trade=self.ledger.loss_limit(self.dt.max_loss_per_trade))
+        # 되돌림 목표 0.5R 은 스킬의 최소 손익비 1 에 늘 막힌다 → 모의에서만 끔 (2026-12-23 사용자 결정, 실거래는 스킬 그대로)
+        return replace(self.dt.limits(), max_loss_per_trade=self.ledger.loss_limit(self.dt.max_loss_per_trade),
+                       min_reward_risk=0 if self.paper and self.retest_on() else None)
 
     def _tecl_reserve(self) -> tuple[Decimal, Decimal]:
         """(TECL 사이클 잔여 예산, 이미 걸린 TECL 매수 주문 금액). TECL 상태는 읽기만."""

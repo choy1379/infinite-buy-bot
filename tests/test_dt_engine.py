@@ -1811,6 +1811,13 @@ class RetestEngineTest(unittest.TestCase):  # EngineTest 의 준비만 빌림 (�
         self.assertEqual(seen, [(D("100.0"), 2.0)])  # 되돌림 봉 종가, 거래량은 첫 돌파 봉 배수로 넘김
         self.assertEqual(eng.state["day"]["retest_done"], ["NVDA"])
 
+    def test_min_reward_risk_off_only_for_paper_retest(self):
+        eng = self.make(extra=RETEST_CFG)
+        self.assertEqual(eng._limits().min_reward_risk, 0)
+        eng.paper = False  # 실거래는 스킬 기본값 그대로
+        self.assertIsNone(eng._limits().min_reward_risk)
+        self.assertIsNone(self.make()._limits().min_reward_risk)  # 다른 규칙
+
     def test_low_breakout_volume_never_enters(self):
         self.make(extra=RETEST_CFG)
         bars = dict(RETEST_BARS)

@@ -2,6 +2,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
@@ -256,6 +257,19 @@ class TestRealScriptsOffline(Base):
         self.assertEqual(sk.size(wide, Decimal("5000"), LIMITS), 0)
         # 다른 종목을 들고 있어 현금 $1,000 만 남음: 계좌 $5,000 의 10% 여유를 빼면 $500 → 1주
         self.assertEqual(sk.size(self.tsla_plan(), Decimal("1000"), LIMITS, budget=Decimal("5000")), 1)
+
+    def test_half_r_target_needs_min_reward_risk_off(self):
+        plan = ExitPlan("TSLA", Decimal("364.18"), Decimal("358.32"), Decimal("367.11"), Decimal("5.86"),
+                        date="2026-10-19", entry_time="10:15 AM")
+        sk = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 15))
+        sk.write_state([], [], Decimal("5000"), {"TSLA": Decimal("364.18")})
+        self.assertEqual(sk.size(plan, Decimal("5000"), LIMITS), 0)
+        self.assertIn("reward:risk 0.50", sk.refusal)
+        self.assertFalse(sk.risk_check(plan, 8, LIMITS)[0])
+        off = replace(LIMITS, min_reward_risk=0)
+        self.assertEqual(sk.size(plan, Decimal("5000"), off), 8)  # 거래당 $50 손실 한도는 그대로
+        self.assertEqual(sk.risk_check(plan, 8, off), (True, []))
+        self.assertFalse(sk.risk_check(plan, 9, off)[0])
 
     def test_timemachine_real(self):
         sk = Skill(self.wd, clock=at_et(2026, 10, 19, 10, 49),

@@ -283,6 +283,7 @@ class Limits:
     max_position_pct: int
     cash_buffer_pct: int
     no_entries_before: str | None = None  # 갭 따라가기만 "09:30" (스킬 기본 09:45, 사용자 결정 예외)
+    min_reward_risk: int | None = None  # 모의 되돌림만 0 = 끔 (스킬 기본 1, 사용자 결정 예외)
 
 
 # ---------------------------------------------------------------- New York time without tzdata
@@ -430,6 +431,8 @@ class Skill:
             cfg["budget"] = _num(budget)
         if limits.no_entries_before:
             cfg["no_entries_before"] = limits.no_entries_before
+        if limits.min_reward_risk is not None:
+            cfg["min_reward_risk"] = limits.min_reward_risk
         self._write("config.json", cfg)
 
     def _plan_doc(self, plan: ExitPlan) -> dict:
