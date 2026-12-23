@@ -41,21 +41,7 @@
     const opened = now >= Date.parse(j.nextOpen);
     const spot = Math.max(0, Math.min(100, 50 + t.gap * 250));   // 게이지: 200일선 ±20%, 가운데가 200일선
     const top = Math.max(...m.rank.map(a => Math.abs(m.scores[a])), 1e-9), s = j.slippage;
-    return `<section class="card"><h2>모의 리그 순위 <small class="muted">${esc(j.startDay)} 종가부터</small></h2>
-        <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">하루<small>어제 대비</small></th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
-        ${j.ranking.map((r, i) => `<tr class="lg-row${mine(r) ? ' lg-mine' : ''}" data-p="${esc(r.player || r.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(r.player || r.name)}">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)} <i aria-hidden="true">▾</i></button>${mine(r) ? ' <span class="pill ok">내 방식</span>' : ''}<small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
-          <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
-          <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
-          <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
-          <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr><tr class="lg-hold"${lgOpen.has(r.player || r.name) ? '' : ' hidden'}><td colspan="6">${holdHtml(lgHold, r.player || r.name, j.signalDay, DEMO ? lgHold && lgHold.full : password ? lgHoldFull : null)}</td></tr>`).join('')}</tbody></table></div>
-        ${j.ranking.some(mine) ? '<p class="src"><b>내 방식</b> = 실제 돈으로 굴리는 반반과 같은 규칙. 이 줄의 금액은 모의 돈이고, 실제 돈은 위의 실전 카드에 있어요</p>' : ''}
-        <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
-      <div id="lg-month"></div>
-      <section class="card"><h2>오늘의 액션 <small class="muted">${opened ? '이미 지난 개장' : '다음 개장'} 한국 ${esc(j.nextOpenKst)}${j.nextEarlyClose ? ' · 새벽 3시 조기 마감' : ''}</small></h2>
-        <div class="lg-act${acts ? ' on' : ''}">${acts ? `<b>${opened ? '시가 예약 (결과는 다음 브리핑에)' : '다음 시가 예약'} ${j.actions.length}건</b><ul>${acts}</ul>` : '<b>관망</b> <span>다음 시가에 할 매매가 없어요</span>'}</div>
-        ${j.actions.some(a => a.late) ? '<p class="src">⚠ 개장 뒤에 계산된 예약이 있어요 (미리 적은 기록이 아님)</p>' : ''}
-        <p class="src">가상 계좌의 예약이에요. 실제 주문은 나가지 않아요${F ? '' : ' · %는 그 선수 자산에서 차지하는 비중, 주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p></section>
-      <div class="cols">
+    return `<div class="cols">
       <section class="card"><h2>① SOXX 추세 <span class="pill ${t.on ? 'ok' : 'idle'}">${t.on ? '상승 · 보유' : '하락 · SGOV'}</span></h2>
         <p class="lg-big">SOXX, 200일선보다 <b class="${sign(t.gap)}">${Math.abs(t.gap * 100).toFixed(1)}% ${t.gap < 0 ? '아래' : '위'}</b></p>
         <div class="lg-g" data-play="trend" role="img" aria-label="SOXX 는 200일선보다 ${p1(t.gap)}"><i class="dn"></i><i class="mid"></i><i class="up"></i><b style="--x:${spot}%"></b></div>
@@ -69,14 +55,29 @@
         <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}</td><th scope="row">${esc(a)}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
         <dl class="kv">${row('다음 신호', next(m))}</dl>
         <details class="more" data-fold="lg-macro"${openAttr('lg-macro')}><summary>자세히</summary><dl class="kv">${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></details></section>
+      </div>
       <section class="card"><h2>UUP 면제 만료 <span class="pill ${LG_UUP[u.state] || 'bad'}">${esc(u.state)}</span></h2>
         <dl class="kv">${row(`만료 ${esc(u.until)}`, `<b>${u.daysLeft >= 0 ? `D-${num(u.daysLeft)}` : `${-num(u.daysLeft)}일 지남`}</b>`)}${row('면제로 팔 마지막 날', esc(u.lastSell))}</dl>
         ${u.state === '정상' ? '' : `<p class="notice ${LG_UUP[u.state] || 'bad'}" style="margin:8px 0 0">${u.state === '차단' ? 'UUP 새 매수를 막고 SGOV 로 대신해요.' : '만료가 가까워요.'} 토스증권에서 새 면제 날짜를 확인하세요.</p>`}</section>
+      <div class="card lg-top"><b>모의 비교</b> <span class="pill idle">모의 · 주문 없음</span> <span>다른 방식이면 어땠는지 가상 돈으로 견줘요</span></div>
+      <section class="card"><h2>모의 리그 순위 <small class="muted">${esc(j.startDay)} 종가부터</small></h2>
+        <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">하루<small>어제 대비</small></th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
+        ${j.ranking.map((r, i) => `<tr class="lg-row${mine(r) ? ' lg-mine' : ''}" data-p="${esc(r.player || r.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(r.player || r.name)}">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)} <i aria-hidden="true">▾</i></button>${mine(r) ? ' <span class="pill ok">내 방식</span>' : ''}<small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
+          <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
+          <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
+          <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
+          <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr><tr class="lg-hold"${lgOpen.has(r.player || r.name) ? '' : ' hidden'}><td colspan="6">${holdHtml(lgHold, r.player || r.name, j.signalDay, DEMO ? lgHold && lgHold.full : password ? lgHoldFull : null)}</td></tr>`).join('')}</tbody></table></div>
+        ${j.ranking.some(mine) ? '<p class="src"><b>내 방식</b> = 실제 돈으로 굴리는 반반과 같은 규칙. 이 줄의 금액은 모의 돈이고, 실제 돈은 위의 실전 카드에 있어요</p>' : ''}
+        <p class="src">BM1 = SOXX 절반 + SGOV 절반 · BM2 = QQQ 전부 · SGOV = 초단기 미국 국채 ETF</p></section>
       <section class="card"><h2>①+② 분기 50:50</h2>
         <p class="lg-big"><b>${Math.abs(q.drift) < .0005 ? '딱 절반씩' : `${q.drift > 0 ? '①' : '②'} 쪽으로 ${Math.abs(q.drift * 100).toFixed(1)}%p 치우침`}</b></p>
         <div class="lg-s" data-play="half" role="img" aria-label="① ${(q.share1 * 100).toFixed(1)} 대 ② ${(q.share2 * 100).toFixed(1)}"><span style="width:${q.share1 * 100}%">① ${(q.share1 * 100).toFixed(1)}</span><span>② ${(q.share2 * 100).toFixed(1)}</span></div>
         <dl class="kv">${row('지금 ① : ②', `<span class="mono">${(q.share1 * 100).toFixed(1)} : ${(q.share2 * 100).toFixed(1)}</span>`)}${row('치우침', `<span class="mono">${(q.drift * 100 >= 0 ? '+' : '') + (q.drift * 100).toFixed(1)}%p</span>`)}${row('다음 리밸런싱', next(q))}</dl></section>
-      </div>
+      <section class="card"><h2>모의 예약 <small class="muted">${opened ? '이미 지난 개장' : '다음 개장'} 한국 ${esc(j.nextOpenKst)}${j.nextEarlyClose ? ' · 새벽 3시 조기 마감' : ''}</small></h2>
+        <div class="lg-act${acts ? ' on' : ''}">${acts ? `<b>${opened ? '시가 예약 (결과는 다음 브리핑에)' : '다음 시가 예약'} ${j.actions.length}건</b><ul>${acts}</ul>` : '<b>관망</b> <span>다음 시가에 할 매매가 없어요</span>'}</div>
+        ${j.actions.some(a => a.late) ? '<p class="src">⚠ 개장 뒤에 계산된 예약이 있어요 (미리 적은 기록이 아님)</p>' : ''}
+        <p class="src">가상 계좌의 예약이에요. 실제 주문은 나가지 않아요${F ? '' : ' · %는 그 선수 자산에서 차지하는 비중, 주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p></section>
+      <div id="lg-month"></div>
       <section class="card"><h2>실체결 슬리피지 관측</h2>${s.observed ? `
         <dl class="kv">${row('실측 평균 <small class="muted">호가·5분봉</small>', `<b class="mono">${bp(s.avgBps)}</b>`)}${row('최악 가정', `<span class="mono">${bp(s.avgWorstBps)}</span>`)}${row('최악 가정의', `<span class="mono">${(s.position * 100).toFixed(0)}%</span> 수준`)}${row('관측', `${num(s.observed)} / 체결 ${num(s.fills)}건`)}</dl>
         <p class="src">시가보다 불리하게 산(판) 만큼, 1bp = 0.01% · 호가 ${num(s.byBook)}건, 5분봉 ${num(s.byBars)}건 · ${Object.entries(s.bySymbol).map(([a, x]) => `${esc(a)} ${bp(x.avgBps)}(${num(x.n)}건)`).join(', ')}</p>`
@@ -86,7 +87,7 @@
     let warn = leagueAlert(j, fail, now), body = '';
     try { body = j && j.ok ? leagueHtml(j, F, now) : ''; } catch (e) { warn = warn || `브리핑 형식이 달라 그리지 못했어요.`; }
     const list = (j && j.warnings || []).map((w, i) => `<li>${esc([w.day, w.kind].filter(Boolean).join(' '))}: ${esc(F && F.warnings[i] ? F.warnings[i].message : w.message || '자세한 내용은 무한매수 탭에서 잠금 해제하면 보여요')}</li>`).join('');
-    return `<div class="card lg-top"><b>모의 리그</b> <span class="pill idle">모의 · 주문 없음</span>${warn ? '<span class="pill bad">데이터 미갱신 / 수집 실패</span>' : j ? '<span class="pill ok">최신</span>' : ''}
+    return `<div class="card lg-top"><b>신호</b> ${warn ? '<span class="pill bad">데이터 미갱신 / 수집 실패</span>' : j ? '<span class="pill ok">최신</span>' : ''}
         <span>${j ? `기준 거래일 <b>${esc(j.signalDay)}</b> 종가 · 만든 시각 ${esc(kst(j.at))} (${esc(ago(j.at))})` : warn ? '' : '불러오는 중…'}</span></div>
       ${warn ? `<div class="notice bad" role="alert">⚠ ${esc(warn)}</div>` : ''}${list ? `<div class="notice warn"><b>브리핑 경고</b><ul class="lg-w">${list}</ul></div>` : ''}${body || '<div id="lg-month"></div>'}`;
   }

@@ -1,7 +1,7 @@
   /* 모의 리그 탭 */
   #lg-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .lg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-  #lg-combo:not(:empty) { margin-bottom: 16px; }
+  #lg-combo:not(:empty) { margin-bottom: 16px; } #lg-office:not(:empty) { margin-top: 16px; }
   #lg-combo h3 { margin: 0 0 6px; font-size: 1rem; }
   .cb-r { padding: 8px 0; border-top: 1px solid var(--line); } .cb-r > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; } .cb-r .mono { margin-left: auto; } .cb-r .bar { margin: 6px 0 4px; }
   .cb-c { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; } .cb-c span { padding: 4px 8px; background: var(--soft); color: var(--muted); } .cb-c .on { background: var(--low-bg); color: var(--ink); font-weight: 700; outline: 2px solid var(--accent); }
