@@ -682,12 +682,27 @@
   .lg-act ul { list-style: none; margin: 8px 0 0; padding: 0; }
   .lg-act li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 0; border-top: 1px solid var(--line); }
   .lg-o { display: inline-block; white-space: nowrap; margin-right: 10px; } .lg-o:last-child { margin-right: 0; }
-  .lg-g { position: relative; height: 14px; background: var(--soft); margin-top: 10px; }
-  .lg-g i { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--muted); }
-  .lg-g b { position: absolute; top: -4px; bottom: -4px; width: 8px; margin-left: -4px; background: var(--accent); }
+  .lg-big { margin: 4px 0 8px; font-size: 1.2rem; }
+  .lg-g { position: relative; display: flex; height: 16px; margin: 14px 0 10px; }
+  .lg-g i { flex: 45; background: color-mix(in srgb, var(--sell), var(--surface) 65%); } .lg-g .mid { flex: 10; background: var(--muted); } .lg-g .up { background: color-mix(in srgb, var(--buy), var(--surface) 65%); }
+  .lg-g b { position: absolute; left: var(--x); top: -5px; bottom: -5px; width: 8px; margin-left: -4px; background: var(--ink); animation: lg-bob 1.2s steps(2) infinite; }
   .lg-x { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8rem; margin: 6px 0; }
   .lg-m td:first-child { width: 1.4em; } .lg-m th { width: 3.4em; color: var(--ink); } .lg-m td:last-child { width: 4.4em; }
-  .lg-m .bar { margin: 0; } .lg-m .bar .neg { background: var(--muted); }
+  .lg-m td, .lg-m th { border: 0; } .lg-m .pick { background: var(--low-bg); } .lg-m .pick td:last-child { font-weight: 700; } .lg-m .lg-zx td { padding-top: 0; } .lg-zx .lg-x { margin: 0; }
+  .lg-z { position: relative; height: 16px; background: var(--soft); } .lg-z::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
+  .lg-z span { position: absolute; top: 0; bottom: 0; } .lg-z .p { left: 50%; background-color: var(--buy); transform-origin: left; } .lg-z .n { right: 50%; background-color: var(--sell); transform-origin: right; }
+  .pick .lg-z span { background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / .35) 0 4px, transparent 4px 16px); animation: lg-flow 1.2s steps(8) infinite; }   /* 오늘 고를 종목만 흐름 */
+  .lg-s { display: flex; gap: 2px; height: 28px; margin: 6px 0 8px; overflow: hidden; font-weight: 700; color: #fff; } .lg-s span { box-sizing: border-box; flex: 1; padding: 0 8px; line-height: 28px; white-space: nowrap; background: #1f6f66; } .lg-s span:first-child { flex: none; background: #5a4bd0; }
+  /* 처음 보일 때 한 번: 막대는 0에서 자라고, 표시는 200일선에서 제자리로, 두 색 띠는 양쪽에서 만남 */
+  .go .lg-z span { animation: lg-grow .7s steps(14) calc(.3s + var(--i) * .12s) backwards; } .go .pick .lg-z span { animation: lg-grow .7s steps(14) calc(.3s + var(--i) * .12s) backwards, lg-flow 1.2s steps(8) infinite; }
+  .lg-g.go b { animation: lg-slide .9s steps(18) .3s backwards, lg-bob 1.2s steps(2) 1.2s infinite; }
+  .lg-s.go { animation: lg-open .7s steps(14) .3s backwards; }
+  @keyframes lg-grow { from { transform: scaleX(0); } }
+  @keyframes lg-slide { from { left: 50%; } }
+  @keyframes lg-open { from { clip-path: inset(0 50%); } to { clip-path: inset(0); } }
+  @keyframes lg-bob { 50% { transform: translateY(-3px); } }
+  @keyframes lg-flow { to { background-position-x: 16px; } }
+  @media (prefers-reduced-motion: reduce) { .lg-g b, .lg-z span, .lg-s { animation: none !important; } }
   .lg-row { cursor: pointer; }
   .lg-row button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; min-height: 0; text-align: left; cursor: pointer; } .lg-row button i { font-style: normal; color: var(--muted); }
   .lg-row [aria-expanded="true"] i { display: inline-block; transform: rotate(180deg); }
@@ -2330,19 +2345,24 @@
         <p class="src">가상 계좌의 예약이에요. 실제 주문은 나가지 않아요${F ? '' : ' · %는 그 선수 자산에서 차지하는 비중, 주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p></section>
       <div class="cols">
       <section class="card"><h2>① SOXX 추세 <span class="pill ${t.on ? 'ok' : 'idle'}">${t.on ? '상승 · 보유' : '하락 · SGOV'}</span></h2>
-        <div class="lg-g" role="img" aria-label="SOXX 는 200일선보다 ${p1(t.gap)}"><i style="left:45%"></i><i style="left:55%"></i><b style="left:${spot}%"></b></div>
-        <div class="lg-x"><span>-20%</span><span>200일선</span><span>+20%</span></div>
-        <dl class="kv">${row('200일선 대비', `<span class="mono">${p1(t.gap)}</span>${px(0)}`)}${row('20일 변동성', `<span class="mono">${(t.vol20 * 100).toFixed(0)}%</span>`)}
+        <p class="lg-big">SOXX, 200일선보다 <b class="${sign(t.gap)}">${Math.abs(t.gap * 100).toFixed(1)}% ${t.gap < 0 ? '아래' : '위'}</b></p>
+        <div class="lg-g" data-play="trend" role="img" aria-label="SOXX 는 200일선보다 ${p1(t.gap)}"><i class="dn"></i><i class="mid"></i><i class="up"></i><b style="--x:${spot}%"></b></div>
+        <div class="lg-x"><span>하락</span><span>200일선 ±2%</span><span>상승</span></div>
+        <dl class="kv">${t.on ? row('하락으로 바뀌려면', `<b class="mono">${p1(t.toDown)}</b>`) : row('상승으로 바뀌려면', `<b class="mono">${p1(t.toUp)}</b>`)}</dl>
+        <details class="more" data-fold="lg-trend"${openAttr('lg-trend')}><summary>자세히</summary><dl class="kv">${row('200일선 대비', `<span class="mono">${p1(t.gap)}</span>${px(0)}`)}${row('20일 변동성', `<span class="mono">${(t.vol20 * 100).toFixed(0)}%</span>`)}
           ${row('상승 전환 기준까지', `<span class="mono">${p1(t.toUp)}</span>${px(t.toUp)}${t.on && t.toUp <= 0 ? ' <small class="muted">이미 위</small>' : ''}`)}${row('하락 전환 기준까지', `<span class="mono">${p1(t.toDown)}</span>${px(t.toDown)}${!t.on && t.toDown >= 0 ? ' <small class="muted">이미 아래</small>' : ''}`)}
-          ${row(t.on ? '규칙이 원하는 비중' : '상승 전환 시 비중', goal(t.ifUp))}${row('지금 상태 시작', esc(t.since))}</dl></section>
+          ${row(t.on ? '규칙이 원하는 비중' : '상승 전환 시 비중', goal(t.ifUp))}${row('지금 상태 시작', esc(t.since))}</dl></details></section>
       <section class="card"><h2>② 4자산 모멘텀 <small class="muted">1·3·6개월 평균 수익률</small></h2>
-        <table class="lg-m"><tbody>${m.rank.map((a, i) => `<tr><td>${i + 1}</td><th scope="row">${esc(a)}</th><td><div class="bar"><span class="${m.scores[a] > 0 ? '' : 'neg'}" style="width:${Math.abs(m.scores[a]) / top * 100}%"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}</td></tr>`).join('')}</tbody></table>
-        <dl class="kv">${row('다음 신호', next(m))}${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></section>
+        <p class="lg-big">1등 <b>${esc(m.rank[0])}</b> <b class="${sign(m.scores[m.rank[0]])}">${p1(m.scores[m.rank[0]])}</b> · 0% 위 ${m.rank.filter(a => m.scores[a] > 0).length}개</p>
+        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}</td><th scope="row">${esc(a)}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
+        <dl class="kv">${row('다음 신호', next(m))}</dl>
+        <details class="more" data-fold="lg-macro"${openAttr('lg-macro')}><summary>자세히</summary><dl class="kv">${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></details></section>
       <section class="card"><h2>UUP 면제 만료 <span class="pill ${LG_UUP[u.state] || 'bad'}">${esc(u.state)}</span></h2>
         <dl class="kv">${row(`만료 ${esc(u.until)}`, `<b>${u.daysLeft >= 0 ? `D-${num(u.daysLeft)}` : `${-num(u.daysLeft)}일 지남`}</b>`)}${row('면제로 팔 마지막 날', esc(u.lastSell))}</dl>
         ${u.state === '정상' ? '' : `<p class="notice ${LG_UUP[u.state] || 'bad'}" style="margin:8px 0 0">${u.state === '차단' ? 'UUP 새 매수를 막고 SGOV 로 대신해요.' : '만료가 가까워요.'} 토스증권에서 새 면제 날짜를 확인하세요.</p>`}</section>
       <section class="card"><h2>①+② 분기 50:50</h2>
-        <div class="bar"><span style="width:${q.share1 * 100}%"></span></div>
+        <p class="lg-big"><b>${Math.abs(q.drift) < .0005 ? '딱 절반씩' : `${q.drift > 0 ? '①' : '②'} 쪽으로 ${Math.abs(q.drift * 100).toFixed(1)}%p 치우침`}</b></p>
+        <div class="lg-s" data-play="half" role="img" aria-label="① ${(q.share1 * 100).toFixed(1)} 대 ② ${(q.share2 * 100).toFixed(1)}"><span style="width:${q.share1 * 100}%">① ${(q.share1 * 100).toFixed(1)}</span><span>② ${(q.share2 * 100).toFixed(1)}</span></div>
         <dl class="kv">${row('지금 ① : ②', `<span class="mono">${(q.share1 * 100).toFixed(1)} : ${(q.share2 * 100).toFixed(1)}</span>`)}${row('치우침', `<span class="mono">${(q.drift * 100 >= 0 ? '+' : '') + (q.drift * 100).toFixed(1)}%p</span>`)}${row('다음 리밸런싱', next(q))}</dl></section>
       </div>
       <section class="card"><h2>실체결 슬리피지 관측</h2>${s.observed ? `
@@ -2480,6 +2500,17 @@
     const d = box.querySelector('details');
     if (was && d) d.open = open;   // 다시 그려도 펼친 채로
   }
+  // 차트가 처음 화면에 들어올 때 한 번만 자라나게. 평소 모습이 진짜 값이라 못 움직여도 틀린 값은 안 보임
+  const lgSeen = new Set();
+  const lgEye = 'IntersectionObserver' in window ? new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    lgEye.unobserve(e.target); lgSeen.add(e.target.dataset.play + league.signalDay); e.target.classList.add('go');
+  })) : null;
+  function lgPlay() {
+    if (!lgEye) return;
+    lgEye.disconnect();
+    el('lg-main').querySelectorAll('[data-play]').forEach(x => { if (!lgSeen.has(x.dataset.play + league.signalDay)) lgEye.observe(x); });
+  }
   function renderLeague() {
     renderCombo();
     if (!password) leagueFull = leagueMac = null;
@@ -2495,6 +2526,7 @@
     }
     renderOffice();
     el('lg-main').innerHTML = leaguePage(league, league && leagueFull && leagueFull.at === league.at ? leagueFull : null, leagueFail, Date.now());
+    lgPlay();
     renderMonth();   // 순위표 아래 월말 결산 (39-month.js)
     el('lg-main').onclick = ev => {
       const tr = ev.target.closest('tr.lg-row');
