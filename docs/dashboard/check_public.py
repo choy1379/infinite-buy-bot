@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
-block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0)
+block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
 
 JS = r"""
 const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
@@ -100,6 +100,14 @@ assert(krDay('2000-01-03').includes('갭 1%부터: 못 읽음'), '다른 규칙 
 const held = { date: '2000-01-03', players: { p: [{ symbol: 'AAA', ret: .0123 }, { symbol: 'BBB', ret: null }], q: [] } };
 assert(holdHtml(held, 'p', '2000-01-03').includes('1.23%') && holdHtml(held, 'p', '2000-01-03').includes('자료 없음') && !holdHtml(held, 'p', '2000-01-03').includes('0.00%'), '보유 칸');
 assert(holdHtml(held, 'q', '2000-01-03').includes('지금 든 종목이 없어요') && holdHtml(null, 'p', '2000-01-03').includes('자료 없음') && !holdHtml(held, 'p', '2000-01-03').includes('$'), '빈 보유 칸');
+const heldFull = { p: { AAA: { qty: 1234, price: 56.78 }, BBB: { qty: 7, price: null } } }, openHold = holdHtml(held, 'p', '2000-01-03', heldFull);
+assert(['1,234주', '$56.78', '$70,066.52', '1.23%', '자료 없음', '실시간 아님'].every(t => openHold.includes(t)) && !openHold.includes('$0'), '잠금을 푼 보유 칸: ' + openHold);
+// 잠금 풀기 -> 다시 잠그기: 주수·금액이 안 남고, 실제 반반 보유는 어느 쪽에도 안 나옴
+renderCombo = renderOffice = renderMonth = () => {}; leaguePage = () => holdHtml(lgHold, 'p', '2000-01-03', lgHoldFull);
+comboFull = mine; leagueFull = null; leagueFail = ''; league = { at: at(0) }; lgHold = { ...held, secret: { mac: 'h' } }; password = 'x'; lgHoldMac = 'h'; lgHoldFull = heldFull; renderLeague();
+assert(box.innerHTML.includes('1,234주') && !box.innerHTML.includes('REALMARK'), '잠금을 풀어도 주수가 안 나옴: ' + box.innerHTML);
+password = null; renderLeague();
+assert(lgHoldFull === null && !/[$]|1,234|현재가/.test(box.innerHTML) && box.innerHTML.includes('잠금 해제') && !box.innerHTML.includes('REALMARK'), '잠긴 보유 칸: ' + box.innerHTML);
 assert(holdHtml(held, 'p', '2000-01-04').includes('날짜가 달라요') && !holdHtml(held, 'p', '2000-01-03').includes('날짜가 달라요'), '날짜 어긋남 표시');
 console.log('ok');
 """.replace("__BLOCK__", block)

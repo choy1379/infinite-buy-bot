@@ -2,7 +2,8 @@
 
 py -3 -B docs/dashboard/holdings.py     (예약 dashboard-cards: 10분마다)
 
-수익률 = 장부 마지막 날 종가 / 평균 매수가(가상 체결가, 수수료·배당 제외) - 1. 공개분은 종목과 % 뿐이고 금액·주수·가격은 없다.
+수익률 = 장부 마지막 날 종가 / 평균 매수가(가상 체결가, 수수료·배당 제외) - 1. 공개분은 종목과 % 뿐이고 주수·종가는 암호문(secret).
+순위표의 가상 평가액이 잠금 해제한 화면에만 나와서 같은 범위로 맞춘 것.
 분할처럼 체결 기록과 보유 주수가 안 맞으면 None(자료 없음)."""
 import datetime as dt
 import json
@@ -25,26 +26,28 @@ def holdings(db):
             b[0] += n
         else:
             b[0] -= n
-    out = {}
+    out, secret = {}, {}
     for player, equity, detail in db.execute("SELECT player, equity, detail FROM equity WHERE date=?", (last,)).fetchall():
         d, rows = json.loads(detail), []
         for symbol, qty in d["pos"].items():
             if not qty:
                 continue
             mine = [b for (p, _, s), b in books.items() if p == player and s == symbol and b[0] > 0]
-            ret = None
-            if sum(b[0] for b in mine) == qty and symbol in d["weight"]:
-                close = d["weight"][symbol] * equity / qty
+            ret, close = None, d["weight"][symbol] * equity / qty if symbol in d["weight"] else None
+            if sum(b[0] for b in mine) == qty and close is not None:
                 ret = round(close / (sum(b[0] * b[1] for b in mine) / qty) - 1, 6)
             rows.append(dict(symbol=symbol, ret=ret))
+            secret.setdefault(player, {})[symbol] = dict(qty=qty, price=None if close is None else round(close, 4))
         out[player] = sorted(rows, key=lambda r: -d["weight"].get(r["symbol"], 0))
-    return dict(date=last, players=out)
+    return dict(date=last, players=out), secret
 
 
-def pack(lg, now):
+def pack(lg, now, password, encrypt):
     with ro(lg / "paper_league" / "paper_league.db") as db:
-        return json.dumps(dict(at=now.isoformat(timespec="seconds"), **holdings(db)), ensure_ascii=False, allow_nan=False).encode("utf-8")
+        doc, secret = holdings(db)
+    box = encrypt(password, json.dumps(secret, allow_nan=False).encode("utf-8").ljust(4096))
+    return json.dumps(dict(at=now.isoformat(timespec="seconds"), **doc, secret=box), ensure_ascii=False, allow_nan=False).encode("utf-8")
 
 
 if __name__ == "__main__":
-    sys.exit(publish(BRANCH, FILE, lambda now, pw, enc: pack(LEAGUE, now), dt.datetime.now(dt.timezone.utc)))
+    sys.exit(publish(BRANCH, FILE, lambda now, pw, enc: pack(LEAGUE, now, pw, enc), dt.datetime.now(dt.timezone.utc)))
