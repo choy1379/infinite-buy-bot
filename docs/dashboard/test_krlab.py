@@ -56,8 +56,8 @@ class KrLabTest(unittest.TestCase):
                 d = root / "state" if n == "us" else root / "state-paper" / n
                 d.mkdir(parents=True)
                 (d / "daytrade.json").write_text(json.dumps(dict(paper=dict(trades=[t("OLDMARK", "orb", "-99"), t("USMARK", "gap", "6.99")]))), encoding="utf-8")
-                (d / "daytrade_engine.json").write_text(json.dumps(dict(paper=dict(positions=[dict(symbol="HOLDMARK", qty=10, exit_qty=4, entry="31.31", opened="2027-01-05T15:00:00+00:00", basis=dict(entryMode="gap"))], day=dict(date="2027-01-05", gap=dict(note="no_open"))))), encoding="utf-8")
-                (d / "daytrade.log").write_text("2027-01-05 23:50:00,1 WARNING laoer.x: $55.55\n2027-01-06 02:10:00,1 ERROR laoer.x: y\n2027-01-05 03:00:00,1 ERROR laoer.x: 전날 장\n", encoding="utf-8")
+                (d / "daytrade_engine.json").write_text(json.dumps(dict(paper=dict(positions=[dict(symbol="HOLDMARK", qty=10, exit_qty=4, entry="31.31", opened="2027-01-05T15:00:00+00:00", basis=dict(entryMode="gap"))], day=dict(date="2027-01-05", close="2027-01-05T13:00:00-05:00", gap=dict(note="no_open"))))), encoding="utf-8")
+                (d / "daytrade.log").write_text("2027-01-05 23:50:00,1 WARNING laoer.x: $55.55\n2027-01-06 02:10:00,1 ERROR laoer.x: y\n2027-01-05 03:00:00,1 ERROR laoer.x: 전날 장\n2027-01-05 14:20:00,1 ERROR laoer.x: 장 열기 전\n2027-01-06 03:20:00,1 ERROR laoer.x: 일찍 닫은 뒤\n", encoding="utf-8")
             (root / "state-paper" / "retest").mkdir()
             (root / "state-paper" / "retest" / "daytrade_engine.json").write_text('{"paper": {"day": {"date": "2027-01-05"}}}', encoding="utf-8")
             seen = {}
@@ -68,6 +68,7 @@ class KrLabTest(unittest.TestCase):
         self.assertEqual((us["us"]["deals"][1]["date"], us["us"]["deals"][1]["day"], us["us"]["day"]["reason"]), ("2027-01-05", "2027-01-04", "시가를 못 받아 안 삼"))
         self.assertEqual([(x["symbol"], x["qty"], x["at"]) for x in sec["us"]["deals"]], [("HOLDMARK", 6, "2027-01-06 00:00"), ("USMARK", 43, "2027-01-05 05:00")])
         self.assertTrue(us["regime"]["error"])
+        self.assertIn("일찍 닫는 날", us["lasthour"]["day"]["reason"])
         self.assertEqual((sec["us"]["base"], "base" in raw), (1000, False))
         self.assertEqual((us["retest"]["error"], us["retest"]["n"]), (None, 0))       # 아직 판 적 없는 새 봇
         self.assertEqual(len(seen["plain"]), K.BLOCK)

@@ -33,17 +33,23 @@ def reason(note):
     return next((text for key, text in REASONS if key in note), "안 삼 (자세한 이유는 봇 알림)")
 
 
-def us_reason(day):
+def us_close(day):
+    return dt.datetime.fromisoformat(day["close"]).astimezone(NY).time() if day.get("close") else dt.time(16)
+
+
+def us_reason(name, day):
+    if name == "lasthour" and us_close(day) < dt.time(16):
+        return "미국 장이 일찍 닫는 날이라 안 삼"
     note = (day.get("gap") or {}).get("note")
     if not note:
         return "산 것 없이 장이 끝남" if day.get("reviewed") and not day.get("entries") else None
     return note if note.startswith(("갭 ", "장 상태 ")) else US_REASONS.get(note, "안 삼 (자세한 이유는 봇 알림)")      # 앞의 둘은 %만 있음
 
 
-def trouble(text, today, tz=KST):
-    """오늘 로그의 경고·오류 횟수와 마지막 시각. 글에는 가격이 섞여 있어 안 내보낸다. papertoss 줄은 같은 실패를 봇이 다시 적으므로 뺀다."""
+def trouble(text, inside):
+    """로그에서 inside(시각)인 경고·오류 횟수와 마지막 시각. 글에는 가격이 섞여 있어 안 내보낸다. papertoss 줄은 같은 실패를 봇이 다시 적으므로 뺀다."""
     got = re.findall(r"^(\d{4}-\d\d-\d\d \d\d:\d\d):\S+ (WARNING|ERROR) (?!laoer\.daytrade\.papertoss)(.*)", text, re.M)
-    got = [x for x in got if dt.datetime.fromisoformat(x[0]).replace(tzinfo=KST).astimezone(tz).date() == today]      # 로그는 한국 시각
+    got = [x for x in got if inside(dt.datetime.fromisoformat(x[0]).replace(tzinfo=KST))]      # 로그는 한국 시각
     return dict(n=len(got), limit=sum("429" in x for *_, x in got), error=sum(lv == "ERROR" for _, lv, _ in got), last=got[-1][0][11:] if got else None)
 
 
@@ -70,7 +76,7 @@ def rule(root, name, now):
         public = dict(name=name, error=None, n=len(closed), wins=sum(t["pnl"] > 0 for t in closed), losses=sum(t["pnl"] < 0 for t in closed),
                       pct=round(pnl / budget(root, name, KR) * 100, 2) if closed else None, hold=len(s.get("positions") or []),
                       seen=dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),      # 봇이 몇 초마다 저장한다
-                      warn=trouble(text, now.astimezone(KST).date()),
+                      warn=trouble(text, lambda t: t.date() == now.astimezone(KST).date()),
                       day=dict(date=g.get("date"), gapPct=g.get("gapPct"), reason=reason(g.get("note"))),
                       deals=[dict(date=d, symbol=sym, name=names.get(sym), open=opened, pct=None if won is None else round(won / (e * q) * 100, 2)) for d, sym, opened, e, q, won, *_ in deals[-5:][::-1]])      # 하루 최대 3번이라 오늘 것은 다 들어감
         # 모의는 한 번에 체결돼 체결가 = 평단가 (봇이 남기는 값도 하나)
@@ -94,12 +100,14 @@ def us_rule(root, name, now):
         pnl, won = sum(float(t["pnl"]) for t in closed), [float(t["pnl"]) for t in closed]
         deals = [(t, False, float(t["entry"]), int(t["qty"]), round(float(t["pnl"]), 2), float(t["exit"])) for t in closed] \
             + [(p, True, float(p["entry"]), int(p["qty"]) - int(p.get("exit_qty") or 0), None, None) for p in held]
-        deals, day = deals[-5:][::-1], eng.get("day") or {}
+        deals, day, today = deals[-5:][::-1], eng.get("day") or {}, now.astimezone(NY).date()
+        end = us_close(day) if day.get("date") == str(today) else dt.time(16)
+        in_session = lambda t: (n := t.astimezone(NY)).date() == today and dt.time(9, 30) <= n.time() <= end      # 장 밖 오류는 매매와 상관없어 안 셈
         public = dict(name=name, error=None, n=len(closed), wins=sum(x > 0 for x in won), losses=sum(x < 0 for x in won),
                       pct=round(pnl / budget(root, name, US) * 100, 2) if closed else None, hold=len(held),
                       seen=dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),
-                      warn=trouble(logs(d, "daytrade.log"), now.astimezone(NY).date(), NY),
-                      day=dict(date=day.get("date"), reason=us_reason(day)),
+                      warn=trouble(logs(d, "daytrade.log"), in_session),
+                      day=dict(date=day.get("date"), reason=us_reason(name, day)),
                       deals=[dict(date=str(opened(t).astimezone(KST).date()), day=str(opened(t).astimezone(NY).date()), open=o, pct=None if w is None else round(w / (e * q) * 100, 2)) for t, o, e, q, w, _ in deals])
         secret = dict(base=budget(root, name, US), pnl=round(pnl, 2), deals=[dict(symbol=t["symbol"], fill=e, qty=q, pnl=w, sell=x, at=f"{opened(t).astimezone(KST):%Y-%m-%d %H:%M}") for t, _, e, q, w, x in deals])
         return public, secret
