@@ -57,6 +57,8 @@ class KrLabTest(unittest.TestCase):
                 (d / "daytrade.json").write_text(json.dumps(dict(paper=dict(trades=[t("OLDMARK", "orb", "-99"), t("USMARK", "gap", "6.99")]))), encoding="utf-8")
                 (d / "daytrade_engine.json").write_text(json.dumps(dict(paper=dict(positions=[dict(symbol="HOLDMARK", qty=10, exit_qty=4, entry="31.31", opened="2027-01-05T15:00:00+00:00", basis=dict(entryMode="gap"))], day=dict(date="2027-01-05", gap=dict(note="no_open"))))), encoding="utf-8")
                 (d / "daytrade.log").write_text("2027-01-05 23:50:00,1 WARNING laoer.x: $55.55\n2027-01-06 02:10:00,1 ERROR laoer.x: y\n2027-01-05 03:00:00,1 ERROR laoer.x: 전날 장\n", encoding="utf-8")
+            (root / "state-paper" / "retest").mkdir()
+            (root / "state-paper" / "retest" / "daytrade_engine.json").write_text('{"paper": {"day": {"date": "2027-01-05"}}}', encoding="utf-8")
             seen = {}
             raw = K.pack(root, dt.datetime(2027, 1, 5, 18, tzinfo=dt.timezone.utc), "pw", lambda pw, plain: seen.update(plain=plain) or {}).decode("utf-8")
         us, sec = {x["name"]: x for x in json.loads(raw)["us"]}, json.loads(seen["plain"])
@@ -65,6 +67,7 @@ class KrLabTest(unittest.TestCase):
         self.assertEqual((us["us"]["deals"][1]["date"], us["us"]["deals"][1]["day"], us["us"]["day"]["reason"]), ("2027-01-05", "2027-01-04", "시가를 못 받아 안 삼"))
         self.assertEqual([(x["symbol"], x["qty"], x["at"]) for x in sec["us"]["deals"]], [("HOLDMARK", 6, "2027-01-06 00:00"), ("USMARK", 43, "2027-01-05 05:00")])
         self.assertTrue(us["regime"]["error"])
+        self.assertEqual((us["retest"]["error"], us["retest"]["n"]), (None, 0))       # 아직 판 적 없는 새 봇
         self.assertEqual(len(seen["plain"]), K.BLOCK)
         for hidden in ("MARK", "27.14", "27.4", "31.31", "6.99", "43", "55.55", "05:00"):
             self.assertNotIn(hidden, raw)

@@ -85,7 +85,9 @@ def us_rule(root, name, now):
     d = root / "state" if name == "us" else root / "state-paper" / name
     try:
         f = d / "daytrade_engine.json"
-        led, eng = (json.loads(p.read_text(encoding="utf-8"))["paper"] for p in (d / "daytrade.json", f))
+        read = lambda p: json.loads(p.read_text(encoding="utf-8"))
+        eng, book = read(f)["paper"], d / "daytrade.json"
+        led = (read(book).get("paper") or {}) if book.exists() else {}      # 장부 파일은 첫 거래를 팔 때 생긴다
         mine = lambda t: name != "us" or (t.get("basis") or {}).get("entryMode") == "gap"      # 갭 봇 장부 앞쪽엔 옛 규칙 거래가 섞여 있음
         opened = lambda t: dt.datetime.fromisoformat(t["opened"])
         closed, held = [t for t in led.get("trades") or [] if mine(t)], [p for p in eng.get("positions") or [] if mine(p)]
