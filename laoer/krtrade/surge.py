@@ -178,7 +178,7 @@ class SurgeTrader(KrTrader):
             self._rank_at = now
             self._rank(now)
         cfg = self.skill.config()
-        slot = int((now - ses.open_dt).total_seconds() - 3) // 300  # 5분봉이 끝나고 3초 뒤 한 번
+        slot = int((now - ses.open_dt).total_seconds() - 10) // 300  # 5분봉이 끝나고 10초 뒤 한 번 (매분 4초쯤 429 가 몰린다, 2026-12-24 오전 krgap1)
         if slot == self._slot or self._closed_window(now, ses, cfg):
             return
         self._slot = slot
@@ -224,6 +224,8 @@ class SurgeTrader(KrTrader):
             return
         self._ranked, d = at, self.st["surge"]
         new, gone = update_watch(d["watch"], good, now, {p["symbol"] for p in self.st["positions"]})
+        pos = {s: i for i, s in enumerate(good)}
+        d["watch"]["on"] = dict(sorted(d["watch"]["on"].items(), key=lambda x: pos.get(x[0], 999)))  # 자리가 모자라면 순위 높은 것부터 (비교와 같게)
         d["adds"] += len(new)
         for kind, syms in (("편입", new), ("제외", gone)):
             for s in syms:

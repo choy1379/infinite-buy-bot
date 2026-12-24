@@ -20,7 +20,7 @@ CAL = {"date": DAY, "integrated": {"regularMarket": {"startTime": f"{DAY}T09:00:
 SYM = "000001"
 
 
-def at(hm, sec=5):
+def at(hm, sec=12):
     return datetime.fromisoformat(f"{DAY}T{hm}:{sec:02d}")
 
 
@@ -121,7 +121,7 @@ class SurgeBotTest(unittest.TestCase):
         self.t.bars[sym] = {**{m: (10000, 100) for m in range(15)}, **{m: (close, vol) for m in range(15, 20)}}
         self.t.last[sym] = close
 
-    def tick(self, hm, sec=5):
+    def tick(self, hm, sec=12):
         self.t.now = at(hm, sec)
         self.eng.tick()
 
@@ -153,8 +153,10 @@ class SurgeBotTest(unittest.TestCase):
         self.t.ranked = keep[:10]                                          # 모자란 응답
         self.tick("09:10", 25)
         self.assertIn(SYM, self.eng.st["surge"]["watch"]["on"])
-        self.t.ranked = keep
+        self.t.ranked = keep[::-1]
         self.tick("09:12", 30)
+        on = list(self.eng.st["surge"]["watch"]["on"])
+        self.assertEqual(on[:20], keep[::-1][:20])                         # 훑는 순서 = 지금 순위 순
         self.assertNotIn(SYM, self.eng.st["surge"]["watch"]["on"])
         rows = [json.loads(x) for x in (self.eng.dir / "watch.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertIn(("제외", SYM), {(r["kind"], r["symbol"]) for r in rows})
