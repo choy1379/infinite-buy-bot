@@ -57,6 +57,7 @@
         <dl class="kv">${row('다음 신호', next(m))}</dl>
         <details class="more" data-fold="lg-macro"${openAttr('lg-macro')}><summary>자세히</summary><dl class="kv">${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></details></section>
       </div>
+      <div id="lg-min"></div>
       <section class="card"><h2>UUP 면제 만료 <span class="pill ${LG_UUP[u.state] || 'bad'}">${esc(u.state)}</span></h2>
         <dl class="kv">${row(`만료 ${esc(u.until)}`, `<b>${u.daysLeft >= 0 ? `D-${num(u.daysLeft)}` : `${-num(u.daysLeft)}일 지남`}</b>`)}${row('면제로 팔 마지막 날', esc(u.lastSell))}</dl>
         ${u.state === '정상' ? '' : `<p class="notice ${LG_UUP[u.state] || 'bad'}" style="margin:8px 0 0">${u.state === '차단' ? 'UUP 새 매수를 막고 SGOV 로 대신해요.' : '만료가 가까워요.'} 토스증권에서 새 면제 날짜를 확인하세요.</p>`}</section>
@@ -207,6 +208,25 @@
         const n = el('dt-debate'); if (n) n.scrollIntoView({ behavior: ofReduce() ? 'auto' : 'smooth', block: 'start' }); };
     } catch (e) { console.warn('사무실 그리기 실패', e); }   // 사무실 오류가 순위표를 막지 않게
   }
+  // 토론룸 · 반반 회의록: 회의실(같은 주소의 /room) 기록에서 읽음. 봇 PC 주소에서 회의실에 로그인했을 때만 보이고, GitHub 주소에는 없음 (만드는 곳: meeting-room/scripts/minutes.js)
+  let lgMin = null;   // null 아직·없음, 'login' 로그인 필요, 아니면 [{day, text}] 최신 먼저
+  const minHtml = t => t.split('\n').map(l => { const x = esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); return !l.trim() ? '' : l.startsWith('### ') ? `<h3>${x.slice(4)}</h3>` : l.startsWith('- ') ? `<p class="lg-ml">${x.slice(2)}</p>` : `<p class="lg-big">${x}</p>`; }).join('');
+  function minutesHtml(z) {
+    if (!z || !z.length) return '';
+    const h = '<section class="card"><h2>토론룸 · 반반 회의록';
+    if (z === 'login') return `${h}</h2><p class="src">회의실에 로그인하면 보여요. <a href="/room/" target="_blank" rel="noopener">회의실 열기</a></p></section>`;
+    return `${h} <small class="muted">${esc(z[0].day)} 종가</small></h2>${minHtml(z[0].text)}<p class="src">매일 아침 한 번 적어요 · 바뀐 게 있는 날만 AI 가 토론해요 · 참고용이고 주문은 바꾸지 않아요</p>${z.length > 1 ? `<details class="more" data-fold="lg-min"${openAttr('lg-min')}><summary>지난 회의록 ${z.length - 1}개</summary>${z.slice(1).map(m => `<details class="more"><summary>${esc(m.day)}</summary>${minHtml(m.text)}</details>`).join('')}</details>` : ''}</section>`;
+  }
+  function renderMinutes() { const n = el('lg-min'); if (n) n.innerHTML = minutesHtml(lgMin); }
+  async function loadMinutes() {
+    if (DEMO || ON_PAGES) return;
+    try {
+      const r = await fetch(`/room/api/history?full=1&q=${encodeURIComponent('[반반 회의록]')}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (r.status === 401) lgMin = 'login';
+      else if (r.ok) { const seen = new Set(); lgMin = (await r.json()).rows.map(x => ({ day: (/^\[반반 회의록\] (\d{4}-\d\d-\d\d)$/.exec(x.qfull) || [])[1], text: x.full })).filter(x => x.day && x.text.startsWith('**결론') && !seen.has(x.day) && seen.add(x.day)); }
+    } catch (e) {}   // 회의실이 꺼져 있으면 마지막 것 그대로
+    renderMinutes();
+  }
   function renderCombo() {
     if (!password) comboFull = comboMac = null;
     else if (combo && comboMac !== combo.secret.mac) {
@@ -245,6 +265,7 @@
     renderOffice();
     el('lg-main').innerHTML = leaguePage(league, league && leagueFull && leagueFull.at === league.at ? leagueFull : null, leagueFail, Date.now());
     lgPlay();
+    renderMinutes();
     renderMonth();   // 순위표 아래 월말 결산 (39-month.js)
     el('lg-main').onclick = ev => {
       const tr = ev.target.closest('tr.lg-row');
@@ -265,6 +286,7 @@
   }
   async function loadLeague() {
     loadMonth();
+    loadMinutes();
     loadHold();   // 기다리지 않음: 늦어도 순위표·실전 카드는 먼저
     if (DEMO) league = league || demoLeague();
     else try {

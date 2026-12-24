@@ -103,7 +103,7 @@ assert(holdHtml(held, 'q', '2000-01-03').includes('지금 든 종목이 없어�
 const heldFull = { p: { AAA: { qty: 1234, price: 56.78 }, BBB: { qty: 7, price: null } } }, openHold = holdHtml(held, 'p', '2000-01-03', heldFull);
 assert(['1,234주', '$56.78', '$70,066.52', '1.23%', '자료 없음', '실시간 아님'].every(t => openHold.includes(t)) && !openHold.includes('$0'), '잠금을 푼 보유 칸: ' + openHold);
 // 잠금 풀기 -> 다시 잠그기: 주수·금액이 안 남고, 실제 반반 보유는 어느 쪽에도 안 나옴
-renderCombo = renderOffice = renderMonth = lgPlay = () => {}; leaguePage = () => holdHtml(lgHold, 'p', '2000-01-03', lgHoldFull);
+renderCombo = renderOffice = renderMonth = renderMinutes = lgPlay = () => {}; leaguePage = () => holdHtml(lgHold, 'p', '2000-01-03', lgHoldFull);
 comboFull = mine; leagueFull = null; leagueFail = ''; league = { at: at(0) }; lgHold = { ...held, secret: { mac: 'h' } }; password = 'x'; lgHoldMac = 'h'; lgHoldFull = heldFull; renderLeague();
 assert(box.innerHTML.includes('1,234주') && !box.innerHTML.includes('REALMARK'), '잠금을 풀어도 주수가 안 나옴: ' + box.innerHTML);
 assert(!holdHtml(held, 'p', '2000-01-03').includes('잠금 해제') && holdHtml(held, 'p', '2000-01-03').includes('주수·금액: 자료 없음'), '이미 풀었는데 잠금 해제하라고 함');
