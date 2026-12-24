@@ -12,32 +12,26 @@
     const warn = [fail ? `새로 받기 실패 (${fail})` : '', now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '',
       ...m.rules.map(x => x.error ? `${label(x)}: ${x.error}` : quiet(x) ? `${label(x)}: ${kst(x.seen)} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : '')].filter(Boolean).map(bad).join('');
     const rules = m.rules.filter(x => !x.error), money = x => s && s[x.name];
-    // 봇 줄을 누르면 펼쳐지는 칸 (모양은 14-league.css 의 순위표 보유 칸). 잠겨 있으면 종목과 % 만
-    const none = '<small class="muted">자료 없음</small>', bit = (k, v) => `<span class="lg-o">${k} ${v == null ? none : `<span class="mono">${v}</span>`}</span> `;
-    const box = x => {
-      const all = x.deals.map((d, i) => ({ ...d, q: money(x) && money(x).deals[i] })), mine = all.filter(d => d.date === today), list = mine.length ? mine : all;
-      const line = ({ q, ...d }) => `<div class="ord"><span><b>${what(d)}</b>${q ? `<br>${bit('산 시각', q.at && `${esc(md(q.at.slice(0, 10)))} ${esc(q.at.slice(11))}`)}${bit('수량', `${num(q.qty)}주`)}<br>${bit('매수가', won(q.fill))}${d.open ? '' : bit('판 가격', q.sell == null ? null : won(q.sell))}` : ''}</span>
-        <span class="num">${d.open ? '보유 중' : `${q ? `손익 <b class="mono">${gain(q.pnl)}</b><br>` : ''}수익률 ${d.pct == null ? none : `<span class="mono ${sign(d.pct)}">${pct(d.pct, 1)}</span>`}`}</span></div>`;
-      return `<div class="day">${list.length ? list.map(line).join('') : '<div class="ord muted">아직 산 적이 없어요</div>'}</div>
-        ${list.length ? `<small class="muted">${mine.length ? '오늘 거래' : '오늘은 거래가 없어 최근 거래'}. 수익률 = 손익 ÷ 산 금액 (수수료·세금 뺀 뒤)${money(x) ? '' : password ? '<br>금액·수량: 아직 못 풀었어요' : '<br>금액·수량은 무한매수 탭에서 잠금 해제하면 보여요'}</small>` : ''}`;
-    };
+    // 봇 줄을 누르면 펼쳐지는 칸: 최근 거래 표 하나 + 봇 상태 한 줄. 잠겨 있으면 종목과 % 만
+    const none = '<small class="muted">자료 없음</small>', pc = v => v == null ? none : `<span class="mono ${sign(v)}">${pct(v, 1)}</span>`;
+    const line = d => { const q = d.q, at = q && q.at ? q.at.slice(11) : '';
+      return `<tr><th scope="row">${what(d)}<small class="muted">${esc(md(d.date))}${at ? ` ${esc(at)}에 삼` : ''}${q ? ` · ${num(q.qty)}주` : ''}</small></th>
+        ${q ? `<td class="num mono">${won(q.fill)}<small>→ ${d.open ? '보유 중' : q.sell == null ? '자료 없음' : won(q.sell)}</small></td>` : ''}<td class="num">${d.open ? '보유 중' : q ? `<b class="mono">${gain(q.pnl)}</b><small>${pc(d.pct)}</small>` : pc(d.pct)}</td></tr>`; };
+    const box = (x, all, trouble) => `${all.length ? `<table class="kr-d"><tbody>${all.map(line).join('')}</tbody></table>` : '<p class="muted">아직 산 적이 없어요</p>'}
+      <p class="muted">${all.length ? `최근 ${num(all.length)}건 · 손익은 수수료·세금 뺀 뒤${!money(x) && password ? ' · 금액은 아직 못 풀었어요' : ''}<br>` : ''}마지막 기록 ${esc(kst(x.seen))}${trouble ? ` · ${trouble}` : ''}</p>`;
     const row = x => {
-      const q = money(x), w = x.warn, mine = x.deals.map((d, i) => ({ ...d, q: q && q.deals[i] })).filter(d => d.date === today), sold = mine.filter(d => !d.open);
-      // 업로드는 10분 간격: 갭 판단 이유가 올라온 날만 '거래 없음'이라고 말한다
-      const none = x.day.date === today && x.day.reason ? `거래 없음<br><small class="muted">${esc(x.day.reason)}</small>` : x.name === 'krsurge' && day(Date.parse(m.at)) === today ? '아직 산 것 없음' : '<span class="muted">판단 기록이 아직 없어요</span>';
-      const did = mine.length ? `${mine.length}번 삼${q && sold.length ? `<br>${gain(sold.reduce((a, d) => a + d.q.pnl, 0))}` : ''}` : none;
-      const total = x.n ? `${q ? `${gain(q.pnl)}<br>` : ''}<small>${pct(x.pct, 1)} · ${num(x.wins)}승 ${num(x.losses)}패</small>` : '<span class="muted">아직 없음</span>';
-      const trouble = day(Date.parse(m.at)) !== today ? '' : w.n ? `오늘 ${w.error ? `오류 ${num(w.error)}번, ` : ''}경고 ${num(w.n - w.error)}번${w.limit ? ` (시세 호출 한도 ${num(w.limit)}번)` : ''}, 마지막 ${esc(w.last)}` : '오늘 오류 없음';
-      return `<tr class="lg-row" data-p="${esc(x.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(x.name)}">${esc(label(x))} <i aria-hidden="true">▾</i></button></th><td>${did}</td><td>${x.hold ? `${num(x.hold)}종목` : '없음'}</td><td class="num">${total}</td></tr>
-        <tr class="basis lg-row" data-p="${esc(x.name)}"><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">마지막 기록 ${esc(kst(x.seen))}${trouble ? ` · ${trouble}` : ''}</td></tr>
-        <tr class="lg-hold" data-p="${esc(x.name)}"${lgOpen.has(x.name) ? '' : ' hidden'}><td colspan="4">${box(x)}</td></tr>`;
+      const q = money(x), w = x.warn, all = x.deals.map((d, i) => ({ ...d, q: q && q.deals[i] })), mine = all.filter(d => d.date === today), sold = mine.filter(d => !d.open), live = day(Date.parse(m.at)) === today;
+      const gap = /^갭 (\S+) < (\S+), 안 삼$/.exec(x.day.reason || '');   // '갭 +1.28% < ±1.5%, 안 삼' → 쉬운 말
+      // 업로드는 10분 간격: 갭 판단 이유가 올라온 날만 '안 샀어요'라고 말한다
+      const idle = x.day.date === today && x.day.reason ? `안 샀어요<small class="muted">${esc(gap ? `갭 ${gap[1]} (${gap[2]} 넘어야 삼)` : x.day.reason)}</small>` : x.name === 'krsurge' && live ? '아직 산 것 없음' : '<span class="muted">판단 기록이 아직 없어요</span>';
+      const did = mine.length ? `${num(mine.length)}번 삼${mine.length > sold.length ? ` · ${num(mine.length - sold.length)}개 보유 중` : ''}${q && sold.length ? `<small>${gain(sold.reduce((a, d) => a + d.q.pnl, 0))}</small>` : ''}` : idle + (x.hold ? `<small>${num(x.hold)}개 보유 중</small>` : '');
+      const total = x.n ? `${q ? gain(q.pnl) : pc(x.pct)}<small>${q ? `${pct(x.pct, 1)} · ` : ''}${num(x.wins)}승 ${num(x.losses)}패</small>` : '<span class="muted">–</span>';
+      const trouble = !live ? '' : w.n ? `오늘 ${w.error ? `오류 ${num(w.error)}번, ` : ''}경고 ${num(w.n - w.error)}번${w.limit ? ` (시세 호출 한도 ${num(w.limit)}번)` : ''}, 마지막 ${esc(w.last)}` : '오늘 오류 없음';
+      return `<tr class="lg-row" data-p="${esc(x.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(x.name)}">${esc(label(x))} <i aria-hidden="true">▾</i></button>${live && w.error ? `<small class="down">오늘 오류 ${num(w.error)}번</small>` : ''}</th><td>${did}</td><td class="num mono">${total}</td></tr>
+        <tr class="lg-hold" data-p="${esc(x.name)}"${lgOpen.has(x.name) ? '' : ' hidden'}><td colspan="3">${box(x, all, trouble)}</td></tr>`;
     };
-    const deals = rules.flatMap(x => x.deals.map((d, i) => { const q = money(x) && money(x).deals[i];
-      return `<tr><th scope="row">${esc(md(d.date))} ${what(d)}<br><small class="muted">${esc(label(x))} · ${d.open ? '보유 중' : '팔았음'}</small></th>${q ? `<td class="num mono">${won(q.fill)}</td><td class="num mono">${won(q.avg)}</td><td class="num mono">${num(q.qty)}주</td><td class="num mono">${q.pnl == null ? '–' : gain(q.pnl)}</td>` : `<td colspan="4" class="muted">${password ? '아직 못 풀었어요' : '무한매수 탭에서 잠금 해제'}</td>`}</tr>`; })).join('');
-    return card(`${warn}${rules.length ? `<div class="table-wrap"><table><thead><tr><th>봇</th><th>오늘</th><th>보유</th><th class="num">지금까지</th></tr></thead><tbody>${rules.map(row).join('')}</tbody></table></div>` : ''}
-      <details class="more" data-fold="krlab"${openAttr('krlab')}><summary>최근 거래 (봇마다 5건까지)</summary>${deals ? `<div class="table-wrap"><table><thead><tr><th>날짜·종목</th><th class="num">매수 체결가</th><th class="num">평단가</th><th class="num">수량</th><th class="num">손익</th></tr></thead><tbody>${deals}</tbody></table></div>` : muted('아직 산 적이 없어요')}
-      <p class="src">모의는 한 번에 체결돼 체결가와 평단가가 같아요.</p></details>
-      <p class="src">가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요${s ? '' : ' · 금액은 잠금 해제하면 보여요'}</p>`);
+    return card(`${warn}${rules.length ? `<div class="table-wrap"><table class="lg-r kr-t"><thead><tr><th>봇</th><th>오늘</th><th class="num">지금까지</th></tr></thead><tbody>${rules.map(row).join('')}</tbody></table></div>` : ''}
+      <p class="src">봇 이름을 누르면 산 종목이 펼쳐져요 · 가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
   }
   function renderKrlab() {
     if (!password || (krlab && !krlab.secret)) krlabFull = krMac = null;
@@ -51,7 +45,7 @@
     box.onclick = ev => {
       const key = (ev.target.closest('tr.lg-row') || { dataset: {} }).dataset.p;
       if (!key) return;
-      const [top, , hold] = box.querySelectorAll(`tr[data-p="${key}"]`), open = !lgOpen.has(key);
+      const [top, hold] = box.querySelectorAll(`tr[data-p="${key}"]`), open = !lgOpen.has(key);
       lgOpen[open ? 'add' : 'delete'](key);
       hold.hidden = !open;
       top.querySelector('button').setAttribute('aria-expanded', open);
