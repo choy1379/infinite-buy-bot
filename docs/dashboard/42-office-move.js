@@ -24,7 +24,7 @@
   function ofLoop(ts) {
     requestAnimationFrame(ofLoop);
     [['ofc', OF_US], ['ofk', OF_KR]].forEach(([id, S]) => { OF = S; ofFrame(el(id), ts); });
-    OF = OF_US; dbFrame(el('dbc'), ts);
+    OF = OF_US; dbFrame(el('dbc'), ts, dbS); dbFrame(el('lmc'), ts, lmS);
   }
   function ofFrame(cv, ts) {
     if (!cv || !OF_US.ready || !OF.chars || !cv.offsetParent || ts - (OF.last || 0) < 33) return;   // 안 보이면 안 그림

@@ -211,13 +211,35 @@
   // 토론룸 · 반반 회의록: 회의실(같은 주소의 /room) 기록에서 읽음. 봇 PC 주소에서 회의실에 로그인했을 때만 보이고, GitHub 주소에는 없음 (만드는 곳: meeting-room/scripts/minutes.js)
   let lgMin = null;   // null 아직·없음, 'login' 로그인 필요, 아니면 [{day, text}] 최신 먼저
   const minHtml = t => t.split('\n').map(l => { const x = esc(l).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>'); return !l.trim() ? '' : l.startsWith('### ') ? `<h3>${x.slice(4)}</h3>` : l.startsWith('- ') ? `<p class="lg-ml">${x.slice(2)}</p>` : `<p class="lg-big">${x}</p>`; }).join('');
-  function minutesHtml(z) {
-    if (!z || !z.length) return '';
-    const h = '<section class="card"><h2>토론룸 · 반반 회의록';
-    if (z === 'login') return `${h}</h2><p class="src">회의실에 로그인하면 보여요. <a href="/room/" target="_blank" rel="noopener">회의실 열기</a></p></section>`;
-    return `${h} <small class="muted">${esc(z[0].day)} 종가</small></h2>${minHtml(z[0].text)}<p class="src">매일 아침 한 번 적어요 · 바뀐 게 있는 날만 AI 가 토론해요 · 참고용이고 주문은 바꾸지 않아요</p>${z.length > 1 ? `<details class="more" data-fold="lg-min"${openAttr('lg-min')}><summary>지난 회의록 ${z.length - 1}개</summary>${z.slice(1).map(m => `<details class="more"><summary>${esc(m.day)}</summary>${minHtml(m.text)}</details>`).join('')}</details>` : ''}</section>`;
+  // 대사 줄 '- **이름** (입장): 말' → 토론룸 대사. 뮤즈는 리서처 자리에 앉힘
+  const LM_ROLE = { 트레이더: 'entry', 애널리스트: 'scan', 퀀트: 'tm', 펀드매니저: 'budget', 리스크매니저: 'risk', 뮤즈: 'news' }, LM_ST = { 찬성: 'pro', 반대: 'con', 중립: 'neutral', 사회: 'neutral' };
+  const lmLines = t => [...t.matchAll(/^- \*\*(.+?)\*\* \((찬성|반대|중립|사회)\): (.+)$/gm)].filter(x => LM_ROLE[x[1]]).map(x => ({ role: LM_ROLE[x[1]], stance: LM_ST[x[2]], text: x[3] }));
+  let lmDay = null, lmS = null, lmNode = null, lmT0 = null;   // 고른 날, 지금 장면, 재생 중인 카드와 시작 시각 (다시 그려도 이어서)
+  function renderMinutes() {
+    const n = el('lg-min'), z = lgMin;
+    if (!n || !z || !z.length) return;
+    if (z === 'login') { n.innerHTML = '<section class="card"><h2>토론룸 · 반반 투자</h2><p class="src">회의실에 로그인하면 보여요. <a href="/room/" target="_blank" rel="noopener">회의실 열기</a></p></section>'; return; }
+    const m = z.find(x => x.day === lmDay) || z[0], sig = z.map(x => x.day).join() + m.text, ln = lmLines(m.text), key = 'lm|' + m.day + '|' + m.text.length;
+    if (lmNode && lmNode.dataset.sig === sig) {
+      if (lmNode.parentNode !== n) { n.replaceChildren(lmNode); if (lmT0 !== null) lmNode.getAnimations({ subtree: true }).forEach(a => { a.startTime = lmT0; }); }
+      return;
+    }
+    const [top, talk] = m.text.split('### 토론\n'), room = ln.length ? dbRoom(ln, 'lmc', '#3d7bd9', { news: '뮤즈' }) : null, end = (/^\*\*결론: (.+)\*\*$/m.exec(top) || [])[1] || '';
+    lmS = room && room.S;
+    const done = !room || dbSeen().includes(key), box = document.createElement('section');
+    box.className = 'card'; box.dataset.sig = sig;
+    box.innerHTML = `<h2>토론룸 · 반반 투자 <small class="muted">${esc(m.day)} 종가</small></h2><div class="db${done ? ' db-done' : ''}">
+      <div class="ctl"><label for="lmDay">날짜</label><span class="db-sel"><span aria-hidden="true">${esc(m.day)}</span><select id="lmDay">${z.map(x => `<option${x === m ? ' selected' : ''}>${esc(x.day)}</option>`).join('')}</select></span>${room ? '<button type="button" class="ghost" id="lmAgain">다시 보기</button>' : ''}</div>
+      ${room ? `<div class="db-strip"><b>안건: 오늘도 규칙 신호대로 간다</b><small>AI 토론이에요 · 뮤즈 말고는 Claude 가 역할을 나눠 말해요 · 참고용이고 주문은 바꾸지 않아요</small></div>${room.html}
+      <div class="db-verdict" style="--i:${ln.length}"><b class="db-stamp ${/관망이에요/.test(top) ? '' : 'go'}">${/관망이에요/.test(top) ? '관망' : '매매'}</b><div><b>결론 · 찬성 ${room.p}개 : 반대 ${room.c}개</b><small>${esc(end)}</small></div></div>
+      <details class="more" data-fold="lg-min"${openAttr('lg-min')}><summary>숫자로 보기</summary>${minHtml(top.replace(/^\*\*결론.*$/m, ''))}</details>` : minHtml(m.text)}</div>`;
+    n.replaceChildren(lmNode = box);
+    lmT0 = document.timeline ? document.timeline.currentTime : null;
+    box.querySelector('#lmDay').onchange = ev => { lmDay = ev.target.value; renderMinutes(); };
+    const again = box.querySelector('#lmAgain');
+    if (again) again.onclick = () => { dbMark(key, false); lmNode = null; renderMinutes(); };
+    if (!done) { dbMark(key, true); setTimeout(() => box.querySelector('.db').classList.add('db-done'), (ln.length + 1) * 1400); }
   }
-  function renderMinutes() { const n = el('lg-min'); if (n) n.innerHTML = minutesHtml(lgMin); }
   async function loadMinutes() {
     if (DEMO || ON_PAGES) return;
     try {

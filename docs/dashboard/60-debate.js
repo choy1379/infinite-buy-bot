@@ -182,16 +182,16 @@
   let dbPick = null, dbDay = null, dbRun = 0;
   let dbS = null;   // 지금 토론 장면: people [담당 번호, 열, 행, 방향, 서 있음], spk 대사마다 말하는 사람 (people 번호)
   // 회의실 그림 + 차트 액자 + 캐릭터. sp = 말하는 사람 (-1 없음), t = 프레임
-  function dbDraw(cv, sp, t) {
+  function dbDraw(cv, sp, t, S) {
     const g = cv.getContext('2d'), I = TD_IM;
     g.setTransform(OF_X, 0, 0, OF_X, -DB_X * OF_X, 0); g.imageSmoothingEnabled = false;
     if (!TD_BG) tdBg();
     g.drawImage(TD_BG, 0, 0);
     const list = [], put = (s, x, y, key) => list.push([key, () => { g.drawImage(I[s], x, y); if (s === 'chart') tdTv(g, x, y, t); }]);
     put('chart', 908, 4, 0); put('plant', 776, 92, 196); put('plant', 1140, 92, 196); put('table', 862, 204, 291);
-    const at = dbS.people.map(([i, c, r, f, stand], k) => ({ i, f, stand, k, x: c * 16 + 8, y: r * 16 + 12 - (k === sp && Math.floor(t / 8) % 2 ? 2 : 0) }));
+    const at = S.people.map(([i, c, r, f, stand], k) => ({ i, f, stand, k, x: c * 16 + 8, y: r * 16 + 12 - (k === sp && Math.floor(t / 8) % 2 ? 2 : 0) }));
     TD_MEET.forEach(([c, r, f]) => { const im = I[{ down: 'chair-s', up: 'chair', right: 'chair-e', left: 'chair-w' }[f]];
-      if (!dbS.people.some(p => !p[4] && p[1] === c && p[2] === r)) list.push([r * 16 + 12, () => g.drawImage(im, c * 16 + 8 - (im.width >> 1), r * 16 + 12 - im.height)]); });
+      if (!S.people.some(p => !p[4] && p[1] === c && p[2] === r)) list.push([r * 16 + 12, () => g.drawImage(im, c * 16 + 8 - (im.width >> 1), r * 16 + 12 - im.height)]); });
     at.forEach(({ i, f, stand, x, y }) => { const [col, row] = !stand ? [TD_ROW[f], 5] : f === 'down' ? [5, 5] : [0, TD_ROW[f]];
       list.push([y, () => { if (stand) { g.fillStyle = 'rgb(0 0 0 / .25)'; g.beginPath(); g.ellipse(x, y - 2, 22, 7, 0, 0, 7); g.fill(); }
         g.drawImage(I[TD_CAST[i]], col * 192, row * 192, 192, 192, x - 96, y - 178, 192, 192); }]); });
@@ -202,20 +202,20 @@
     pxTags(cv, DB_W, at.map(p => ({ o: p.y, x: p.x - DB_X, y: p.y - (p.stand ? 104 : 116), b: p.y + 6, cls: p.k === sp ? 'say' : '' })), true);
   }
   // 대사 하나 1.4초: 아래 대화 첫 줄의 CSS 애니메이션 시작 시각에 맞춤 (화면 밖이어도 같은 박자). 다 끝났거나 동작 줄이기면 정지 그림 한 번만
-  function dbFrame(cv, ts) {
-    if (!cv || !dbS || !cv.offsetParent) return;
+  function dbFrame(cv, ts, S) {
+    if (!cv || !S || !cv.offsetParent) return;
     if (!TD_IM) tdLoad();
     if (!TD_OK) return;
     const b = cv.getBoundingClientRect(); if (b.bottom < 0 || b.top > innerHeight) return;
     if (ofReduce() || cv.closest('.db').classList.contains('db-done')) {
-      if (cv.dataset.drawn !== String(cv.clientWidth)) { dbDraw(cv, -1, 0); cv.dataset.drawn = String(cv.clientWidth); }
+      if (cv.dataset.drawn !== String(cv.clientWidth)) { dbDraw(cv, -1, 0, S); cv.dataset.drawn = String(cv.clientWidth); }
       return;
     }
     if (ts - (cv._last || 0) < 33) return;
     const l1 = cv._t0 ? null : cv.closest('.db').querySelector('.db-line'), a = l1 && l1.getAnimations ? l1.getAnimations()[0] : null;
     cv._last = ts; cv._t0 = cv._t0 || (a && a.startTime !== null ? a.startTime : ts); cv.dataset.drawn = '';
     const i = Math.floor((ts - cv._t0) / 1400);
-    dbDraw(cv, i < dbS.spk.length ? dbS.spk[i] : -1, Math.floor((ts - cv._t0) / 33));
+    dbDraw(cv, i < S.spk.length ? S.spk[i] : -1, Math.floor((ts - cv._t0) / 33), S);
   }
   const DB_OPEN_KEY = 'db-open';   // 접힌 상태를 브라우저에 기억
   // 한 번 끝까지 나온 안건은 다시 그려도(데이터 갱신·탭 전환·접었다 펴기·새로고침) 애니메이션 없이 다 보인 상태로. 최근 50개 기억
@@ -224,6 +224,34 @@
   const dbMark = (k, on) => { try { const a = dbSeen().filter(x => x !== k); if (on) a.push(k); localStorage.setItem(DB_SEEN_KEY, JSON.stringify(a.slice(-50))); } catch (e) {} };
   const dbOpen = () => { try { return localStorage.getItem(DB_OPEN_KEY) !== '0'; } catch (e) { return true; } };
   const DB_DAYS = 10;   // 고를 수 있는 최근 거래일 수
+  // 회의실 장면 + 찬반 게이지 + 대사: 단타 토론룸과 반반 회의록(39-league.js)이 같이 씀. names = 이름표를 바꿀 담당
+  function dbRoom(lines, id, color, names = {}) {
+    const nm = r => names[r] || OF_TAG[DB_ROLES[r]];
+    let p = 0, c = 0;
+    const g = lines.map(l => { p += l.stance === 'pro'; c += l.stance === 'con'; return p + c ? Math.round(p / (p + c) * 100) : 50; });
+    const tag = l => l.role === 'entry' && l.stance === 'neutral' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
+    // 자리: 진입 타이머(사회)는 앞 벤치 가운데 (스스로 찬반을 말한 안건이면 그쪽 자리), 나머지는 이 안건에서 한 말의 찬반이 많은 쪽 (같으면 가운데 벤치)
+    const roles = [...new Set(lines.map(l => l.role))].filter(r => r !== 'entry'), free = { pro: [...DB_SEATS.pro], con: [...DB_SEATS.con], mid: [...DB_SEATS.mid] };
+    const lean = r => { const n = s => lines.filter(l => l.role === r && l.stance === s).length; return n('pro') > n('con') ? 'pro' : n('con') > n('pro') ? 'con' : 'mid'; };
+    const el0 = lean('entry');
+    const people = [{ role: 'entry', side: 'mod', seat: el0 === 'mid' ? [61, 19, 'up'] : free[el0].shift() }, ...roles.map(r => {
+      const want = lean(r), from = [want, 'mid', 'pro', 'con'].find(k => free[k].length);
+      return { role: r, side: from === 'mid' ? 'mod' : from, seat: free[from].shift() }; })];
+    const who = r => people.find(x => x.role === r);
+    const S = { people: people.map(x => [DB_ROLES[x.role], ...x.seat]), spk: lines.map(l => people.indexOf(who(l.role))) };
+    const av = r => `<i class="db-av" style="background-image:url(${OF_ART}topdown/v2/${TD_CAST[DB_ROLES[r]] === 'analyst' && TD_NEW_ANALYST ? 'analyst-new' : TD_CAST[DB_ROLES[r]]}.png)" aria-hidden="true"></i>`;
+    const talk = lines.map((l, i) => { const [cls, word] = tag(l), side = l.stance === 'neutral' ? who(l.role).side : l.stance;
+      const say = `<div class="db-say"><div class="db-who"><b>${nm(l.role)}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}${l.tech ? ` <small class="db-tech">(${esc(l.tech)})</small>` : ''}</p></div>`;
+      return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + av(l.role) : av(l.role) + say}</div>`; }).join('');
+    const seated = s => people.filter(x => (x.role === 'entry' && el0 !== 'mid' ? el0 : x.side) === s).map(x => nm(x.role)).join('·') || '없음';
+    const scene = `<div class="of-scene db-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="${id}" width="${DB_W * OF_X}" height="${DB_H * OF_X}" role="img" aria-label="토론룸 회의 테이블: 찬성 쪽 ${seated('pro')}, 반대 쪽 ${seated('con')}, 가운데 ${seated('mod')} (진입 타이머가 사회)"></canvas>
+      <div class="db-sign pro" aria-hidden="true">찬성</div><div class="db-sign con" aria-hidden="true">반대</div>
+      <div class="of-tags" style="--m:${color}" aria-hidden="true">${people.map(x => { const i = DB_ROLES[x.role], m = x.role === 'entry' ? '·사회' : ''; return `<span style="--c:${DESKS[i][2]}" data-s="${names[x.role] || OF_TAG_S[i]}${m}"><b>${nm(x.role)}${m}</b></span>`; }).join('')}</div></div>`;
+    return { S, p, c, html: `${scene}
+      <div><div class="db-gl"><span style="color:var(--sell)">찬성</span><span style="font-weight:600">찬성·반대 근거</span><span style="color:var(--buy)">반대</span></div>
+        <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};--w:${w}%"></i>`).join('')}</div></div>
+      <div class="db-talk">${talk}</div>` };
+  }
   function debateHtml(L, v, K) {
     const kr = !!K, tm = kr ? (dt, t) => t || '' : kt, why = kr ? krWhy : dbWhy, EX = kr ? KR_EXIT : DB_EXIT, zone = kr ? '서울' : '한국';   // 국장: 시각은 서울 그대로, 사유·청산 문구는 국장 것
     const all = kr ? krDecisions(K) : dbDecisions(L, v);
@@ -236,26 +264,8 @@
       return `매수 ${tr.length + op}${op ? `(보유 ${op})` : ''} · 건너뜀 ${xs.filter(x => x.kind === 'skip').length}${ws.length ? ` (샀다면 ${dbR(wR)})` : ''}${tr.length ? ` · ${w}승 ${tr.length - w}패 · 합계 ${dbR(R)}` : ''}`; };
     // 뉴욕 거래일 하루 = 한국 그날 밤 ~ 다음 날 아침
     const dayLabel = dt => kr ? `서울 ${md(dt)} 장 · ${dayStat(dt)}` : `뉴욕 ${md(dt)} 장 (한국 ${md(new Date(Date.parse(dt) + 864e5).toISOString().slice(0, 10))} 아침) · ${dayStat(dt)}`;
-    let p = 0, c = 0;
-    const g = lines.map(l => { p += l.stance === 'pro'; c += l.stance === 'con'; return p + c ? Math.round(p / (p + c) * 100) : 50; });
-    const tag = l => l.role === 'entry' && l.stance === 'neutral' ? ['mod', '사회'] : [l.stance, { pro: '찬성', con: '반대', neutral: '중립' }[l.stance]];
-    // 자리: 진입 타이머(사회)는 앞 벤치 가운데 (스스로 찬반을 말한 안건이면 그쪽 자리), 나머지는 이 안건에서 한 말의 찬반이 많은 쪽 (같으면 가운데 벤치)
-    const roles = [...new Set(lines.map(l => l.role))].filter(r => r !== 'entry'), free = { pro: [...DB_SEATS.pro], con: [...DB_SEATS.con], mid: [...DB_SEATS.mid] };
-    const lean = r => { const n = s => lines.filter(l => l.role === r && l.stance === s).length; return n('pro') > n('con') ? 'pro' : n('con') > n('pro') ? 'con' : 'mid'; };
-    const el0 = lean('entry');
-    const people = [{ role: 'entry', side: 'mod', seat: el0 === 'mid' ? [61, 19, 'up'] : free[el0].shift() }, ...roles.map(r => {
-      const want = lean(r), from = [want, 'mid', 'pro', 'con'].find(k => free[k].length);
-      return { role: r, side: from === 'mid' ? 'mod' : from, seat: free[from].shift() }; })];
-    const who = r => people.find(x => x.role === r);
-    dbS = { people: people.map(x => [DB_ROLES[x.role], ...x.seat]), spk: lines.map(l => people.indexOf(who(l.role))) };
-    const av = r => `<i class="db-av" style="background-image:url(${OF_ART}topdown/v2/${TD_CAST[DB_ROLES[r]] === 'analyst' && TD_NEW_ANALYST ? 'analyst-new' : TD_CAST[DB_ROLES[r]]}.png)" aria-hidden="true"></i>`;
-    const talk = lines.map((l, i) => { const [cls, word] = tag(l), side = l.stance === 'neutral' ? who(l.role).side : l.stance;
-      const say = `<div class="db-say"><div class="db-who"><b>${OF_TAG[DB_ROLES[l.role]]}</b><span class="db-tag ${cls}">${word}</span></div><p class="db-b ${cls}">${esc(l.text)}${l.tech ? ` <small class="db-tech">(${esc(l.tech)})</small>` : ''}</p></div>`;
-      return `<div class="db-line ${side}" style="--i:${i}">${side === 'con' ? say + av(l.role) : av(l.role) + say}</div>`; }).join('');
-    const names = s => people.filter(x => (x.role === 'entry' && el0 !== 'mid' ? el0 : x.side) === s).map(x => OF_TAG[DB_ROLES[x.role]]).join('·') || '없음';
-    const scene = `<div class="of-scene db-scene"${OF_US.fail ? ' hidden' : ''}><canvas id="dbc" width="${DB_W * OF_X}" height="${DB_H * OF_X}" role="img" aria-label="토론룸 회의 테이블: 찬성 쪽 ${names('pro')}, 반대 쪽 ${names('con')}, 가운데 ${names('mod')} (진입 타이머가 사회)"></canvas>
-      <div class="db-sign pro" aria-hidden="true">찬성</div><div class="db-sign con" aria-hidden="true">반대</div>
-      <div class="of-tags" style="--m:${kr ? '#e8546a' : '#3d7bd9'}" aria-hidden="true">${people.map(x => { const i = DB_ROLES[x.role], m = x.role === 'entry' ? '·사회' : ''; return `<span style="--c:${DESKS[i][2]}" data-s="${OF_TAG_S[i]}${m}"><b>${OF_TAG[i]}${m}</b></span>`; }).join('')}</div></div>`;
+    const room = dbRoom(lines, 'dbc', kr ? '#e8546a' : '#3d7bd9'), { p, c } = room;
+    dbS = room.S;
     const did = d.kind === 'open' ? '샀고 지금 갖고 있어요' : d.kind === 'trade' ? '샀어요' : d.reason === '주문 상태 모름' ? '주문이 됐는지 확인이 안 돼 따로 적었어요 (토스에서 다시 확인, 결과는 최근 거래 참고)' : '사지 않았어요';
     const result = d.wi && num(d.wi.pnl_r) === null ? '샀다면: 계산 불가 (진입가·손절·목표가 나오지 않은 후보)' : d.wi ? `샀다면 ${dbSize(d.wi.pnl_r)} 끝났을 거예요 <b class="${sign(d.wi.pnl_r)}">${dbR(d.wi.pnl_r)}</b> · 가장 나빴을 때 ${dbR(d.wi.mae_r)}, 가장 좋았을 때 ${dbR(d.wi.mfe_r)} · ${esc(EX[d.wi.exit_reason] || d.wi.exit_reason)}${d.wi.exit_time ? ` ${zone} ${esc(tm(d.date, d.wi.exit_time))}` : ''} · 그날 가격으로 다시 계산, 실제 거래 아님` : d.kind === 'trade' ? `결과: ${dbSize(d.pnlR)} 끝났어요 <b class="${sign(d.pnlR)}">${dbR(d.pnlR)}</b> · 가장 나빴을 때 ${dbR(d.maeR)}, 가장 좋았을 때 ${dbR(d.mfeR)} · ${esc(EX[d.exitReason] || d.exitReason || '청산')}${d.exitTime ? ` ${zone} ${esc(tm(d.date, d.exitTime))}` : ''}` : '';
     const label = x => `${x.time ? `${tm(x.date, x.time)} ` : ''}${x.symbol} · ${x.kind === 'skip' ? `건너뜀 (${[x, ...(x.alt || [])].map(m => why(m.reason) || m.reason).join(' · ')})${x.wi ? ` → ${kr ? krWiTxt(x.wi) : `샀다면 ${dbR(x.wi.pnl_r)}`}` : ''}` : x.kind === 'open' ? '매수 (보유 중)' : `매수 → ${EX[x.exitReason] || x.exitReason || '청산'} ${dbR(x.pnlR)}`}`;
@@ -272,10 +282,7 @@
       <div class="ctl"><label for="dbPick">판단 <small>(${zone} 시각)</small></label><span class="db-sel"><span aria-hidden="true">${esc(label(d))}</span><select id="dbPick">${(opt => opt(list.filter(x => x.time)) + (nt => nt.length ? `<optgroup label="신호 시각 없이 건너뜀 (${nt.length}건)">${opt(nt)}</optgroup>` : '')(list.filter(x => !x.time)))(xs => xs.map(x => `<option value="${esc(x.key)}"${x.key === d.key ? ' selected' : ''}>${esc(label(x))}</option>`).join(''))}</select></span>
         <button type="button" class="ghost" id="dbAgain">다시 보기</button></div>
       <div class="db-strip"><b>규칙 판단 기록</b><small>봇이 ${kr ? '국장 규칙대로 (모의) ' : '규칙대로 '}남긴 판단 근거 · 'AI' 표시만 Claude 토론</small></div>
-      ${scene}
-      <div><div class="db-gl"><span style="color:var(--sell)">찬성</span><span style="font-weight:600">찬성·반대 근거</span><span style="color:var(--buy)">반대</span></div>
-        <div class="db-g" role="img" aria-label="찬성·반대 근거, 최종 찬성 ${p} 대 반대 ${c}">${g.map((w, i) => `<i style="--i:${i};--w:${w}%"></i>`).join('')}</div></div>
-      <div class="db-talk">${talk}</div>
+      ${room.html}
       <div class="db-verdict" style="--i:${lines.length}"><b class="db-stamp ${enter ? 'go' : ''}">${enter ? '매수' : d.reason === '주문 상태 모름' ? '모름' : '보류'}</b>
         <div><b>결론 · 찬성 근거 ${p}개 : 반대 근거 ${c}개</b><small>봇이 실제로 한 것: ${esc(did)}</small>${result ? `<small>${result}</small>` : ''}</div></div>
     </div></details></section>`;
