@@ -4770,13 +4770,13 @@
       // 업로드는 10분 간격: 갭 판단 이유가 올라온 날만 '안 샀어요'라고 말한다
       const idle = x.day.date === today && x.day.reason ? `안 샀어요<small class="muted">${esc(gap ? `갭 ${gap[1]} (${gap[2]} 넘어야 삼)` : x.day.reason)}</small>` : (us ? x.day.date === today : x.name === 'krsurge' && live) ? '아직 산 것 없음' : '<span class="muted">판단 기록이 아직 없어요</span>';
       const did = mine.length ? `${num(mine.length)}번 삼${mine.length > sold.length ? ` · ${num(mine.length - sold.length)}개 보유 중` : ''}${q && sold.length ? `<small>${gain(sold.reduce((a, d) => a + d.q.pnl, 0))}</small>` : ''}` : idle + (x.hold ? `<small>${num(x.hold)}개 보유 중</small>` : '');
-      const total = `${x.n ? q ? gain(q.pnl) : pc(x.pct) : '<span class="muted">–</span>'}<small>${num(x.n)}/30건${x.n ? `${q ? ` · ${pct(x.pct, 1)}` : ''} · ${num(x.wins)}승 ${num(x.losses)}패` : ''}</small>`;
+      const total = `${x.n ? q ? gain(q.pnl) : pc(x.pct) : '<span class="muted">–</span>'}<small>${num(x.n)}/30건${x.n ? `${q ? ` · ${pct(x.pct, 1)}` : ''} · ${num(x.wins)}승 ${num(x.losses)}패` : ''}</small>${q && q.base ? `<small><span class="lg-o">시작 ${won(q.base)}</span> <span class="lg-o">지금 ${won(q.base + q.pnl)}</span></small>` : ''}`;
       const trouble = !live ? '' : w.n ? `오늘 ${w.error ? `오류 ${num(w.error)}번, ` : ''}경고 ${num(w.n - w.error)}번${w.limit ? ` (시세 호출 한도 ${num(w.limit)}번)` : ''}, 마지막 ${esc(w.last)}` : '오늘 오류 없음';
       return `<tr class="lg-row" data-p="${esc(x.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(x.name)}">${esc(label(x))} <i aria-hidden="true">▾</i></button>${live && w.error ? `<small class="down">오늘 오류 ${num(w.error)}번</small>` : ''}</th><td>${did}</td><td class="num mono">${total}</td></tr>
         <tr class="lg-hold" data-p="${esc(x.name)}"${lgOpen.has(x.name) ? '' : ' hidden'}><td colspan="3">${box(x, deals, trouble)}</td></tr>`;
     };
     return card(`${warn}${rules.length ? `<div class="table-wrap"><table class="lg-r kr-t"><thead><tr><th>봇</th><th>${us ? `${esc(md(today))} 장` : '오늘'}</th><th class="num">지금까지</th></tr></thead><tbody>${rules.map(row).join('')}</tbody></table></div>` : ''}
-      <p class="src">봇 이름을 누르면 산 종목이 펼쳐져요 · 30건 차면 살릴지 결정해요 · 가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
+      <p class="src">봇 이름을 누르면 산 종목이 펼쳐져요 · 30건 차면 살릴지 결정해요${s ? ' · 지금 금액 = 시작 금액 + 판 거래 손익' : ''} · 가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
   }
   function renderKrlab() {
     if (!password || (krlab && !krlab.secret)) krlabFull = krMac = null;
@@ -4813,7 +4813,7 @@
     return { open: { at, rules: [R('kr', 0, 0, null), R('krlev', 2, 1, 0.8, [{ date: '2027-01-15', symbol: '233740', open: false, pct: 0.81 }]), R('krgap1', 3, 2, 1.1),
         R('krsurge', 4, 1, -0.5, [{ date: today, symbol: '000001', name: '예시전자', open: true }, { date: today, symbol: '000002', name: '예시화학', open: false, pct: -1.06 }], { day: { date: null, reason: null }, warn: { n: 3, limit: 2, error: 0, last: '10:15' } })],
         us: ['us', 'gaporb', 'gaptqqq', 'regime', 'retest'].map(n => R(n, 0, 0, null)).concat(R('lasthour', 2, 1, 0.3, [{ date: '2027-01-15', day: '2027-01-14', open: false, pct: 0.9 }], { day: { date: null, reason: null } })) },
-      money: { lasthour: { pnl: 12.5, deals: [{ symbol: 'EXMP', fill: 12.34, qty: 80, pnl: 8.5, sell: 12.46, at: '2027-01-15 05:00' }] }, kr: { pnl: 0, deals: [] }, krlev: { pnl: 8000, deals: [{ fill: 12340, avg: 12340, qty: 80, pnl: 8000, sell: 12460, at: '2027-01-15 09:01' }] }, krgap1: { pnl: 11000, deals: [] },
+      money: { lasthour: { base: 5000, pnl: 12.5, deals: [{ symbol: 'EXMP', fill: 12.34, qty: 80, pnl: 8.5, sell: 12.46, at: '2027-01-15 05:00' }] }, kr: { pnl: 0, deals: [] }, krlev: { pnl: 8000, deals: [{ fill: 12340, avg: 12340, qty: 80, pnl: 8000, sell: 12460, at: '2027-01-15 09:01' }] }, krgap1: { pnl: 11000, deals: [] },
         krsurge: { pnl: -25000, deals: [{ fill: 45600, avg: 45600, qty: 10, pnl: null, sell: null, at: `${today} 10:20` }, { fill: 7890, avg: 7890, qty: 50, pnl: -4200, sell: 7820, at: `${today} 09:25` }] } } };
   }
   async function load() {

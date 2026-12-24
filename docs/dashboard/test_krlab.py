@@ -43,7 +43,8 @@ class KrLabTest(unittest.TestCase):
         self.assertEqual([d["open"] for d in x["deals"]], [True, False])
         self.assertEqual(sec["kr"]["deals"], [dict(fill=7654, avg=7654, qty=2468, pnl=None, sell=None, at="2027-01-05 09:31"), dict(fill=8765, avg=8765, qty=4321, pnl=12345, sell=9999, at="2027-01-04 09:01")])
         self.assertEqual([d["pct"] for d in x["deals"]], [None, 0.03])
-        for hidden in ("4321", "8765", "9999", "12345", "2468", "7654", "13579", "6,543", "44444", "55555", "09:01", "09:31"):
+        self.assertEqual(sec["kr"]["base"], 500000)
+        for hidden in ("4321", "8765", "9999", "12345", "2468", "7654", "13579", "6,543", "44444", "55555", "500000", "09:01", "09:31"):
             self.assertNotIn(hidden, raw)
 
     def test_us(self):
@@ -67,6 +68,7 @@ class KrLabTest(unittest.TestCase):
         self.assertEqual((us["us"]["deals"][1]["date"], us["us"]["deals"][1]["day"], us["us"]["day"]["reason"]), ("2027-01-05", "2027-01-04", "시가를 못 받아 안 삼"))
         self.assertEqual([(x["symbol"], x["qty"], x["at"]) for x in sec["us"]["deals"]], [("HOLDMARK", 6, "2027-01-06 00:00"), ("USMARK", 43, "2027-01-05 05:00")])
         self.assertTrue(us["regime"]["error"])
+        self.assertEqual((sec["us"]["base"], "base" in raw), (1000, False))
         self.assertEqual((us["retest"]["error"], us["retest"]["n"]), (None, 0))       # 아직 판 적 없는 새 봇
         self.assertEqual(len(seen["plain"]), K.BLOCK)
         for hidden in ("MARK", "27.14", "27.4", "31.31", "6.99", "43", "55.55", "05:00"):

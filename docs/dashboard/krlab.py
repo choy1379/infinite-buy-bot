@@ -2,7 +2,7 @@
 
 py -3 -B docs/dashboard/krlab.py     (예약 dashboard-cards: 10분마다. 등록은 cards-task.ps1, 기록은 state/cards.log)
 
-공개분은 날짜·종목·건수·승패·%·안 산 이유·마지막 기록 시각·경고 횟수. 산 시각·체결가·평단가·판 가격·수량·손익 금액은 암호문(secret)에만.
+공개분은 날짜·종목·건수·승패·%·안 산 이유·마지막 기록 시각·경고 횟수. 산 시각·체결가·평단가·판 가격·수량·손익 금액·시작 금액은 암호문(secret)에만.
 미장은 종목도 암호문에만 (봇이 올리는 모의 실험실 공개분과 같은 기준).
 봇의 대시보드 코드(laoer/)를 안 고치는 이유: 고치면 서버 자동 배포가 봇 전부를 재시작한다."""
 import datetime as dt
@@ -74,7 +74,7 @@ def rule(root, name, now):
                       day=dict(date=g.get("date"), gapPct=g.get("gapPct"), reason=reason(g.get("note"))),
                       deals=[dict(date=d, symbol=sym, name=names.get(sym), open=opened, pct=None if won is None else round(won / (e * q) * 100, 2)) for d, sym, opened, e, q, won, *_ in deals[-5:][::-1]])      # 하루 최대 3번이라 오늘 것은 다 들어감
         # 모의는 한 번에 체결돼 체결가 = 평단가 (봇이 남기는 값도 하나)
-        secret = dict(pnl=pnl, deals=[dict(fill=e, avg=e, qty=q, pnl=won, sell=x, at=at) for *_, e, q, won, x, at in deals[-5:][::-1]])
+        secret = dict(base=budget(root, name, KR), pnl=pnl, deals=[dict(fill=e, avg=e, qty=q, pnl=won, sell=x, at=at) for *_, e, q, won, x, at in deals[-5:][::-1]])
         return public, secret
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None
@@ -101,7 +101,7 @@ def us_rule(root, name, now):
                       warn=trouble(logs(d, "daytrade.log"), now.astimezone(NY).date(), NY),
                       day=dict(date=day.get("date"), reason=us_reason(day)),
                       deals=[dict(date=str(opened(t).astimezone(KST).date()), day=str(opened(t).astimezone(NY).date()), open=o, pct=None if w is None else round(w / (e * q) * 100, 2)) for t, o, e, q, w, _ in deals])
-        secret = dict(pnl=round(pnl, 2), deals=[dict(symbol=t["symbol"], fill=e, qty=q, pnl=w, sell=x, at=f"{opened(t).astimezone(KST):%Y-%m-%d %H:%M}") for t, _, e, q, w, x in deals])
+        secret = dict(base=budget(root, name, US), pnl=round(pnl, 2), deals=[dict(symbol=t["symbol"], fill=e, qty=q, pnl=w, sell=x, at=f"{opened(t).astimezone(KST):%Y-%m-%d %H:%M}") for t, _, e, q, w, x in deals])
         return public, secret
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None

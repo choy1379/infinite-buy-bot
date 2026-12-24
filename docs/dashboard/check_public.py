@@ -102,9 +102,9 @@ assert(!scoreRows(null, null).length, '갭 봇은 건수에 두 번 안 셈');
 // 미장 모의 봇: 잠그면 종목도 없음. 뉴욕 날짜로 '오늘', 갭 봇이 실전이면 그 줄은 뺌
 const usAt = '2000-01-04T07:00:00+09:00', usR = (name, x) => ({ name, error: null, n: 0, wins: 0, losses: 0, pct: null, hold: 0, seen: '2000-01-03T18:00:00Z', warn: { n: 0, limit: 0, error: 0, last: null }, day: { date: '2000-01-03', reason: '갭 -0.42% (기준 ±2% 미만)' }, deals: [], ...x });
 const usM = { at: usAt, rules: [], us: [usR('us'), usR('lasthour', { n: 1, wins: 1, pct: 0.1, deals: [{ date: '2000-01-04', day: '2000-01-03', open: false, pct: 0.76 }] }), usR('regime', { seen: '2000-01-03T15:00:00Z' })] };
-const usS = { lasthour: { pnl: 6.99, deals: [{ symbol: 'USMARK', fill: 27.14, qty: 34, pnl: 6.99, sell: 27.4, at: '2000-01-04 05:00' }] } }, usH = s => krlabHtml(usM, s, '', Date.parse(usAt), true);
-assert(['미장 모의 봇', 'USMARK', '$27.14', '$27.40', '34주', '05:00에 삼', '+$6.99', '1/30건', '1번 삼', '0/30건', '안 샀어요', '손익은 수수료 뺀 뒤'].every(t => usH(usS).includes(t)), '미장 펼친 칸: ' + usH(usS));
-assert(!/USMARK|[$]|34주|05:00/.test(usH(null)) && usH(null).includes('0.76%') && usH(null).includes('잠금 해제하면'), '잠긴 미장 카드: ' + usH(null));
+const usS = { lasthour: { base: 7200, pnl: 6.99, deals: [{ symbol: 'USMARK', fill: 27.14, qty: 34, pnl: 6.99, sell: 27.4, at: '2000-01-04 05:00' }] } }, usH = s => krlabHtml(usM, s, '', Date.parse(usAt), true);
+assert(['미장 모의 봇', 'USMARK', '$27.14', '$27.40', '34주', '05:00에 삼', '+$6.99', '1/30건', '1번 삼', '0/30건', '안 샀어요', '손익은 수수료 뺀 뒤', '시작 $7200.00', '지금 $7206.99'].every(t => usH(usS).includes(t)), '미장 펼친 칸: ' + usH(usS));
+assert(!/USMARK|[$]|34주|05:00|시작 /.test(usH(null)) && usH(null).includes('0.76%') && usH(null).includes('잠금 해제하면'), '잠긴 미장 카드: ' + usH(null));
 assert((usH(null).match(/꺼졌는지 확인/g) || []).length === 1 && usH(null).includes('장 상태 따라: '), '멈춘 미장 봇만 표시');
 data = { daytradeLog: { paper: false } }; assert(!usH(null).includes('data-p="us"'), '실전인데 모의 줄이 남음'); data = null;
 assert(krlabHtml({ at: usAt, rules: [] }, null, '', 0, true).includes('아직 올라온 기록이 없'), '옛 자료');
