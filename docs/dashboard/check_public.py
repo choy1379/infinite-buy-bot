@@ -12,7 +12,7 @@ block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", pa
 
 JS = r"""
 const openAttr = () => ""; const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
-const DEMO = false, num = Number, kst = String; let password = null;
+const DEMO = false, num = Number, kst = String, usd = v => (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2); let password = null;
 __BLOCK__
 const assert = (ok, why) => { if (!ok) throw new Error(why); };
 const gap = (symbol, r) => ({ symbol, r, date: '2000-01-03', basis: { entryMode: 'gap' } });
@@ -21,22 +21,17 @@ const real = { paper: false, gapFollow: true, maxTrades: 1, entries: 7, pct: '98
 const kr = { paper: true, journal: [row('PAPERONE', true, '1'), row('REALMARK', false, '9')] };
 
 // 실전 장부: 성적표에 미장 줄이 없고, 사무실에는 종목·진입 수를 안 넘김
-let rows = scoreRows(real, { paper: false, journal: kr.journal }, null, null);
+let rows = scoreRows(real, { paper: false, journal: kr.journal });
 assert(rows.length === 0, '실전 규칙이 성적표에 나옴');
 const P = officeLog(real, null);
 assert(!JSON.stringify(P).includes('REALMARK') && P.entries === 0 && !P.watch, '실전 기록이 사무실로 감');
 
 // 잠긴 화면: 모의 줄만 세고 금액 없음
-rows = scoreRows({ paper: true, gapFollow: true, pct: '1.00', trades: [gap('PAPERONE', '1')], labs: [{ name: 'retest', trades: 2, wins: 1, pct: '0.50' }] }, kr, null, null);
+rows = scoreRows({ paper: true, gapFollow: true, pct: '1.00', trades: [gap('PAPERONE', '1')], labs: [{ name: 'retest', trades: 2, wins: 1, pct: '0.50' }] }, kr);
 assert(rows.map(r => r.n).join() === '1,2,1', '건수: ' + rows.map(r => r.n));
 const j = { ok: true, actions: [], nextOpen: '2000-01-04', gauge: { macro: { nextSignal: '2000-01-31', nextIn: 3, signalToday: false } }, slippage: { fills: 0 }, ranking: [{ name: 'A', ret: 0, dd: 0, dayRet: null }] };
-const out = scoreHtml(rows, false) + JSON.stringify(officeRoles(j, '', rows, 0)) + JSON.stringify(officeRoles(null, '', [], 0));
+const out = JSON.stringify(rows) + JSON.stringify(officeRoles(j, '', rows, 0)) + JSON.stringify(officeRoles(null, '', [], 0));
 assert(!/REALMARK|[$₩]|98\.76/.test(out), '공개 화면에 실전 표식·금액: ' + out);
-
-// 잠금 해제: 모의 줄에만 금액
-rows = scoreRows({ paper: true, gapFollow: true, trades: [] }, kr, { paper: true, budget: '100', trades: [{ pnl: '2', basis: { entryMode: 'gap' } }] },
-  { budget: 1000, trades: [{ date: '2000-01-03', symbol: 'PAPERONE', pnl: 10 }, { date: '2000-01-03', symbol: 'REALMARK', pnl: 500 }] });
-assert(rows[0].money === '+$2' && rows[0].pct === 2 && rows[1].money === '+₩10' && rows[1].pct === 1, JSON.stringify(rows));
 
 // 추세·자산배분 반반: 잠겨 있으면 받아 둔 내용이 남아 있어도 카드·말풍선에 아무것도 안 나옴
 const at = h => new Date(Date.now() + h * 36e5).toISOString(), order = { symbol: 'REALMARK', side: 'buy', qty: 98.76 };
@@ -91,10 +86,9 @@ krlab = { at: new Date().toISOString(), secret: { mac: 'k' }, rules: [{ name: 'k
 password = 'x'; krMac = 'k'; krlabFull = { krlev: { pnl: 7777, deals: [{ fill: 8881, avg: 8882, qty: 777, pnl: 7777, sell: 8883, at: '2000-01-03 09:01' }] } };
 renderKrlab();
 assert(['8,881원', '8,883원', '777주', '09:01', '1.23%', '모의'].every(t => box.innerHTML.includes(t)), '잠금을 풀어도 체결 정보가 안 나옴: ' + box.innerHTML);
-assert(scoreRows(null, null, null, {}).some(r => r.n === 1 && r.money === '+₩7,777'), '성적표 원');
-assert(scoreRows(null, null, null, null).map(r => r.money).join('') === '', '공개 성적표에 원');
+assert(scoreRows(null, null).some(r => r.n === 1 && r.wins === 1), '사무실 건수');
 password = null; renderKrlab();
-assert(krlabFull === null && !/888|777|₩|09:01|에 삼|→/.test(box.innerHTML + JSON.stringify(scoreRows(null, null, null, null))), '잠긴 화면에 체결 정보: ' + box.innerHTML);
+assert(krlabFull === null && !/888|777|₩|09:01|에 삼|→/.test(box.innerHTML), '잠긴 화면에 체결 정보: ' + box.innerHTML);
 assert(box.innerHTML.includes('233740') && box.innerHTML.includes('1.23%') && box.innerHTML.includes('잠금 해제') && box.innerHTML.includes('오류 1번, 경고 2번 (시세 호출 한도 2번), 마지막 09:12'), '잠긴 카드: ' + box.innerHTML);
 krlab.rules[0].deals = [];
 const krDay = d => krlabHtml(krlab, null, '', Date.parse(d + 'T10:00:00+09:00'));
@@ -104,7 +98,16 @@ assert(krDay('2000-01-03').includes('갭 1%부터: 못 읽음'), '다른 규칙 
 krlab.rules[0].seen = new Date(Date.now() - 36e5).toISOString();
 assert(krDay('2000-01-03').includes('꺼졌는지 확인'), '멈춘 봇 표시');
 krlab.rules = [{ ...krlab.rules[0], name: 'kr' }];
-assert(!scoreRows(null, null, null, null).length, '갭 봇은 성적표에 두 번 안 셈');
+assert(!scoreRows(null, null).length, '갭 봇은 건수에 두 번 안 셈');
+// 미장 모의 봇: 잠그면 종목도 없음. 뉴욕 날짜로 '오늘', 갭 봇이 실전이면 그 줄은 뺌
+const usAt = '2000-01-04T07:00:00+09:00', usR = (name, x) => ({ name, error: null, n: 0, wins: 0, losses: 0, pct: null, hold: 0, seen: '2000-01-03T18:00:00Z', warn: { n: 0, limit: 0, error: 0, last: null }, day: { date: '2000-01-03', reason: '갭 -0.42% (기준 ±2% 미만)' }, deals: [], ...x });
+const usM = { at: usAt, rules: [], us: [usR('us'), usR('lasthour', { n: 1, wins: 1, pct: 0.1, deals: [{ date: '2000-01-04', day: '2000-01-03', open: false, pct: 0.76 }] }), usR('regime', { seen: '2000-01-03T15:00:00Z' })] };
+const usS = { lasthour: { pnl: 6.99, deals: [{ symbol: 'USMARK', fill: 27.14, qty: 34, pnl: 6.99, sell: 27.4, at: '2000-01-04 05:00' }] } }, usH = s => krlabHtml(usM, s, '', Date.parse(usAt), true);
+assert(['미장 모의 봇', 'USMARK', '$27.14', '$27.40', '34주', '05:00에 삼', '+$6.99', '1/30건', '1번 삼', '0/30건', '안 샀어요'].every(t => usH(usS).includes(t)), '미장 펼친 칸: ' + usH(usS));
+assert(!/USMARK|[$]|34주|05:00/.test(usH(null)) && usH(null).includes('0.76%') && usH(null).includes('잠금 해제하면'), '잠긴 미장 카드: ' + usH(null));
+assert((usH(null).match(/꺼졌는지 확인/g) || []).length === 1 && usH(null).includes('장 상태 따라: '), '멈춘 미장 봇만 표시');
+data = { daytradeLog: { paper: false } }; assert(!usH(null).includes('data-p="us"'), '실전인데 모의 줄이 남음'); data = null;
+assert(krlabHtml({ at: usAt, rules: [] }, null, '', 0, true).includes('아직 올라온 기록이 없'), '옛 자료');
 // 4자산 카드 한 줄: 팔 것·살 것, 그대로, 신호 당일, UUP 차단
 const mn = (held, ifToday, st, sig) => macroNext({ held: Object.fromEntries(held.map(a => [a, .5])), ifToday, nextSignal: '2000-01-31', signalToday: !!sig }, st).replace(/<[^>]*>/g, ' ').replace(/ +/g, ' ').trim();
 for (const [got, want] of [[mn(['UUP', 'TLT'], ['UUP']), 'TLT 팔고 SGOV 사요'], [mn(['UUP', 'TLT'], ['UUP', 'QQQ']), 'TLT 팔고 QQQ 사요'], [mn(['UUP', 'TLT'], ['TLT', 'UUP']), '그대로예요'], [mn(['UUP'], ['UUP', 'TLT']), 'TLT 사요'], [mn([], []), '지금 보유: SGOV'],

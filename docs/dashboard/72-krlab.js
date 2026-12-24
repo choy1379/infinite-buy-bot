@@ -1,17 +1,21 @@
-  // ---- 국장 모의 봇 4개 (주문 없음): docs/dashboard/krlab.py 가 krlab-data 브랜치에 올림. MAX 구독료 카드 아래.
-  //      성적표 줄은 39-league.js. 금액·가격·수량은 암호문이라 잠금 해제했을 때만
+  // ---- 국장 모의 봇 4개·미장 모의 봇 6개 (주문 없음, 카드 두 장): docs/dashboard/krlab.py 가 krlab-data 브랜치에 올림. MAX 구독료 카드 아래.
+  //      금액·가격·수량(미장은 종목도)은 암호문이라 잠금 해제했을 때만
   let krMac = null, krFail = '';
-  function krlabHtml(m, s, fail, now) {
+  function krlabHtml(m, s, fail, now, us = false) {
     const muted = t => `<p class="muted" style="margin:0">${t}</p>`, bad = t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`;
-    const card = body => `<section class="card"><h2>국장 모의 봇 <span class="pill idle">모의</span></h2>${body}</section>`;
+    const card = body => `<section class="card"><h2>${us ? '미장' : '국장'} 모의 봇 <span class="pill idle">모의</span></h2>${body}</section>`;
     if (!m) return card(muted(fail ? `기록을 못 받았어요 (${esc(fail)})` : '불러오는 중…'));
-    const label = x => x.name === 'kr' ? '갭 따라가기' : (KRLAB[x.name] || x.name).replace('국장 ', ''), what = d => esc(d.name || d.symbol);
-    const day = t => new Date(t + 9 * 36e5).toISOString().slice(0, 10), today = day(now);
-    const won = v => `${Number(v).toLocaleString('en-US')}원`, gain = v => `<span class="${sign(v)}">${v > 0 ? '+' : ''}${won(v)}</span>`;
-    const quiet = x => Date.parse(m.at) - Date.parse(x.seen) > 6e5;   // 봇은 몇 초마다 저장한다
+    const all = us ? (m.us || []).filter(x => x.name !== 'us' || !(data && data.daytradeLog && data.daytradeLog.paper === false)) : m.rules;   // 갭 봇이 실전이면 모의 줄은 옛 기록이라 뺌
+    if (!all.length) return card(muted('아직 올라온 기록이 없어요'));
+    const label = x => (us ? LAB_NAME : KRLAB)[x.name] || '갭 따라가기', what = d => esc(d.name || d.symbol || (d.q && d.q.symbol) || '종목은 잠금 해제하면 보여요');
+    const day = t => us ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : new Date(t + 9 * 36e5).toISOString().slice(0, 10), today = day(now);   // 미장은 뉴욕 날짜라 아침에도 간밤 장이 '오늘'
+    const won = v => us ? usd(v) : `${Number(v).toLocaleString('en-US')}원`, gain = v => `<span class="${sign(v)}">${v > 0 ? '+' : ''}${won(v)}</span>`;
+    // 국장 봇은 몇 초마다 저장한다. 미장 봇은 장이 끝나면 저장을 멈추므로 다른 미장 봇과 견준다
+    // shortcut: 미장 봇이 한꺼번에 멈추면 여기선 모른다 (마지막 기록 시각만 보임). 필요하면 장 시간표로 견줄 것
+    const base = us ? Math.max(...all.filter(x => !x.error).map(x => Date.parse(x.seen))) : Date.parse(m.at), quiet = x => base - Date.parse(x.seen) > 6e5;
     const warn = [fail ? `새로 받기 실패 (${fail})` : '', now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '',
-      ...m.rules.map(x => x.error ? `${label(x)}: ${x.error}` : quiet(x) ? `${label(x)}: ${kst(x.seen)} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : '')].filter(Boolean).map(bad).join('');
-    const rules = m.rules.filter(x => !x.error), money = x => s && s[x.name];
+      ...all.map(x => x.error ? `${label(x)}: ${x.error}` : quiet(x) ? `${label(x)}: ${kst(x.seen)} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : '')].filter(Boolean).map(bad).join('');
+    const rules = all.filter(x => !x.error), money = x => s && s[x.name];
     // 봇 줄을 누르면 펼쳐지는 칸: 최근 거래 표 하나 + 봇 상태 한 줄. 잠겨 있으면 종목과 % 만
     const none = '<small class="muted">자료 없음</small>', pc = v => v == null ? none : `<span class="mono ${sign(v)}">${pct(v, 1)}</span>`;
     const line = d => { const q = d.q, at = q && q.at ? q.at.slice(11) : '';
@@ -20,28 +24,29 @@
     const box = (x, all, trouble) => `${all.length ? `<table class="kr-d"><tbody>${all.map(line).join('')}</tbody></table>` : '<p class="muted">아직 산 적이 없어요</p>'}
       <p class="muted">${all.length ? `최근 ${num(all.length)}건 · 손익은 수수료·세금 뺀 뒤${!money(x) && password ? ' · 금액은 아직 못 풀었어요' : ''}<br>` : ''}마지막 기록 ${esc(kst(x.seen))}${trouble ? ` · ${trouble}` : ''}</p>`;
     const row = x => {
-      const q = money(x), w = x.warn, all = x.deals.map((d, i) => ({ ...d, q: q && q.deals[i] })), mine = all.filter(d => d.date === today), sold = mine.filter(d => !d.open), live = day(Date.parse(m.at)) === today;
+      const q = money(x), w = x.warn, deals = x.deals.map((d, i) => ({ ...d, q: q && q.deals[i] })), mine = deals.filter(d => (d.day || d.date) === today), sold = mine.filter(d => !d.open), live = day(Date.parse(m.at)) === today;
       const gap = /^갭 (\S+) < (\S+), 안 삼$/.exec(x.day.reason || '');   // '갭 +1.28% < ±1.5%, 안 삼' → 쉬운 말
       // 업로드는 10분 간격: 갭 판단 이유가 올라온 날만 '안 샀어요'라고 말한다
-      const idle = x.day.date === today && x.day.reason ? `안 샀어요<small class="muted">${esc(gap ? `갭 ${gap[1]} (${gap[2]} 넘어야 삼)` : x.day.reason)}</small>` : x.name === 'krsurge' && live ? '아직 산 것 없음' : '<span class="muted">판단 기록이 아직 없어요</span>';
+      const idle = x.day.date === today && x.day.reason ? `안 샀어요<small class="muted">${esc(gap ? `갭 ${gap[1]} (${gap[2]} 넘어야 삼)` : x.day.reason)}</small>` : (us ? x.day.date === today : x.name === 'krsurge' && live) ? '아직 산 것 없음' : '<span class="muted">판단 기록이 아직 없어요</span>';
       const did = mine.length ? `${num(mine.length)}번 삼${mine.length > sold.length ? ` · ${num(mine.length - sold.length)}개 보유 중` : ''}${q && sold.length ? `<small>${gain(sold.reduce((a, d) => a + d.q.pnl, 0))}</small>` : ''}` : idle + (x.hold ? `<small>${num(x.hold)}개 보유 중</small>` : '');
-      const total = x.n ? `${q ? gain(q.pnl) : pc(x.pct)}<small>${q ? `${pct(x.pct, 1)} · ` : ''}${num(x.wins)}승 ${num(x.losses)}패</small>` : '<span class="muted">–</span>';
+      const total = `${x.n ? q ? gain(q.pnl) : pc(x.pct) : '<span class="muted">–</span>'}<small>${num(x.n)}/30건${x.n ? `${q ? ` · ${pct(x.pct, 1)}` : ''} · ${num(x.wins)}승 ${num(x.losses)}패` : ''}</small>`;
       const trouble = !live ? '' : w.n ? `오늘 ${w.error ? `오류 ${num(w.error)}번, ` : ''}경고 ${num(w.n - w.error)}번${w.limit ? ` (시세 호출 한도 ${num(w.limit)}번)` : ''}, 마지막 ${esc(w.last)}` : '오늘 오류 없음';
       return `<tr class="lg-row" data-p="${esc(x.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(x.name)}">${esc(label(x))} <i aria-hidden="true">▾</i></button>${live && w.error ? `<small class="down">오늘 오류 ${num(w.error)}번</small>` : ''}</th><td>${did}</td><td class="num mono">${total}</td></tr>
-        <tr class="lg-hold" data-p="${esc(x.name)}"${lgOpen.has(x.name) ? '' : ' hidden'}><td colspan="3">${box(x, all, trouble)}</td></tr>`;
+        <tr class="lg-hold" data-p="${esc(x.name)}"${lgOpen.has(x.name) ? '' : ' hidden'}><td colspan="3">${box(x, deals, trouble)}</td></tr>`;
     };
-    return card(`${warn}${rules.length ? `<div class="table-wrap"><table class="lg-r kr-t"><thead><tr><th>봇</th><th>오늘</th><th class="num">지금까지</th></tr></thead><tbody>${rules.map(row).join('')}</tbody></table></div>` : ''}
-      <p class="src">봇 이름을 누르면 산 종목이 펼쳐져요 · 가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
+    return card(`${warn}${rules.length ? `<div class="table-wrap"><table class="lg-r kr-t"><thead><tr><th>봇</th><th>${us ? `${esc(md(today))} 장` : '오늘'}</th><th class="num">지금까지</th></tr></thead><tbody>${rules.map(row).join('')}</tbody></table></div>` : ''}
+      <p class="src">봇 이름을 누르면 산 종목이 펼쳐져요 · 30건 차면 살릴지 결정해요 · 가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
   }
   function renderKrlab() {
     if (!password || (krlab && !krlab.secret)) krlabFull = krMac = null;
     else if (krlab && krMac !== krlab.secret.mac) {
       const mac = krMac = krlab.secret.mac;
       krlabFull = null;
-      decrypt(password, krlab.secret).then(v => { if (password && krMac === mac) { krlabFull = v; renderKrlab(); if (data && data.daytrade) renderDaytrade(); } }, () => {});
+      decrypt(password, krlab.secret).then(v => { if (password && krMac === mac) { krlabFull = v; renderKrlab(); } }, () => {});
     }
     const box = el('dt-kr');
-    try { box.innerHTML = krlabHtml(krlab, DEMO ? demoKrlab().money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { box.innerHTML = krlabHtml(null, null, '형식이 달라요', 0); }
+    const money = DEMO ? demoKrlab().money : password ? krlabFull : null;
+    box.innerHTML = [false, true].map(us => { try { return krlabHtml(krlab, money, krFail, Date.now(), us); } catch (e) { return krlabHtml(null, null, '형식이 달라요', 0, us); } }).join('');
     box.onclick = ev => {
       const key = (ev.target.closest('tr.lg-row') || { dataset: {} }).dataset.p;
       if (!key) return;
@@ -59,13 +64,14 @@
       krlab = await r.json(); krFail = '';
     } catch (e) { krFail = e.message; }
     renderKrlab();
-    if (data && data.daytrade) renderDaytrade();   // 성적표 줄
+    if (data && data.daytrade) renderDaytrade();   // 사무실 말풍선 건수
   }
   function demoKrlab() {   // 지어낸 숫자
     const at = new Date().toISOString(), today = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), day = { date: today, gapPct: '0.40', reason: '갭 +0.40% < ±1.5%, 안 삼' };
     const R = (name, n, wins, pct, deals = [], x = {}) => ({ name, error: null, n, wins, losses: n - wins, pct, hold: deals.filter(d => d.open).length, seen: at, warn: { n: 0, limit: 0, error: 0, last: null }, day, deals, ...x });
     return { open: { at, rules: [R('kr', 0, 0, null), R('krlev', 2, 1, 0.8, [{ date: '2027-01-15', symbol: '233740', open: false, pct: 0.81 }]), R('krgap1', 3, 2, 1.1),
-        R('krsurge', 4, 1, -0.5, [{ date: today, symbol: '000001', name: '예시전자', open: true }, { date: today, symbol: '000002', name: '예시화학', open: false, pct: -1.06 }], { day: { date: null, reason: null }, warn: { n: 3, limit: 2, error: 0, last: '10:15' } })] },
-      money: { kr: { pnl: 0, deals: [] }, krlev: { pnl: 8000, deals: [{ fill: 12340, avg: 12340, qty: 80, pnl: 8000, sell: 12460, at: '2027-01-15 09:01' }] }, krgap1: { pnl: 11000, deals: [] },
+        R('krsurge', 4, 1, -0.5, [{ date: today, symbol: '000001', name: '예시전자', open: true }, { date: today, symbol: '000002', name: '예시화학', open: false, pct: -1.06 }], { day: { date: null, reason: null }, warn: { n: 3, limit: 2, error: 0, last: '10:15' } })],
+        us: ['us', 'gaporb', 'gaptqqq', 'regime', 'retest'].map(n => R(n, 0, 0, null)).concat(R('lasthour', 2, 1, 0.3, [{ date: '2027-01-15', day: '2027-01-14', open: false, pct: 0.9 }], { day: { date: null, reason: null } })) },
+      money: { lasthour: { pnl: 12.5, deals: [{ symbol: 'EXMP', fill: 12.34, qty: 80, pnl: 8.5, sell: 12.46, at: '2027-01-15 05:00' }] }, kr: { pnl: 0, deals: [] }, krlev: { pnl: 8000, deals: [{ fill: 12340, avg: 12340, qty: 80, pnl: 8000, sell: 12460, at: '2027-01-15 09:01' }] }, krgap1: { pnl: 11000, deals: [] },
         krsurge: { pnl: -25000, deals: [{ fill: 45600, avg: 45600, qty: 10, pnl: null, sell: null, at: `${today} 10:20` }, { fill: 7890, avg: 7890, qty: 50, pnl: -4200, sell: 7820, at: `${today} 09:25` }] } } };
   }

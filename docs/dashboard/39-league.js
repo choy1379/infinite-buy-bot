@@ -105,52 +105,26 @@
         <span>${j ? `기준 거래일 <b>${esc(j.signalDay)}</b> 종가 · 만든 시각 ${esc(kst(j.at))} (${esc(ago(j.at))})` : warn ? '' : '불러오는 중…'}</span></div>
       ${warn ? `<div class="notice bad" role="alert">⚠ ${esc(warn)}</div>` : ''}${list ? `<div class="notice warn"><b>브리핑 경고</b><ul class="lg-w">${list}</ul></div>` : ''}${solved ? `<p class="src">✓ ${solved}</p>` : ''}${body || '<div id="lg-month"></div>'}`;
   }
-  // ---- 단타 모의 성적표와 사무실 말풍선. 모의 기록만 읽음: 실전 줄(paper:false)은 세지도 보여 주지도 않음
+  // ---- 단타 모의 봇 이름과 사무실 말풍선. 모의 기록만 읽음: 실전 줄(paper:false)은 세지도 보여 주지도 않음
   const LAB_NAME = { gaporb: '갭 + 첫 60분 돌파', gaptqqq: '갭 + TQQQ 반등', lasthour: '마지막 1시간', regime: '장 상태 따라', retest: '되돌림' };
-  const KRLAB = { krlev: '국장 갭 따라가기, 오르는 날만', krgap1: '국장 갭 따라가기, 갭 1%부터', krsurge: '국장 급등주 돌파' };
-  let krlab = null, krlabFull = null;   // 국장 모의 실험실 (72-krlab.js 가 채움)
-  function scoreRows(L, K, v, kv) {   // v·kv = 잠금 해제한 미장·국장 장부 (잠겨 있으면 null → % 와 승패만)
+  const KRLAB = { krlev: '갭 따라가기, 오르는 날만', krgap1: '갭 따라가기, 갭 1%부터', krsurge: '급등주 돌파' };
+  let krlab = null, krlabFull = null;   // 국장·미장 모의 봇 (72-krlab.js 가 채움)
+  function scoreRows(L, K) {   // 사무실 말풍선용 건수·승패. 카드는 72-krlab.js
     const rows = [], tally = xs => { const k = xs.filter(x => x !== null && x !== undefined), wins = k.filter(x => Number(x) > 0).length; return { wins, losses: k.length - wins }; };   // 손익을 모르는 거래는 승패에서 뺌
-    const money = (m, cur) => `${m < 0 ? '-' : '+'}${cur}${Math.abs(m).toLocaleString('en-US', { maximumFractionDigits: cur === '$' ? 2 : 0 })}`;
     if (L && L.paper !== false && L.gapFollow) {
-      const V = v && v.paper ? v : null, all = (V || L).trades || [], g = all.filter(t => t.basis && t.basis.entryMode === 'gap');
-      const sum = V ? g.reduce((a, t) => a + Number(t.pnl), 0) : null;
-      // shortcut: 공개본엔 거래별 % 가 없어 장부에 갭 거래만 있을 때만 장부 % 를 씀 (예전 규칙 거래가 섞이면 승패만)
-      rows.push({ name: '미장 갭 따라가기', n: g.length, ...tally(g.map(t => V ? t.pnl : t.r)), money: V && g.length ? money(sum, '$') : '',
-        pct: !g.length ? null : V ? sum / Number(V.budget) * 100 : g.length === all.length ? Number(L.pct) : null });
+      const g = (L.trades || []).filter(t => t.basis && t.basis.entryMode === 'gap');
+      rows.push({ n: g.length, ...tally(g.map(t => t.r)) });
     }
-    for (const x of (L && L.labs) || []) {
-      const s = v && (v.labs || []).find(q => q.name === x.name);
-      rows.push({ name: `미장 ${LAB_NAME[x.name] || x.name}`, n: x.trades, wins: x.wins, losses: x.trades - x.wins, pct: x.trades ? Number(x.pct) : null, money: s && x.trades ? money(Number(s.equity) - Number(s.budget), '$') : '' });
-    }
+    for (const x of (L && L.labs) || []) rows.push({ n: x.trades, wins: x.wins, losses: x.trades - x.wins });
     if (K && K.paper !== false) {
-      // shortcut: 공개 journal 은 최근 200줄, 금액은 최근 30거래까지만. 30건 판정 전에 넘치면 봇이 건수를 따로 올려야 함
-      const J = (K.journal || []).filter(r => r.kind === 'trade' && r.paper === true && String(r.setup).startsWith('gap'));
-      for (const [setup, name] of [['gap', '국장 갭 따라가기'], ['gap-fade', '국장 갭 반대로']]) {
-        const g = J.filter(r => r.setup === setup);
-        if (setup !== 'gap' && !g.length) continue;
-        const mine = kv ? (kv.trades || []).filter(t => g.some(r => r.date === t.date && r.symbol === t.symbol)) : [], sum = mine.reduce((a, t) => a + Number(t.pnl), 0);
-        rows.push({ name, n: g.length, ...tally(g.map(r => r.pnl_r)), pct: mine.length ? sum / Number(kv.budget) * 100 : null, money: mine.length ? money(sum, '₩') : '' });
-      }
+      // shortcut: 공개 journal 은 최근 200줄까지만. 30건 판정 전에 넘치면 봇이 건수를 따로 올려야 함
+      const g = (K.journal || []).filter(r => r.kind === 'trade' && r.paper === true && String(r.setup).startsWith('gap'));
+      rows.push({ n: g.length, ...tally(g.map(r => r.pnl_r)) });
     }
-    for (const x of (krlab && krlab.rules) || []) {
-      if (x.error || x.name === 'kr') continue;   // 못 읽은 것을 0건으로 꾸미지 않는다 (카드에 표시). kr 은 위에서 이미 셈
-      const s = kv && krlabFull && krlabFull[x.name];
-      rows.push({ name: KRLAB[x.name] || x.name, n: x.n, wins: x.wins, losses: x.losses, pct: x.pct, money: s && x.n ? money(s.pnl, '₩') : '' });
-    }
+    for (const x of (krlab && krlab.rules) || []) if (!x.error && x.name !== 'kr') rows.push({ n: x.n, wins: x.wins, losses: x.losses });   // kr 은 위에서 이미 셈
     return rows;
   }
-  function scoreHtml(rows, open) {
-    const line = r => `<tr${r.n ? '' : ' class="muted"'}><td>${esc(r.name.slice(3))}</td><td class="num mono">${r.n}/30</td>
-        <td class="num mono"><span class="${sign(r.pct)}">${r.money || (r.pct === null ? '–' : pct(r.pct, 1))}</span> <small class="muted">${r.money && r.pct !== null ? `${pct(r.pct, 1)} · ` : ''}${res(r)}</small></td></tr>`;
-    const part = m => { const g = rows.filter(r => r.name.startsWith(m)); return g.length ? `<tr><th colspan="3" scope="colgroup">${m} ${g.length}개</th></tr>${g.map(line).join('')}` : ''; };
-    const res = r => r.n ? `${r.wins}승 ${r.losses}패` : '아직 없음';
-    return `<section class="card"><h2>모의 규칙 성적표 <span class="pill idle">모의</span></h2>
-      <p class="muted" style="margin:0 0 8px;font-size:0.85rem">30건 차면 살릴지 결정해요</p>
-      ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>규칙</th><th class="num">건수</th><th class="num">손익</th></tr></thead><tbody>${part('미장')}${part('국장')}</tbody></table></div>`
-      : '<p class="muted" style="margin:0">모의로 도는 규칙 기록이 없어요</p>'}
-      <button type="button" class="ghost" data-dt-fold aria-expanded="${open}" style="margin-top:8px">${open ? '▾' : '▸'} 오늘 판단 · 감시 · 건너뛴 후보 (보유 · 복기 · 토론룸 포함)</button></section>`;
-  }
+  const foldHtml = open => `<div><button type="button" class="ghost" data-dt-fold aria-expanded="${open}">${open ? '▾' : '▸'} 오늘 판단 · 감시 · 건너뛴 후보 (보유 · 복기 · 토론룸 포함)</button></div>`;
   // ---- 추세·자산배분 반반 (실제 돈): 잠금을 풀었을 때만. 공개 저장소의 card.json 에는 암호문만 있음
   let combo = null, comboFull = null, comboMac = null, comboFail = '';
   const comboNow = () => DEMO ? demoCombo() : password ? comboFull : null;   // 잠겨 있으면 언제나 null
@@ -221,7 +195,7 @@
     if (!L) return box.replaceChildren();
     try {
       const v = (secret && secret.daytrade) || null, P = officeLog(L, v), W = P.watch, wout = !!(W && W.until && Date.now() > Date.parse(W.until));
-      const roles = officeRoles(league, leagueAlert(league, leagueFail, Date.now()), scoreRows(L, data.krtradeLog, null, null), Date.now());
+      const roles = officeRoles(league, leagueAlert(league, leagueFail, Date.now()), scoreRows(L, data.krtradeLog), Date.now());
       Object.assign(roles, comboRoles(comboNow(), Date.now()));
       dtPaint(box, officeHtml(P, v, W, wout, roles));
       const om = el('ofMeet');   // 사무실 회의 → 단타 실험 탭 토론룸에서 펼쳐 봄

@@ -46,6 +46,29 @@ class KrLabTest(unittest.TestCase):
         for hidden in ("4321", "8765", "9999", "12345", "2468", "7654", "13579", "6,543", "44444", "55555", "09:01", "09:31"):
             self.assertNotIn(hidden, raw)
 
+    def test_us(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "config.toml").write_text("[daytrade]\nbudget_usd = 1000\n", encoding="utf-8")
+            t = lambda sym, mode, pnl: dict(date="2027-01-04", symbol=sym, qty=43, entry="27.14", exit="27.40", pnl=pnl, opened="2027-01-04T20:00:34+00:00", closed="2027-01-05T14:30:25+00:00", basis=dict(entryMode=mode))
+            for n in ("us", "lasthour"):
+                d = root / "state" if n == "us" else root / "state-paper" / n
+                d.mkdir(parents=True)
+                (d / "daytrade.json").write_text(json.dumps(dict(paper=dict(trades=[t("OLDMARK", "orb", "-99"), t("USMARK", "gap", "6.99")]))), encoding="utf-8")
+                (d / "daytrade_engine.json").write_text(json.dumps(dict(paper=dict(positions=[dict(symbol="HOLDMARK", qty=10, exit_qty=4, entry="31.31", opened="2027-01-05T15:00:00+00:00", basis=dict(entryMode="gap"))], day=dict(date="2027-01-05", gap=dict(note="no_open"))))), encoding="utf-8")
+                (d / "daytrade.log").write_text("2027-01-05 23:50:00,1 WARNING laoer.x: $55.55\n2027-01-06 02:10:00,1 ERROR laoer.x: y\n2027-01-05 03:00:00,1 ERROR laoer.x: 전날 장\n", encoding="utf-8")
+            seen = {}
+            raw = K.pack(root, dt.datetime(2027, 1, 5, 18, tzinfo=dt.timezone.utc), "pw", lambda pw, plain: seen.update(plain=plain) or {}).decode("utf-8")
+        us, sec = {x["name"]: x for x in json.loads(raw)["us"]}, json.loads(seen["plain"])
+        self.assertEqual((us["us"]["n"], us["us"]["pct"], us["lasthour"]["n"], us["lasthour"]["losses"]), (1, 0.7, 2, 1))       # 갭 봇은 갭 거래만
+        self.assertEqual(us["us"]["warn"], dict(n=2, limit=0, error=1, last="02:10"))       # 뉴욕 하루 = 한국 이틀에 걸침
+        self.assertEqual((us["us"]["deals"][1]["date"], us["us"]["deals"][1]["day"], us["us"]["day"]["reason"]), ("2027-01-05", "2027-01-04", "시가를 못 받아 안 삼"))
+        self.assertEqual([(x["symbol"], x["qty"], x["at"]) for x in sec["us"]["deals"]], [("HOLDMARK", 6, "2027-01-06 00:00"), ("USMARK", 43, "2027-01-05 05:00")])
+        self.assertTrue(us["regime"]["error"])
+        self.assertEqual(len(seen["plain"]), K.BLOCK)
+        for hidden in ("MARK", "27.14", "27.4", "31.31", "6.99", "43", "55.55", "05:00"):
+            self.assertNotIn(hidden, raw)
+
     def test_reason_hides_amounts(self):
         self.assertEqual(K.reason("갭 +0.55% < ±1.5%, 안 삼"), "갭 +0.55% < ±1.5%, 안 삼")
         for note in ("진입 전에 이미 손절선(11,865) 밖, 안 삼", "1회 손실 한도 100,000원으로는 1주도 못 삼", "모르는 말 12,345원"):
