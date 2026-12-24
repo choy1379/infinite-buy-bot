@@ -689,7 +689,7 @@
   .lg-g b { position: absolute; left: var(--x); top: -5px; bottom: -5px; width: 8px; margin-left: -4px; background: var(--ink); animation: lg-bob 1.2s steps(2) infinite; }
   .lg-x { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8rem; margin: 6px 0; }
   .lg-m td:first-child { width: 1.4em; } .lg-m th { width: 3.4em; color: var(--ink); } .lg-m td:last-child { width: 4.4em; }
-  .lg-now { margin: 0 0 8px; } .lg-m th small { display: block; color: var(--muted); font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
+  .lg-now { margin: 0 0 8px; } .lg-cap { margin: 0 4px 4px; text-align: right; font-size: 0.8rem; font-weight: 700; } .lg-m th small { display: block; color: var(--muted); font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
   .lg-m td, .lg-m th { border: 0; } .lg-m .pick { background: var(--low-bg); } .lg-m .pick td:last-child { font-weight: 700; } .lg-m .lg-zx td { padding-top: 0; } .lg-zx .lg-x { margin: 0; }
   .lg-z { position: relative; height: 16px; background: var(--soft); } .lg-z::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
   .lg-z span { position: absolute; top: 0; bottom: 0; } .lg-z .p { left: 50%; background-color: var(--buy); transform-origin: left; } .lg-z .n { right: 50%; background-color: var(--sell); transform-origin: right; }
@@ -2353,10 +2353,12 @@
         <details class="more" data-fold="lg-trend"${openAttr('lg-trend')}><summary>자세히</summary><dl class="kv">${row('200일선 대비', `<span class="mono">${p1(t.gap)}</span>${px(0)}`)}${row('20일 변동성', `<span class="mono">${(t.vol20 * 100).toFixed(0)}%</span>`)}
           ${row('상승 전환 기준까지', `<span class="mono">${p1(t.toUp)}</span>${px(t.toUp)}${t.on && t.toUp <= 0 ? ' <small class="muted">이미 위</small>' : ''}`)}${row('하락 전환 기준까지', `<span class="mono">${p1(t.toDown)}</span>${px(t.toDown)}${!t.on && t.toDown >= 0 ? ' <small class="muted">이미 아래</small>' : ''}`)}
           ${row(t.on ? '규칙이 원하는 비중' : '상승 전환 시 비중', goal(t.ifUp))}${row('지금 상태 시작', esc(t.since))}</dl></details></section>
-      <section class="card"><h2>② 4자산 모멘텀 <small class="muted">1·3·6개월 평균 수익률 ·</small> ${asof}</h2>
+      <section class="card"><h2>② 4자산 모멘텀 ${asof}</h2>
         <p class="lg-big">1등 <b>${esc(m.rank[0])}</b> <b class="${sign(m.scores[m.rank[0]])}">${p1(m.scores[m.rank[0]])}</b> · 0% 위 ${m.rank.filter(a => m.scores[a] > 0).length}개</p>
         <p class="lg-now">${macroNext(m, u.state)}</p>
+        <p class="lg-cap">점수 = 1·3·6개월 평균 수익률</p>
         <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}</td><th scope="row">${esc(a)}${m.held[a] && !m.signalToday ? '<small>보유 중</small>' : ''}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
+        <p class="src">1·3·6개월 전 가격과 견준 수익률 셋의 평균이에요. 기간을 다르게 잡으면 값도 달라지고, 최근 한 달은 세 기간에 모두 들어가 더 크게 반영돼요.</p>
         <dl class="kv">${row('다음 신호', next(m))}</dl>
         <details class="more" data-fold="lg-macro"${openAttr('lg-macro')}><summary>자세히</summary><dl class="kv">${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></details></section>
       </div>
