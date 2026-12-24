@@ -112,6 +112,10 @@ assert(krlabHtml({ at: usAt, rules: [] }, null, '', 0, true).includes('아직 �
 const mn = (held, ifToday, st, sig) => macroNext({ held: Object.fromEntries(held.map(a => [a, .5])), ifToday, nextSignal: '2000-01-31', signalToday: !!sig }, st).replace(/<[^>]*>/g, ' ').replace(/ +/g, ' ').trim();
 for (const [got, want] of [[mn(['UUP', 'TLT'], ['UUP']), 'TLT 팔고 SGOV 사요'], [mn(['UUP', 'TLT'], ['UUP', 'QQQ']), 'TLT 팔고 QQQ 사요'], [mn(['UUP', 'TLT'], ['TLT', 'UUP']), '그대로예요'], [mn(['UUP'], ['UUP', 'TLT']), 'TLT 사요'], [mn([], []), '지금 보유: SGOV'],
   [mn(['GLD', 'TLT'], ['QQQ']), 'GLD + TLT 팔고 QQQ + SGOV 사요'], [mn(['TLT'], ['UUP', 'TLT'], '차단'), '그대로예요'], [mn(['UUP'], ['UUP'], '정상', 1), '다음 개장부터 UUP']]) assert(got.includes(want), '4자산 한 줄: ' + got + ' / ' + want);
+// 4자산 카드: 전날보다 변한 점수·순위. 옛 브리핑(prev 없음)이면 빈칸
+const mv = { rank: ['UUP', 'QQQ', 'TLT'], scores: { UUP: .027, QQQ: -.0162, TLT: -.0186 }, prev: { UUP: .02702, QQQ: -.021, TLT: -.015 } };
+assert(macroMove(mv, 'QQQ').rank.includes('▲1') && macroMove(mv, 'QQQ').score.includes('+0.5%p') && macroMove(mv, 'TLT').rank.includes('▼1') && macroMove(mv, 'TLT').score.includes('-0.4%p'), '4자산 변화');
+assert(macroMove(mv, 'UUP').rank === '' && macroMove(mv, 'UUP').score.includes('그대로') && macroMove({ ...mv, prev: undefined }, 'UUP').score === '', '4자산 그대로·옛 자료');
 // 순위표 보유 칸: 값이 없으면 0 이 아니라 '자료 없음'
 const held = { date: '2000-01-03', players: { p: [{ symbol: 'AAA', ret: .0123 }, { symbol: 'BBB', ret: null }], q: [] } };
 assert(holdHtml(held, 'p', '2000-01-03').includes('1.23%') && holdHtml(held, 'p', '2000-01-03').includes('자료 없음') && !holdHtml(held, 'p', '2000-01-03').includes('0.00%'), '보유 칸');

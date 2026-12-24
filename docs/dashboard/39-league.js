@@ -30,6 +30,12 @@
     const out = held.filter(a => !want.includes(a)), into = want.filter(a => !held.includes(a));
     return `지금 보유: ${names(held)}<br>점수가 이대로면 ${esc(md(m.nextSignal))} 신호 때 ${out.length || into.length ? `${[out.length ? `${names(out)} 팔고` : '', into.length || want.length < held.length ? `${names(into)}${into.length && want.length < held.length ? ' + <b>SGOV</b>' : ''} 사요` : ''].filter(Boolean).join(' ')}` : '그대로예요'}`;
   }
+  // 4자산 한 종목이 전날보다 얼마나 변했나: 점수 차이(%p)와 순위 이동. 전날 점수가 없는 옛 브리핑이면 빈칸
+  function macroMove(m, a) {
+    if (!m.prev) return { rank: '', score: '' };
+    const d = (m.scores[a] - m.prev[a]) * 100, up = Object.keys(m.prev).sort((x, y) => m.prev[y] - m.prev[x]).indexOf(a) - m.rank.indexOf(a), t = d.toFixed(1);
+    return { rank: up ? `<small class="${sign(up)}">${up > 0 ? '▲' : '▼'}${Math.abs(up)}</small>` : '', score: `<small class="${Number(t) ? sign(d) : 'muted'}">${Number(t) ? `${d > 0 ? '+' : ''}${t}%p` : '그대로'}</small>` };
+  }
   function leagueHtml(j, F, now) {   // F = 잠금 해제한 원본 브리핑 (잠겨 있으면 null)
     const g = j.gauge, t = g.trend, m = g.macro, u = g.uup, q = g.quarter;
     const p1 = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`, pp = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)}%p`, bp = v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}bp`;
@@ -61,8 +67,8 @@
       <section class="card"><h2>② 4자산 모멘텀 ${asof}</h2>
         <p class="lg-big">1등 <b>${esc(m.rank[0])}</b> <b class="${sign(m.scores[m.rank[0]])}">${p1(m.scores[m.rank[0]])}</b> · 0% 위 ${m.rank.filter(a => m.scores[a] > 0).length}개</p>
         <p class="lg-now">${macroNext(m, u.state)}</p>
-        <p class="lg-cap">점수 = 1·3·6개월 평균 수익률</p>
-        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}</td><th scope="row">${esc(a)}${m.held[a] && !m.signalToday ? '<small>보유 중</small>' : ''}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
+        <p class="lg-cap">점수 = 1·3·6개월 평균 수익률${m.prev ? '<br><small>작은 글씨 = 전 거래일보다 변한 점수·순위</small>' : ''}</p>
+        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}${macroMove(m, a).rank}</td><th scope="row">${esc(a)}${m.held[a] && !m.signalToday ? '<small>보유 중</small>' : ''}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}${macroMove(m, a).score}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
         <p class="src">1·3·6개월 전 가격과 견준 수익률 셋의 평균이에요. 기간을 다르게 잡으면 값도 달라지고, 최근 한 달은 세 기간에 모두 들어가 더 크게 반영돼요.</p>
         <dl class="kv">${row('다음 신호', next(m))}</dl>
         <details class="more" data-fold="lg-macro"${openAttr('lg-macro')}><summary>자세히</summary><dl class="kv">${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></details></section>
@@ -338,7 +344,7 @@
       warnings: [{ day: '2027-02-26', kind: '배당 확인', message: '(데모) TLT 2027-02-01 무렵 배당이 자료에 없음' }],
       actions: [{ name: '② 자산배분형 원형', cell: '', symbol: 'GLD', side: 'sell', weight: .49, reason: '월 2회 신호', late: false }, { name: '② 자산배분형 원형', cell: '', symbol: 'QQQ', side: 'buy', weight: .48, reason: '월 2회 신호', late: false }], moves: [],
       gauge: { trend: { on: true, since: '2027-01-14', gap: .043, toUp: -.022, toDown: -.06, vol20: .38, ifUp: { SOXX: .79 } },
-        macro: { scores: { QQQ: .051, UUP: .022, TLT: -.004, GLD: -.031 }, rank: ['QQQ', 'UUP', 'TLT', 'GLD'], held: { QQQ: .5, UUP: .5 }, heldNoUup: { QQQ: .5 }, ifToday: ['QQQ', 'UUP'], nextSignal: '2027-03-12', nextFill: '2027-03-15', nextIn: 10, signalToday: true },
+        macro: { scores: { QQQ: .051, UUP: .022, TLT: -.004, GLD: -.031 }, prev: { QQQ: .049, UUP: .022, TLT: -.036, GLD: -.028 }, rank: ['QQQ', 'UUP', 'TLT', 'GLD'], held: { QQQ: .5, UUP: .5 }, heldNoUup: { QQQ: .5 }, ifToday: ['QQQ', 'UUP'], nextSignal: '2027-03-12', nextFill: '2027-03-15', nextIn: 10, signalToday: true },
         uup: { until: '2027-03-11', daysLeft: 13, lastSell: '2027-03-10', state: '경고' }, quarter: { share1: .524, share2: .476, drift: .024, nextSignal: '2027-03-31', nextFill: '2027-04-01', nextIn: 23, signalToday: false } },
       ranking: [P('① 추세·변동성형', .034, .004, .021, { SOXX: .78, SGOV: .21 }, 4, 2), P('BM1 SOXX 50%+SGOV', .021, .006, .033, { SOXX: .5, SGOV: .49 }, 2, 1), P('①+② 분기 50:50', .018, .003, .017, { SOXX: .39, QQQ: .25, UUP: .24, SGOV: .11 }, 9, 6),
         P('BM2 QQQ 100%', .012, .011, .048, { QQQ: .99 }, 2, 1), P('② 안전판(UUP 없음)', .006, .005, .019, { QQQ: .49, SGOV: .5 }, 5, 3), P('② 자산배분형 원형', -.003, .008, .022, { QQQ: .49, UUP: .5 }, 6, 6)],
