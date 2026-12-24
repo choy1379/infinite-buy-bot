@@ -22,7 +22,7 @@
       return `<tr><th scope="row">${what(d)}<small class="muted">${esc(md(d.date))}${at ? ` ${esc(at)}에 삼` : ''}${q ? ` · ${num(q.qty)}주` : ''}</small></th>
         ${q ? `<td class="num mono">${won(q.fill)}<small>→ ${d.open ? '보유 중' : q.sell == null ? '자료 없음' : won(q.sell)}</small></td>` : ''}<td class="num">${d.open ? '보유 중' : q ? `<b class="mono">${gain(q.pnl)}</b><small>${pc(d.pct)}</small>` : pc(d.pct)}</td></tr>`; };
     const box = (x, all, trouble) => `${all.length ? `<table class="kr-d"><tbody>${all.map(line).join('')}</tbody></table>` : '<p class="muted">아직 산 적이 없어요</p>'}
-      <p class="muted">${all.length ? `최근 ${num(all.length)}건 · 손익은 수수료·세금 뺀 뒤${!money(x) && password ? ' · 금액은 아직 못 풀었어요' : ''}<br>` : ''}마지막 기록 ${esc(kst(x.seen))}${trouble ? ` · ${trouble}` : ''}</p>`;
+      <p class="muted">${all.length ? `최근 ${num(all.length)}건 · 손익은 ${us ? '수수료' : '수수료·세금'} 뺀 뒤${!money(x) && password ? ' · 금액은 아직 못 풀었어요' : ''}<br>` : ''}마지막 기록 ${esc(kst(x.seen))}${trouble ? ` · ${trouble}` : ''}</p>`;
     const row = x => {
       const q = money(x), w = x.warn, deals = x.deals.map((d, i) => ({ ...d, q: q && q.deals[i] })), mine = deals.filter(d => (d.day || d.date) === today), sold = mine.filter(d => !d.open), live = day(Date.parse(m.at)) === today;
       const gap = /^갭 (\S+) < (\S+), 안 삼$/.exec(x.day.reason || '');   // '갭 +1.28% < ±1.5%, 안 삼' → 쉬운 말
