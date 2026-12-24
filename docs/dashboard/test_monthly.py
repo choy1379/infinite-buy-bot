@@ -86,9 +86,9 @@ class Report(Box):
         self.us("", [ustrade("2026-12-22", 777, 1), ustrade("2026-12-28", 72, 5), ustrade("2026-12-29", -144, 5), ustrade("2026-12-30", 777, 1, "orb")])
         self.us("lasthour", [ustrade("2027-01-04", 36, 4, "lasthour", date="2026-12-31"), ustrade("2027-01-01", 72, 4, date="2026-12-31") | dict(closed="2027-01-01T02:00:00+00:00")], hold=1, skip=[D(2026, 12, 24)])
         self.us("gaporb", [], late=[D(2026, 12, 29)])
-        real, mock = dict(date="2026-12-21", symbol="233740", qty=209, entry=4755, exit=4740, pnl=-777, reason="flat"), dict(date="2026-12-28", symbol="233740", qty=100, entry=5000, exit=5100, pnl=9700, reason="flat")
+        real, mock = dict(date="2026-12-21", symbol="233740", qty=10, entry=1000, exit=900, pnl=-777, reason="flat"), dict(date="2026-12-28", symbol="233740", qty=100, entry=5000, exit=5100, pnl=9700, reason="flat")
         line = lambda t, paper, setup="gap": dict(kind="trade", paper=paper, setup=setup, date=t["date"], symbol=t["symbol"], fill_price=str(t["entry"]))
-        orb = dict(date="2026-12-23", symbol="010060", qty=6, entry=193900, exit=190700, pnl=-21833, reason="stop")
+        orb = dict(date="2026-12-23", symbol="000002", qty=10, entry=2000, exit=1900, pnl=-1777, reason="stop")
         self.kr("", [real, orb, mock], [line(real, False), line(orb, True, "orb"), line(mock, True)], skip=[D(2026, 12, 21), D(2026, 12, 22), D(2026, 12, 28)])
         self.kr("krlev", [], [], late=[D(2026, 12, 24)])
         self.put("paper-lab/krsurge.toml", "[krtrade]\nentry_mode = 'surge'\n")                                  # 예산은 config.toml 것
