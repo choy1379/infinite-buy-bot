@@ -16,12 +16,12 @@
     const warn = [fail ? `새로 받기 실패 (${fail})` : '', now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '',
       ...all.map(x => x.error ? `${label(x)}: ${x.error}` : quiet(x) ? `${label(x)}: ${kst(x.seen)} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : '')].filter(Boolean).map(bad).join('');
     const rules = all.filter(x => !x.error), money = x => s && s[x.name];
-    // 봇 줄을 누르면 펼쳐지는 칸: 최근 거래 표 하나 + 봇 상태 한 줄. 잠겨 있으면 종목과 % 만
+    // 봇 줄을 누르면 펼쳐지는 칸: 최근 거래 상자 하나 + 봇 상태 한 줄. 잠겨 있으면 종목과 % 만
     const none = '<small class="muted">자료 없음</small>', pc = v => v == null ? none : `<span class="mono ${sign(v)}">${pct(v, 1)}</span>`;
-    const line = d => { const q = d.q, at = q && q.at ? q.at.slice(11) : '';
-      return `<tr><th scope="row">${what(d)}<small class="muted">${esc(md(d.date))}${at ? ` ${esc(at)}에 삼` : ''}${q ? ` · ${num(q.qty)}주` : ''}</small></th>
-        ${q ? `<td class="num mono">${won(q.fill)}<small>→ ${d.open ? '보유 중' : q.sell == null ? '자료 없음' : won(q.sell)}</small></td>` : ''}<td class="num">${d.open ? '보유 중' : q ? `<b class="mono">${gain(q.pnl)}</b><small>${pc(d.pct)}</small>` : pc(d.pct)}</td></tr>`; };
-    const box = (x, all, trouble) => `${all.length ? `<table class="kr-d"><tbody>${all.map(line).join('')}</tbody></table>` : '<p class="muted">아직 산 적이 없어요</p>'}
+    const line = d => { const q = d.q, at = q && q.at ? q.at.slice(11) : '', cell = (k, v) => `<span class="lg-o">${k} <span class="mono">${v}</span></span>`;   // 순위표 보유 종목 상자(holdHtml)와 같은 모양
+      return `<div class="ord"><span><b>${what(d)}</b> <small class="muted lg-o">${esc(md(d.date))}${at ? ` ${esc(at)}에 삼` : ''}</small>${q ? `<br><span class="lg-o mono">${num(q.qty)}주</span> ${cell('산 값', won(q.fill))}${d.open ? '' : ` ${cell('판 값', q.sell == null ? none : won(q.sell))}`}` : ''}</span>
+        <span class="num">${d.open ? '<b>보유 중</b>' : `${q ? `손익 <b class="mono">${gain(q.pnl)}</b><br>` : ''}수익률 ${pc(d.pct)}`}</span></div>`; };
+    const box = (x, all, trouble) => `${all.length ? `<div class="day">${all.map(line).join('')}</div>` : '<p class="muted">아직 산 적이 없어요</p>'}
       <p class="muted">${all.length ? `최근 ${num(all.length)}건 · 손익은 ${us ? '수수료' : '수수료·세금'} 뺀 뒤${!money(x) && password ? ' · 금액은 아직 못 풀었어요' : ''}<br>` : ''}마지막 기록 ${esc(kst(x.seen))}${trouble ? ` · ${trouble}` : ''}</p>`;
     const row = x => {
       const q = money(x), w = x.warn, deals = x.deals.map((d, i) => ({ ...d, q: q && q.deals[i] })), mine = deals.filter(d => (d.day || d.date) === today), sold = mine.filter(d => !d.open), live = day(Date.parse(m.at)) === today;
