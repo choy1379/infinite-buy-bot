@@ -23,6 +23,13 @@
     return `${h.date !== day ? `<p class="down" style="margin:0 0 4px">⚠ 순위표(${esc(md(day))})와 날짜가 달라요 (갱신 전 자료)</p>` : ''}<div class="day">${list.length ? list.map(line).join('') : '<div class="ord muted">지금 든 종목이 없어요</div>'}</div>
       <small class="muted">${esc(md(h.date))} 종가 기준, 실시간 아님 (모의 장부). 수익률 = 종가 ÷ 평균 매수가, 수수료·배당 제외${F || !list.length ? '' : password ? '<br>주수·금액: 자료 없음' : '<br>주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</small>`;
   }
+  // 4자산: 지금 든 것과, 점수가 이대로면 다음 신호 때 바뀔 것 한 줄. 신호 당일엔 held 가 이미 새 목표라(체결은 다음 개장) 말을 바꾼다
+  function macroNext(m, uupState) {
+    const held = Object.keys(m.held), want = m.ifToday.filter(a => a !== 'UUP' || uupState !== '차단'), names = z => z.map(a => `<b>${esc(a)}</b>`).join(' + ') || '<b>SGOV</b>';
+    if (m.signalToday) return `오늘이 신호일이에요. 다음 개장부터 ${names(held)}`;
+    const out = held.filter(a => !want.includes(a)), into = want.filter(a => !held.includes(a));
+    return `지금 보유: ${names(held)}<br>점수가 이대로면 ${esc(md(m.nextSignal))} 신호 때 ${out.length || into.length ? `${[out.length ? `${names(out)} 팔고` : '', into.length || want.length < held.length ? `${names(into)}${into.length && want.length < held.length ? ' + <b>SGOV</b>' : ''} 사요` : ''].filter(Boolean).join(' ')}` : '그대로예요'}`;
+  }
   function leagueHtml(j, F, now) {   // F = 잠금 해제한 원본 브리핑 (잠겨 있으면 null)
     const g = j.gauge, t = g.trend, m = g.macro, u = g.uup, q = g.quarter;
     const p1 = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`, pp = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)}%p`, bp = v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}bp`;
@@ -53,7 +60,8 @@
           ${row(t.on ? '규칙이 원하는 비중' : '상승 전환 시 비중', goal(t.ifUp))}${row('지금 상태 시작', esc(t.since))}</dl></details></section>
       <section class="card"><h2>② 4자산 모멘텀 <small class="muted">1·3·6개월 평균 수익률 ·</small> ${asof}</h2>
         <p class="lg-big">1등 <b>${esc(m.rank[0])}</b> <b class="${sign(m.scores[m.rank[0]])}">${p1(m.scores[m.rank[0]])}</b> · 0% 위 ${m.rank.filter(a => m.scores[a] > 0).length}개</p>
-        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}</td><th scope="row">${esc(a)}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
+        <p class="lg-now">${macroNext(m, u.state)}</p>
+        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}</td><th scope="row">${esc(a)}${m.held[a] && !m.signalToday ? '<small>보유 중</small>' : ''}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
         <dl class="kv">${row('다음 신호', next(m))}</dl>
         <details class="more" data-fold="lg-macro"${openAttr('lg-macro')}><summary>자세히</summary><dl class="kv">${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></details></section>
       </div>

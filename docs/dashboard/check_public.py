@@ -100,6 +100,10 @@ krlab.rules[0].seen = new Date(Date.now() - 36e5).toISOString();
 assert(krDay('2000-01-03').includes('꺼졌는지 확인'), '멈춘 봇 표시');
 krlab.rules = [{ ...krlab.rules[0], name: 'kr' }];
 assert(!scoreRows(null, null, null, null).length, '갭 봇은 성적표에 두 번 안 셈');
+// 4자산 카드 한 줄: 팔 것·살 것, 그대로, 신호 당일, UUP 차단
+const mn = (held, ifToday, st, sig) => macroNext({ held: Object.fromEntries(held.map(a => [a, .5])), ifToday, nextSignal: '2000-01-31', signalToday: !!sig }, st).replace(/<[^>]*>/g, ' ').replace(/ +/g, ' ').trim();
+for (const [got, want] of [[mn(['UUP', 'TLT'], ['UUP']), 'TLT 팔고 SGOV 사요'], [mn(['UUP', 'TLT'], ['UUP', 'QQQ']), 'TLT 팔고 QQQ 사요'], [mn(['UUP', 'TLT'], ['TLT', 'UUP']), '그대로예요'], [mn(['UUP'], ['UUP', 'TLT']), 'TLT 사요'], [mn([], []), '지금 보유: SGOV'],
+  [mn(['GLD', 'TLT'], ['QQQ']), 'GLD + TLT 팔고 QQQ + SGOV 사요'], [mn(['TLT'], ['UUP', 'TLT'], '차단'), '그대로예요'], [mn(['UUP'], ['UUP'], '정상', 1), '다음 개장부터 UUP']]) assert(got.includes(want), '4자산 한 줄: ' + got + ' / ' + want);
 // 순위표 보유 칸: 값이 없으면 0 이 아니라 '자료 없음'
 const held = { date: '2000-01-03', players: { p: [{ symbol: 'AAA', ret: .0123 }, { symbol: 'BBB', ret: null }], q: [] } };
 assert(holdHtml(held, 'p', '2000-01-03').includes('1.23%') && holdHtml(held, 'p', '2000-01-03').includes('자료 없음') && !holdHtml(held, 'p', '2000-01-03').includes('0.00%'), '보유 칸');

@@ -21,6 +21,7 @@
   .lg-g b { position: absolute; left: var(--x); top: -5px; bottom: -5px; width: 8px; margin-left: -4px; background: var(--ink); animation: lg-bob 1.2s steps(2) infinite; }
   .lg-x { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.8rem; margin: 6px 0; }
   .lg-m td:first-child { width: 1.4em; } .lg-m th { width: 3.4em; color: var(--ink); } .lg-m td:last-child { width: 4.4em; }
+  .lg-now { margin: 0 0 8px; } .lg-m th small { display: block; color: var(--muted); font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
   .lg-m td, .lg-m th { border: 0; } .lg-m .pick { background: var(--low-bg); } .lg-m .pick td:last-child { font-weight: 700; } .lg-m .lg-zx td { padding-top: 0; } .lg-zx .lg-x { margin: 0; }
   .lg-z { position: relative; height: 16px; background: var(--soft); } .lg-z::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
   .lg-z span { position: absolute; top: 0; bottom: 0; } .lg-z .p { left: 50%; background-color: var(--buy); transform-origin: left; } .lg-z .n { right: 50%; background-color: var(--sell); transform-origin: right; }
