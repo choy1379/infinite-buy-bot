@@ -46,6 +46,11 @@ assert(comboHtml(comboNow(), '', Date.now()) === '' && JSON.stringify(comboRoles
 password = 'x';
 assert(comboHtml(comboNow(), '', Date.now()).includes('REALMARK') && comboRoles(comboNow(), 0)[8], '잠금을 풀어도 반반 카드가 안 나옴');
 
+// 반반 카드 손익: 두 칸이 같이 든 종목은 주수대로 나누고, 토스 주수가 장부와 다르면 손익을 안 냄
+const two = { sleeves: [{ rows: [{ symbol: 'A', qty: 1 }] }, { rows: [{ symbol: 'A', qty: 3 }] }] }, toss = { symbol: 'A', qty: '4', value: '400', pl: '-8', purchase: '408', plRate: '-0.02', dayRate: '0.01' };
+assert(comboHold(two.sleeves[1].rows[0], two, [toss]).value === 300 && comboHold(two.sleeves[1].rows[0], two, [toss]).pl === -6, '반반 손익 나누기');
+assert(comboHold(two.sleeves[0].rows[0], two, [{ ...toss, qty: '5' }]) === null && comboHold(two.sleeves[0].rows[0], two, []) === null, '주수가 다른데 손익을 냄');
+
 // 오늘 할 일: 오래됐거나 확인할 것이 있으면 주문을 보여 주지 않음
 const today = x => comboToday({ ...mine, ...x }, Date.now());
 assert(!today({}).stop && today({}).text.includes('살 것') && today({ orders: [] }).text === '오늘 할 일 없음', '오늘 할 일');

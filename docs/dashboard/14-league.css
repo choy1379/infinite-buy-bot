@@ -3,7 +3,7 @@
   .lg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   #lg-combo:not(:empty) { margin-bottom: 16px; } #lg-office:not(:empty) { margin-top: 16px; }
   #lg-combo h3 { margin: 0 0 6px; font-size: 1rem; }
-  .cb-r { padding: 8px 0; border-top: 1px solid var(--line); } .cb-r > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; } .cb-r .mono { margin-left: auto; } .cb-r .bar { margin: 6px 0 4px; }
+  .cb-r { padding: 8px 0; border-top: 1px solid var(--line); } .cb-r > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; } .cb-r .mono { margin-left: auto; } .cb-r .bar { margin: 6px 0 4px; } .cb-g { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 0.85rem; }
   .cb-c { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; } .cb-c span { padding: 4px 8px; background: var(--soft); color: var(--muted); } .cb-c .on { background: var(--low-bg); color: var(--ink); font-weight: 700; outline: 2px solid var(--accent); }
   #lg-min h3 { margin: 14px 0 4px; font-size: 1rem; } .lg-ml { margin: 6px 0; padding-left: 12px; border-left: 3px solid var(--line); overflow-wrap: anywhere; } #lg-min:empty { display: none; }
   .lg-w { margin: 4px 0 0; padding-left: 18px; }

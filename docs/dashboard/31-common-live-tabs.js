@@ -51,10 +51,10 @@
         if (password && secret) {
           applyLive(live); acctData = live; acctWait = false;
           acctLive = live.at; acctOk = true; acctFlash = true;
-          renderStats(); renderAccount(); renderSecret(); renderTax();
+          renderStats(); renderAccount(); renderCombo(); renderSecret(); renderTax();
         }
       } catch (e) {
-        if (acctLive && acctOk) { acctOk = false; renderAccount(); }   // 끊기면 마지막 실시간 데이터라고 표시
+        if (acctLive && acctOk) { acctOk = false; renderAccount(); renderCombo(); }   // 끊기면 마지막 실시간 데이터라고 표시
         if (acctWait) { acctWait = false; renderStats(); }   // 못 받으면 스냅샷 숫자를 그대로 보여 줌
       }
     }

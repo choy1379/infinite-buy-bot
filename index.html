@@ -671,7 +671,7 @@
   .lg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   #lg-combo:not(:empty) { margin-bottom: 16px; } #lg-office:not(:empty) { margin-top: 16px; }
   #lg-combo h3 { margin: 0 0 6px; font-size: 1rem; }
-  .cb-r { padding: 8px 0; border-top: 1px solid var(--line); } .cb-r > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; } .cb-r .mono { margin-left: auto; } .cb-r .bar { margin: 6px 0 4px; }
+  .cb-r { padding: 8px 0; border-top: 1px solid var(--line); } .cb-r > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; } .cb-r .mono { margin-left: auto; } .cb-r .bar { margin: 6px 0 4px; } .cb-g { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 0.85rem; }
   .cb-c { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; } .cb-c span { padding: 4px 8px; background: var(--soft); color: var(--muted); } .cb-c .on { background: var(--low-bg); color: var(--ink); font-weight: 700; outline: 2px solid var(--accent); }
   #lg-min h3 { margin: 14px 0 4px; font-size: 1rem; } .lg-ml { margin: 6px 0; padding-left: 12px; border-left: 3px solid var(--line); overflow-wrap: anywhere; } #lg-min:empty { display: none; }
   .lg-w { margin: 4px 0 0; padding-left: 18px; }
@@ -1579,10 +1579,10 @@
         if (password && secret) {
           applyLive(live); acctData = live; acctWait = false;
           acctLive = live.at; acctOk = true; acctFlash = true;
-          renderStats(); renderAccount(); renderSecret(); renderTax();
+          renderStats(); renderAccount(); renderCombo(); renderSecret(); renderTax();
         }
       } catch (e) {
-        if (acctLive && acctOk) { acctOk = false; renderAccount(); }   // 끊기면 마지막 실시간 데이터라고 표시
+        if (acctLive && acctOk) { acctOk = false; renderAccount(); renderCombo(); }   // 끊기면 마지막 실시간 데이터라고 표시
         if (acctWait) { acctWait = false; renderStats(); }   // 못 받으면 스냅샷 숫자를 그대로 보여 줌
       }
     }
@@ -2461,18 +2461,29 @@
     // 개장 뒤에는 이미 낸 주문일 수 있음 (기록이 카드에 오기까지 늦음) → 두 번 내지 않게
     return now >= Date.parse(c.openAt) ? { stop: true, text: `아직 기록 안 된 주문: ${list}. 이미 냈으면 다시 내지 말고 기록하세요 (기록 뒤 여기 바뀌기까지 최대 20분쯤)` } : { text: list };
   }
-  function comboHtml(c, fail, now) {
+  // 토스 보유에서 그 줄 몫의 금액·손익. 토스는 종목별 평단 하나라 두 칸이 같이 든 종목은 주수대로 나누고, 장부 합계와 주수가 다르면 다른 몫이 섞인 것이라 null
+  function comboHold(r, c, items) {
+    const it = items.find(x => String(x.symbol).toUpperCase() === r.symbol), n = c.sleeves.flatMap(s => s.rows).reduce((t, x) => t + (x.symbol === r.symbol ? num(x.qty) : 0), 0);
+    if (!it || num(it.qty) !== n) return null;
+    const k = num(r.qty) / n;
+    return { value: num(it.value) * k, pl: num(it.pl) * k, cost: num(it.purchase) * k, rate: num(it.plRate), day: num(it.dayRate) };
+  }
+  function comboHtml(c, fail, now, acct) {   // acct = { items, stamp } 토스 보유 (없으면 금액·손익 없이)
     const title = '추세·자산배분 반반 <span class="pill warn">실전</span>';
     if (!c) return fail ? `<section class="card"><h2>${title}</h2><div class="notice bad" role="alert" style="margin:0">⚠ 실전 카드를 못 받았어요 (${esc(fail)}). 주문은 알림을 보고 하세요.</div></section>` : '';
     const t = comboToday(c, now);
     if (!c.sheet) return `<section class="card"><h2>${title}</h2><p style="margin:0">${esc(t.text)}</p></section>`;
     const on = new Set(c.sleeves.flatMap(s => s.rows.filter(r => r.goal > .005).map(r => r.symbol))), w = v => `${Math.round(v * 100)}%`;
-    const side = (s, i) => `<div><h3>${['추세', '자산배분'][i]}</h3>${s.rows.map(r => `<div class="cb-r"><div><b>${esc(r.symbol)}</b> <small class="muted">${esc(CB_NAME[r.symbol] || '')}</small><span class="mono">${num(r.qty)}주 · ${w(r.weight)}</span></div><div class="bar"><span style="width:${Math.min(100, r.weight * 100)}%"></span></div><small class="muted">목표 ${w(r.goal)}</small></div>`).join('')}
+    const hold = r => acct && num(r.qty) > 0 ? comboHold(r, c, acct.items) : undefined, plTxt = (pl, rate) => `<span class="${sign(pl)}">${sgnMoney(pl, 'USD')} (${pct(rate)})</span>`;
+    const holdTxt = h => h === undefined ? '' : `<span class="mono">${h ? `${usd(h.value)} · ${plTxt(h.pl, h.rate)}${h.day === null ? '' : ` · 오늘 <span class="${sign(h.day)}">${pct(h.day)}</span>`}` : '토스 주수와 달라 손익 안 냄'}</span>`;
+    const hs = c.sleeves.flatMap(s => s.rows).map(hold).filter(h => h !== undefined), ok = hs.filter(Boolean), sum = k => ok.reduce((t, h) => t + h[k], 0);
+    const total = ok.length ? `<p class="mono" style="margin:12px 0 0"><b>보유 종목 합계 ${usd(sum('value'))} · ${plTxt(sum('pl'), sum('cost') ? sum('pl') / sum('cost') : null)}</b> <small class="muted">${ok.length < hs.length ? '주수가 다른 종목 빼고 · ' : ''}현금 빼고 · ${esc(acct.stamp)}</small></p>` : '';
+    const side = (s, i) => `<div><h3>${['추세', '자산배분'][i]}</h3>${s.rows.map(r => `<div class="cb-r"><div><b>${esc(r.symbol)}</b> <small class="muted">${esc(CB_NAME[r.symbol] || '')}</small><span class="mono">${num(r.qty)}주 · ${w(r.weight)}</span></div><div class="bar"><span style="width:${Math.min(100, r.weight * 100)}%"></span></div><div class="cb-g"><small class="muted">목표 ${w(r.goal)}</small>${holdTxt(hold(r))}</div></div>`).join('')}
       <div class="cb-r"><div><b>현금</b><span class="mono">$${Math.round(s.cash).toLocaleString('en-US')} · ${w(s.cashWeight)}</span></div></div></div>`;
     return `<section class="card"><h2>${title} <small class="muted">${esc(md(c.signalDay))} 종가 기준</small></h2>
       <div class="lg-act${t.stop || c.orders.length ? ' on' : ''}"><b>${t.stop ? '⚠ ' : ''}${esc(t.text)}</b><br><small>${c.orders.length ? `개장 한국 ${esc(kst(c.openAt))} · 최종 주수와 지정가는 개장 알림을 따르세요<br>토스 보유 대조는 알림에서만 해요. 알림에 '확인 전 주문 금지'가 있으면 주문하지 마세요<br>` : ''}자산배분 다음 신호 ${esc(md(c.nextSignal))} (${num(c.nextIn)}거래일 뒤)</small>
         ${[c.ban, ...c.warn].filter(Boolean).map(x => `<p style="margin:8px 0 0">${esc(x)}</p>`).join('')}</div>
-      <div class="cols" style="margin-top:14px">${c.sleeves.map(side).join('')}</div>
+      ${total}<div class="cols" style="margin-top:14px">${c.sleeves.map(side).join('')}</div>
       <div class="cb-c">${Object.entries(CB_NAME).map(([a, x]) => `<span class="${on.has(a) ? 'on' : ''}">${a} <small>${x}</small></span>`).join('')}</div>
       <details style="margin-top:12px"${c.started ? '' : ' open'}><summary>주문표 원문 · 체결 기록 ${num(c.fills)}건</summary><p style="white-space:pre-line;margin:8px 0 0">${esc(c.sheet)}</p></details></section>`;
   }
@@ -2561,7 +2572,8 @@
       decrypt(password, combo.secret).then(v => { if (password && comboMac === mac) { comboFull = v; renderLeague(); } }, () => { comboFail = '잠금을 못 풀었어요'; });
     }
     const box = el('lg-combo'), was = box.querySelector('details'), open = was && was.open, fail = password ? comboFail : '';
-    try { box.innerHTML = comboHtml(comboNow(), fail, Date.now()); } catch (e) { box.innerHTML = comboHtml(null, '형식이 달라요', 0); }
+    const acct = secret && secret.account && { items: secret.account, stamp: acctLive ? `${acctOk ? '실시간' : '연결 끊김'} ${kst(acctLive)}` : data && data.updatedAt ? `${kst(data.updatedAt)} 기준` : '' };
+    try { box.innerHTML = comboHtml(comboNow(), fail, Date.now(), acct); } catch (e) { box.innerHTML = comboHtml(null, '형식이 달라요', 0); }
     const d = box.querySelector('details');
     if (was && d) d.open = open;   // 다시 그려도 펼친 채로
   }
