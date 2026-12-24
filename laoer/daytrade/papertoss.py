@@ -39,6 +39,9 @@ class QuoteOnlyToss(TossClient):
         self._pace_lock = threading.Lock()
 
     # -------------------------------------------------------------- 막는 것
+    def _allowed(self, path: str) -> bool:
+        return path in QUOTE_PATHS
+
     def _issue_token_once(self, stale=None) -> str:  # 잠금도 잡지 않는다 (실전이 받는 중이면 그걸 기다리게)
         return self._issue_token()
 
@@ -46,7 +49,7 @@ class QuoteOnlyToss(TossClient):
         raise TossError(401, "paper-no-token", "모의는 토큰을 새로 받지 않습니다 (실전 봇이 갱신한 파일을 기다림)")
 
     def _call(self, method, path, *, params=None, json_body=None, form=None, auth=True, account=False, retry=True):
-        if method != "GET" or path not in QUOTE_PATHS or account or json_body is not None or form is not None or not auth:
+        if method != "GET" or not self._allowed(path) or account or json_body is not None or form is not None or not auth:
             raise PaperBlocked(f"{method} {path}")
         self._pace()
         try:

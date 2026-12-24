@@ -1,0 +1,28 @@
+# 모의 실험실(국장): 거래대금 상위 돌파 (2026-12-24 사용자 결정 "나한테 맡게끔 변형시키는거지", 친구 규칙을 국장 스킬·내 한도에 맞춤)
+#   규칙은 laoer/krtrade/surge.py 맨 위. 근거·비교 market-data results/analysis-kr-surge-2026-12-24.txt
+# 1회 손실·하루 손실·하루 횟수·수수료·예산은 실전 설정의 [krtrade]·[krtrade.skill] 그대로. 시세 조회만, 주문 기능 없음 (live_orders 는 늘 꺼짐).
+# 실행: paper-lab.ps1 start krsurge
+[base]
+path = "../config.toml"
+
+[paper]
+name = "krsurge"
+min_gap_sec = 1            # 다른 봇과 토스 키가 같아 초당 1번까지만
+yield_gap_sec = 10
+
+[run]
+state_dir = "../state-paper/krsurge"
+
+[krtrade]
+enabled = true
+entry_mode = "surge"
+gap_follow = false
+
+[krtrade.skill]
+flat_by = "15:18"          # 사용자 결정 (국장 스킬 기본은 15:15)
+
+[daytrade]                 # 모의 실험실 안전 조건용 (이 프로세스는 미장을 안 돈다)
+enabled = false
+dry_run = true
+gap_follow = false
+entry_mode = "lasthour"

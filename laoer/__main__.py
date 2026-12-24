@@ -268,10 +268,13 @@ def cmd_krtrade(cfg: Config, args) -> int:
     if lab:  # 모의 실험실: 시세 조회만, 주문 연결·AI 토론 없음 (load_config 가 live_orders 를 끈다)
         from .daytrade.papertoss import QuoteOnlyToss
         from .krtrade.skill import PaperKrSkill
-        quotes = QuoteOnlyToss(cfg.toss.client_id, cfg.toss.client_secret, base_url=cfg.toss.base_url, token_path=toss_token_path(cfg),
+        quotes_cls, trader_cls = QuoteOnlyToss, KrTrader
+        if kt.entry_mode == "surge":
+            from .krtrade.surge import SurgeQuotes as quotes_cls, SurgeTrader as trader_cls
+        quotes = quotes_cls(cfg.toss.client_id, cfg.toss.client_secret, base_url=cfg.toss.base_url, token_path=toss_token_path(cfg),
                                min_gap=lab.min_gap_sec, yield_gap=lab.yield_gap_sec, **READ_LIMITS)
         notifier = PaperNotifier(build_notifier(cfg).channels, lab.name, cfg.run.state_dir / "outbox.jsonl")
-        eng = KrTrader(kt, PaperKrSkill(cfg.run.state_dir / "krtrade", kt, quotes), notifier, cfg.run.state_dir)
+        eng = trader_cls(kt, PaperKrSkill(cfg.run.state_dir / "krtrade", kt, quotes), notifier, cfg.run.state_dir)
         if not (args.status or args.once):
             _start_paper_summaries(notifier)
     else:

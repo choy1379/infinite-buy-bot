@@ -27,7 +27,8 @@ def pids(tmp, alive):
             "../state-paper/regime/daytrade.pid": r"py -m laoer -c paper-lab\regime.toml daytrade",
             "../state-paper/gaporb/daytrade.pid": r"py -m laoer -c paper-lab\gaporb.toml daytrade",
             "../state-paper/krlev/krtrade.pid": r"py -m laoer -c paper-lab\krlev.toml krtrade",
-            "../state-paper/krgap1/krtrade.pid": r"py -m laoer -c paper-lab\krgap1.toml krtrade"}
+            "../state-paper/krgap1/krtrade.pid": r"py -m laoer -c paper-lab\krgap1.toml krtrade",
+            "../state-paper/krsurge/krtrade.pid": r"py -m laoer -c paper-lab\krsurge.toml krtrade"}
     for i, (name, pidfile, _, _) in enumerate(p.BOTS, 100):
         f = state / pidfile
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -78,12 +79,12 @@ class PremarketCheck(unittest.TestCase):
         state, procs = pids(self.tmp_path, {n for n, *_ in p.BOTS})
         assert p.check_procs(state, procs) == []
         state, procs = pids(self.tmp_path, {"TECL 봇", "미장 단타"})
-        assert [b.split(" 프")[0] for b in p.check_procs(state, procs)] == ["국장 단타", "모의 retest", "모의 lasthour", "모의 gaptqqq", "모의 regime", "모의 gaporb", "모의 krlev", "모의 krgap1"]
+        assert [b.split(" 프")[0] for b in p.check_procs(state, procs)] == ["국장 단타", "모의 retest", "모의 lasthour", "모의 gaptqqq", "모의 regime", "모의 gaporb", "모의 krlev", "모의 krgap1", "모의 krsurge"]
         # 모의 프로세스 명령줄을 미장 단타 pid 로 착각하면 안 됨 (paper-lab 이 들어 있으면 실전 아님)
         state, procs = pids(self.tmp_path, {n for n, *_ in p.BOTS})
         procs[101] = r"py -m laoer -c paper-lab\retest.toml daytrade"
         assert p.check_procs(state, procs) == ["미장 단타 프로세스가 꺼져 있습니다"]
-        assert len(p.check_procs(self.tmp_path / "x" / "none", procs)) == 10          # pid 파일 없음
+        assert len(p.check_procs(self.tmp_path / "x" / "none", procs)) == 11          # pid 파일 없음
 
     def test_config(self):
         assert p.check_config("us", cfg()) == [] and p.check_config("kr", cfg()) == []

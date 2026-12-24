@@ -292,6 +292,23 @@ class ConfigOverlayTests(unittest.TestCase):
         live = load_config(base).krtrade
         self.assertEqual((live.live_orders, live.gap_min_pct, live.gap_stop_back), (True, 1.5, 0.5))
 
+    def test_krsurge_lab_file_is_paper_only(self):
+        base = self.root / "config.toml"
+        kr = '\n[krtrade]\nenabled = true\nlive_orders = true\nlive_budget_krw = 1000000\nbudget_krw = 5000000\n[krtrade.skill]\nmax_loss_per_trade_krw = 50000\n'
+        base.write_text(BASE + kr, encoding="utf-8")
+        text = (Path(__file__).resolve().parents[1] / "paper-lab" / "krsurge.toml").read_text(encoding="utf-8")
+        k = self.paper(text.replace('"../state-paper/krsurge"', '"krsurge"')).krtrade
+        self.assertEqual((k.live_orders, k.budget_krw, k.gap_follow, k.entry_mode, k.skill),
+                         (False, 5000000, False, "surge", {"max_loss_per_trade_krw": 50000, "flat_by": "15:18"}))
+        # 실전 설정에 적으면 국장 봇이 안 켜진다 (모의 실험실 전용), 갭 규칙과 같이 쓰는 것도 거부
+        base.write_text(BASE + kr.replace("live_orders = true", 'gap_follow = false\nentry_mode = "surge"'), encoding="utf-8")
+        cfg = load_config(base)
+        self.assertIsNone(cfg.krtrade)
+        self.assertIn("모의 실험실", cfg.krtrade_error)
+        base.write_text(BASE + kr, encoding="utf-8")
+        both = self.paper(text.replace('"../state-paper/krsurge"', '"krsurge"').replace("gap_follow = false\n\n[krtrade.skill]", "gap_follow = true\n\n[krtrade.skill]"))
+        self.assertIn("gap_follow = false", both.krtrade_error)
+
     def test_unsafe_overlays_refuse_to_start(self):
         for text, why in (
             (PAPER.replace('state_dir = "retest"', 'state_dir = "../state"'), "state-paper"),

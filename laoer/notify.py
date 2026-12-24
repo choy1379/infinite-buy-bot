@@ -319,6 +319,7 @@ class PaperNotifier(Notifier):
                 counts[r["title"][:80]] = counts.get(r["title"][:80], 0) + 1
             bad = sum(r.get("level") in ("warn", "error") for r in mine)
             lines = [f"알림 {len(mine)}건 (경고·오류 {bad}건)"] + [f"{t}" + (f" ×{n}" if n > 1 else "") for t, n in list(counts.items())[:12]]
+            lines += [x for r in mine if r["title"].endswith("장 마감 요약") for x in r["lines"]]  # krsurge: 제목만으론 내용이 없다
             msg = Message(f"[모의] {self.name} {day} 하루 요약", lines, "warn" if bad else "info")
             for ch in self.channels:
                 try:

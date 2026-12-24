@@ -1,6 +1,6 @@
-# 모의 실험실 프로세스(retest·lasthour·gaptqqq·regime·gaporb·krlev·krgap1) 시작/정지/재시작. 실전 봇(state\*.pid)은 건드리지 않는다.
-#   .\paper-lab.ps1 start|stop|restart [이름...]     (이름 생략 = retest lasthour gaptqqq regime gaporb krlev krgap1; kr* = 국장 krtrade)
-param([Parameter(Mandatory)][ValidateSet('start', 'stop', 'restart')][string]$Action, [string[]]$Names = @('retest', 'lasthour', 'gaptqqq', 'regime', 'gaporb', 'krlev', 'krgap1'))
+# 모의 실험실 프로세스(retest·lasthour·gaptqqq·regime·gaporb·krlev·krgap1·krsurge) 시작/정지/재시작. 실전 봇(state\*.pid)은 건드리지 않는다.
+#   .\paper-lab.ps1 start|stop|restart [이름...]     (이름 생략 = retest lasthour gaptqqq regime gaporb krlev krgap1 krsurge; kr* = 국장 krtrade)
+param([Parameter(Mandatory)][ValidateSet('start', 'stop', 'restart')][string]$Action, [string[]]$Names = @('retest', 'lasthour', 'gaptqqq', 'regime', 'gaporb', 'krlev', 'krgap1', 'krsurge'))
 $root = $PSScriptRoot
 function Kill-Tree($id) { Get-CimInstance Win32_Process -Filter "ParentProcessId=$id" | ForEach-Object { Kill-Tree $_.ProcessId }; Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
 function Get-Cmd($n) { if ($n -like 'kr*') { 'krtrade' } else { 'daytrade' } }

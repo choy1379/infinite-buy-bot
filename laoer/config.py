@@ -165,7 +165,7 @@ class KrtradeConfig:
     # 2026-12-21 사용자 결정 "갭따라가기로 바꿔 모의 해보자" (스킬 이탈): 코스닥150 갭 따라가기만 돈다.
     # 09:00 KODEX 코스닥150(229200) 시가가 전날 종가 대비 ±1.5% 이상이면 09:01 에 위 233740(레버리지)·아래 251340(인버스),
     # 손절 229200 이 갭 절반 되돌리면, 15:18 정리, 하루 1번, 모의 현금 전부. 근거 market-data analysis-kr-1m-gap-kosdaq-2026-12-21.txt
-    # entry_mode "first" = 스킬 그대로(시초 돌파), "none" = 스킬 진입 안 함
+    # entry_mode "first" = 스킬 그대로(시초 돌파), "none" = 스킬 진입 안 함, "surge" = 거래대금 상위 돌파 (모의 실험실 전용, krtrade/surge.py)
     gap_follow: bool = True
     entry_mode: str = "none"
     # gap_fade=true 면 반대로 (위 갭 → 인버스, 아래 갭 → 레버리지, 손절 없이 15:18 정리; 2026-12-21 잠깐 모의, 실거래 불가).
@@ -426,8 +426,10 @@ def _kbool(kt: dict, key: str, default: bool) -> bool:
 
 def _kmode(kt: dict) -> str:
     v = kt.get("entry_mode", "none")
-    if v not in ("first", "none"):
-        raise ConfigError(f"[krtrade] entry_mode 는 \"first\" 또는 \"none\" 이어야 합니다: {v!r}")
+    if v not in ("first", "none", "surge"):
+        raise ConfigError(f"[krtrade] entry_mode 는 \"first\" 또는 \"none\" 이어야 합니다 (모의 실험실은 \"surge\" 도): {v!r}")
+    if v == "surge" and kt.get("gap_follow", True) is not False:
+        raise ConfigError("[krtrade] entry_mode = \"surge\" 는 gap_follow = false 와 같이 써야 합니다 (한 장부에 규칙 하나).")
     return v
 
 
@@ -606,6 +608,8 @@ def load_config(path: str | Path, *, require_toss: bool = True) -> Config:
 
     daytrade, daytrade_error = _try_daytrade(raw)
     krtrade, krtrade_error = _try_krtrade(raw)
+    if krtrade and krtrade.entry_mode == "surge" and paper is None:
+        krtrade, krtrade_error = None, "[krtrade] entry_mode = \"surge\" 는 모의 실험실(paper-lab) 전용입니다."
     return Config(
         toss=toss,
         symbol=symbol,
