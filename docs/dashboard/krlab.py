@@ -2,7 +2,7 @@
 
 py -3 -B docs/dashboard/krlab.py     (예약 dashboard-cards: 10분마다. 등록은 cards-task.ps1, 기록은 state/cards.log)
 
-공개분은 날짜·종목·건수·승패·%·안 산 이유·마지막 기록 시각·경고 횟수. 체결가·평단가·수량·손익 원은 암호문(secret)에만.
+공개분은 날짜·종목·건수·승패·%·안 산 이유·마지막 기록 시각·경고 횟수. 산 시각·체결가·평단가·판 가격·수량·손익 원은 암호문(secret)에만.
 봇의 대시보드 코드(laoer/)를 안 고치는 이유: 고치면 서버 자동 배포가 봇 전부를 재시작한다."""
 import datetime as dt
 import json
@@ -18,6 +18,8 @@ SINCE = {b[0]: b[3] for b in BOTS}["kr"]            # 그 앞은 실제 돈·옛
 BRANCH, FILE = "krlab-data", "krlab.json"
 # 안 산 이유 중 가격·금액이 섞일 수 있는 것은 정해 둔 말로만 내보낸다
 REASONS = (("늦음", "늦게 켜졌거나 시세가 없어 안 삼"), ("손절선", "살 때 이미 손절선 밖이라 안 삼"), ("손실 한도", "1회 손실 한도 때문에 안 삼"), ("현금", "현금이 모자라 안 삼"))
+
+BOUGHT = re.compile(r"^(\S+ \d\d:\d\d):\S+ INFO laoer\.notify: .*?\[국장·모의\] (?:갭 \S+ )?(\w{6}) ([^|]*?) ?매수 \| .*?(\d+)주 @ ([\d,]+)원", re.M)
 
 
 def reason(note):
@@ -47,18 +49,21 @@ def rule(root, name, now):
         text = logs(d, "krtrade.log")
         # shortcut: 장부는 최근 30건, 로그는 90일만 남는다. kr(실전이 섞임)·krsurge(30건이 금방 넘침)만 로그로 센다. 더 길게 세려면 월말 결산 기록을 더해야 함
         closed = [t for t in sold(text) if name != "kr" or t["date"] >= SINCE] if name in ("kr", "krsurge") else s.get("trades") or []
-        names = {**(s.get("names") or {}), **((s.get("surge") or {}).get("seen") or {})}
-        deals = [(str(t["date"]), t["symbol"], False, t["entry"], t["qty"], t["pnl"]) for t in closed] \
-            + [(p["date"], p["symbol"], True, p["entry"], p["qty"], None) for p in s.get("positions") or []]
+        # 산 시각과 종목명은 판 기록에 없어서 매수 알림 줄에서 찾는다. 같은 종목은 팔기 전에 또 안 사므로 판 날 이전의 마지막 매수가 짝
+        bought = sorted(BOUGHT.findall(text))
+        when = lambda t: next((at for at, sym, _, q, e in reversed(bought) if (sym, int(q), int(e.replace(",", ""))) == (t["symbol"], t["qty"], t["entry"]) and at[:10] <= str(t["date"])), None)
+        names = {**{sym: name for _, sym, name, *_ in bought if name}, **(s.get("names") or {}), **((s.get("surge") or {}).get("seen") or {})}
+        deals = [(str(t["date"]), t["symbol"], False, t["entry"], t["qty"], t["pnl"], t["exit"], when(t)) for t in closed] \
+            + [(p["date"], p["symbol"], True, p["entry"], p["qty"], None, None, f"{p['date']} {p['entry_time']}" if p.get("entry_time") else None) for p in s.get("positions") or []]
         g, pnl = s.get("gap") or {}, sum(t["pnl"] for t in closed)
         public = dict(name=name, error=None, n=len(closed), wins=sum(t["pnl"] > 0 for t in closed), losses=sum(t["pnl"] < 0 for t in closed),
                       pct=round(pnl / budget(root, name, KR) * 100, 2) if closed else None, hold=len(s.get("positions") or []),
                       seen=dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),      # 봇이 몇 초마다 저장한다
                       warn=trouble(text, now.astimezone(KST).date()),
                       day=dict(date=g.get("date"), gapPct=g.get("gapPct"), reason=reason(g.get("note"))),
-                      deals=[dict(date=d, symbol=sym, name=names.get(sym), open=opened) for d, sym, opened, *_ in deals[-5:][::-1]])      # 하루 최대 3번이라 오늘 것은 다 들어감
+                      deals=[dict(date=d, symbol=sym, name=names.get(sym), open=opened, pct=None if won is None else round(won / (e * q) * 100, 2)) for d, sym, opened, e, q, won, *_ in deals[-5:][::-1]])      # 하루 최대 3번이라 오늘 것은 다 들어감
         # 모의는 한 번에 체결돼 체결가 = 평단가 (봇이 남기는 값도 하나)
-        secret = dict(pnl=pnl, deals=[dict(fill=e, avg=e, qty=q, pnl=won) for *_, e, q, won in deals[-5:][::-1]])
+        secret = dict(pnl=pnl, deals=[dict(fill=e, avg=e, qty=q, pnl=won, sell=x, at=at) for *_, e, q, won, x, at in deals[-5:][::-1]])
         return public, secret
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None

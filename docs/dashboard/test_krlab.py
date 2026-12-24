@@ -30,9 +30,10 @@ class KrLabTest(unittest.TestCase):
         cut = lambda day, pnl, how: f"{day} 15:18:04,002 INFO laoer.krtrade.engine: 233740 청산 기록: 사유 flat, 8,765 → 9,999 × 4321주, 손익 {pnl}원 (수수료·세금 777원, {how})\n"
         log = cut("2026-12-21", -55555, "실전") + cut("2026-12-22", -44444, "모의") + cut("2027-01-04", "+12345", "모의") \
             + "2027-01-01 09:12:04,203 WARNING laoer.daytrade.papertoss: 토스 호출 한도(429)\n2027-01-01 09:12:04,204 WARNING laoer.krtrade.engine: 환산 손절가(6,543원): [429 x]\n2027-01-01 09:13:04,204 ERROR laoer.krtrade.engine: tick 오류\n"
+        log += "2027-01-04 09:01:07,000 INFO laoer.notify: [알림] [국장·모의] 갭 따라가기 233740 예시 매수 | 시가 13,579 (전날 13,000, 갭 +4.45%) / 4321주 @ 8,765원, 손절\n" \
+            + "2027-01-06 09:01:08,000 INFO laoer.notify: [모의 알림] [국장·모의] 000003 새이름 매수 | 4321주 @ 8,765원 (신호 09:01 1.0)\n"
         state = dict(trades=[dict(date="2026-12-22", symbol="233740", qty=1, entry=8765, exit=1, pnl=-44444), dict(date="2027-01-04", symbol="233740", qty=4321, entry=8765, exit=9999, pnl=12345)],
-                     names={"233740": "예시"},
-                     positions=[dict(date="2027-01-05", symbol="233740", qty=2468, entry=7654)],
+                     positions=[dict(date="2027-01-05", symbol="233740", qty=2468, entry=7654, entry_time="09:31")],
                      gap=dict(date="2027-01-05", open=13579.0, prevClose=13000.0, gapPct="4.45"))
         raw, pub, sec = self.pack(state, log)
         self.assertEqual([r["n"] for r in pub["rules"]], [1, 2, 2, 2])       # 갭 봇은 12-23 부터, 실전 줄은 어디서도 안 셈
@@ -40,8 +41,9 @@ class KrLabTest(unittest.TestCase):
         self.assertEqual((x["warn"], x["hold"], x["deals"][0]["name"]), (dict(n=2, limit=1, error=1, last="09:13"), 1, "예시"))
         self.assertEqual((x["n"], x["wins"], x["losses"], x["pct"]), (1, 1, 0, 2.47))
         self.assertEqual([d["open"] for d in x["deals"]], [True, False])
-        self.assertEqual(sec["kr"]["deals"], [dict(fill=7654, avg=7654, qty=2468, pnl=None), dict(fill=8765, avg=8765, qty=4321, pnl=12345)])
-        for hidden in ("4321", "8765", "9999", "12345", "2468", "7654", "13579", "6,543", "44444", "55555"):
+        self.assertEqual(sec["kr"]["deals"], [dict(fill=7654, avg=7654, qty=2468, pnl=None, sell=None, at="2027-01-05 09:31"), dict(fill=8765, avg=8765, qty=4321, pnl=12345, sell=9999, at="2027-01-04 09:01")])
+        self.assertEqual([d["pct"] for d in x["deals"]], [None, 0.03])
+        for hidden in ("4321", "8765", "9999", "12345", "2468", "7654", "13579", "6,543", "44444", "55555", "09:01", "09:31"):
             self.assertNotIn(hidden, raw)
 
     def test_reason_hides_amounts(self):

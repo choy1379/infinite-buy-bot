@@ -75,12 +75,12 @@ def stats(trades, base, before=0.0, miss=0, n=None):
 # ---------- 장부 읽기 ----------
 read = lambda p: json.loads(p.read_text(encoding="utf-8"))
 logs = lambda d, name: "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted(d.glob(name + "*")))      # 날짜별 로그는 90일 남는다
-SOLD = re.compile(r"^(\S+) \S+ INFO laoer\.krtrade\.engine: (\w+) 청산 기록: 사유 \w+, ([\d,]+) → [\d,]+ × (\d+)주, 손익 ([+-]\d+)원 \(수수료·세금 (\d+)원, 모의\)", re.M)
+SOLD = re.compile(r"^(\S+) \S+ INFO laoer\.krtrade\.engine: (\w+) 청산 기록: 사유 \w+, ([\d,]+) → ([\d,]+) × (\d+)주, 손익 ([+-]\d+)원 \(수수료·세금 (\d+)원, 모의\)", re.M)
 
 
 def sold(text):
     """국장 로그의 모의 매도 전부 (실전 줄은 끝이 '실전'이라 빠짐). 장부 engine.json 은 최근 30건만 남기고 모의·실전 표시도 없다."""
-    got = [dict(date=D.fromisoformat(d), symbol=s, entry=int(e.replace(",", "")), qty=int(q), pnl=int(p), cost=int(c)) for d, s, e, q, p, c in SOLD.findall(text)]
+    got = [dict(date=D.fromisoformat(d), symbol=s, entry=int(e.replace(",", "")), exit=int(x.replace(",", "")), qty=int(q), pnl=int(p), cost=int(c)) for d, s, e, x, q, p, c in SOLD.findall(text)]
     return sorted(got, key=lambda t: t["date"])       # logs() 는 오늘 파일이 맨 앞에 온다
 
 

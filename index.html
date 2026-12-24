@@ -4748,6 +4748,15 @@
     const warn = [fail ? `새로 받기 실패 (${fail})` : '', now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '',
       ...m.rules.map(x => x.error ? `${label(x)}: ${x.error}` : quiet(x) ? `${label(x)}: ${kst(x.seen)} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : '')].filter(Boolean).map(bad).join('');
     const rules = m.rules.filter(x => !x.error), money = x => s && s[x.name];
+    // 봇 줄을 누르면 펼쳐지는 칸 (모양은 14-league.css 의 순위표 보유 칸). 잠겨 있으면 종목과 % 만
+    const none = '<small class="muted">자료 없음</small>', bit = (k, v) => `<span class="lg-o">${k} ${v == null ? none : `<span class="mono">${v}</span>`}</span> `;
+    const box = x => {
+      const all = x.deals.map((d, i) => ({ ...d, q: money(x) && money(x).deals[i] })), mine = all.filter(d => d.date === today), list = mine.length ? mine : all;
+      const line = ({ q, ...d }) => `<div class="ord"><span><b>${what(d)}</b>${q ? `<br>${bit('산 시각', q.at && `${esc(md(q.at.slice(0, 10)))} ${esc(q.at.slice(11))}`)}${bit('수량', `${num(q.qty)}주`)}<br>${bit('매수가', won(q.fill))}${d.open ? '' : bit('판 가격', q.sell == null ? null : won(q.sell))}` : ''}</span>
+        <span class="num">${d.open ? '보유 중' : `${q ? `손익 <b class="mono">${gain(q.pnl)}</b><br>` : ''}수익률 ${d.pct == null ? none : `<span class="mono ${sign(d.pct)}">${pct(d.pct, 1)}</span>`}`}</span></div>`;
+      return `<div class="day">${list.length ? list.map(line).join('') : '<div class="ord muted">아직 산 적이 없어요</div>'}</div>
+        ${list.length ? `<small class="muted">${mine.length ? '오늘 거래' : '오늘은 거래가 없어 최근 거래'}. 수익률 = 손익 ÷ 산 금액 (수수료·세금 뺀 뒤)${money(x) ? '' : password ? '<br>금액·수량: 아직 못 풀었어요' : '<br>금액·수량은 무한매수 탭에서 잠금 해제하면 보여요'}</small>` : ''}`;
+    };
     const row = x => {
       const q = money(x), w = x.warn, mine = x.deals.map((d, i) => ({ ...d, q: q && q.deals[i] })).filter(d => d.date === today), sold = mine.filter(d => !d.open);
       // 업로드는 10분 간격: 갭 판단 이유가 올라온 날만 '거래 없음'이라고 말한다
@@ -4755,8 +4764,9 @@
       const did = mine.length ? `${mine.length}번 삼${q && sold.length ? `<br>${gain(sold.reduce((a, d) => a + d.q.pnl, 0))}` : ''}` : none;
       const total = x.n ? `${q ? `${gain(q.pnl)}<br>` : ''}<small>${pct(x.pct, 1)} · ${num(x.wins)}승 ${num(x.losses)}패</small>` : '<span class="muted">아직 없음</span>';
       const trouble = day(Date.parse(m.at)) !== today ? '' : w.n ? `오늘 ${w.error ? `오류 ${num(w.error)}번, ` : ''}경고 ${num(w.n - w.error)}번${w.limit ? ` (시세 호출 한도 ${num(w.limit)}번)` : ''}, 마지막 ${esc(w.last)}` : '오늘 오류 없음';
-      return `<tr><th scope="row">${esc(label(x))}</th><td>${did}</td><td>${x.hold ? `${num(x.hold)}종목` : '없음'}</td><td class="num">${total}</td></tr>
-        <tr class="basis"><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">마지막 기록 ${esc(kst(x.seen))}${trouble ? ` · ${trouble}` : ''}</td></tr>`;
+      return `<tr class="lg-row" data-p="${esc(x.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(x.name)}">${esc(label(x))} <i aria-hidden="true">▾</i></button></th><td>${did}</td><td>${x.hold ? `${num(x.hold)}종목` : '없음'}</td><td class="num">${total}</td></tr>
+        <tr class="basis lg-row" data-p="${esc(x.name)}"><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">마지막 기록 ${esc(kst(x.seen))}${trouble ? ` · ${trouble}` : ''}</td></tr>
+        <tr class="lg-hold" data-p="${esc(x.name)}"${lgOpen.has(x.name) ? '' : ' hidden'}><td colspan="4">${box(x)}</td></tr>`;
     };
     const deals = rules.flatMap(x => x.deals.map((d, i) => { const q = money(x) && money(x).deals[i];
       return `<tr><th scope="row">${esc(md(d.date))} ${what(d)}<br><small class="muted">${esc(label(x))} · ${d.open ? '보유 중' : '팔았음'}</small></th>${q ? `<td class="num mono">${won(q.fill)}</td><td class="num mono">${won(q.avg)}</td><td class="num mono">${num(q.qty)}주</td><td class="num mono">${q.pnl == null ? '–' : gain(q.pnl)}</td>` : `<td colspan="4" class="muted">${password ? '아직 못 풀었어요' : '무한매수 탭에서 잠금 해제'}</td>`}</tr>`; })).join('');
@@ -4774,6 +4784,14 @@
     }
     const box = el('dt-kr');
     try { box.innerHTML = krlabHtml(krlab, DEMO ? demoKrlab().money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { box.innerHTML = krlabHtml(null, null, '형식이 달라요', 0); }
+    box.onclick = ev => {
+      const key = (ev.target.closest('tr.lg-row') || { dataset: {} }).dataset.p;
+      if (!key) return;
+      const [top, , hold] = box.querySelectorAll(`tr[data-p="${key}"]`), open = !lgOpen.has(key);
+      lgOpen[open ? 'add' : 'delete'](key);
+      hold.hidden = !open;
+      top.querySelector('button').setAttribute('aria-expanded', open);
+    };
   }
   async function loadKrlab() {
     if (DEMO) krlab = demoKrlab().open;
@@ -4788,10 +4806,10 @@
   function demoKrlab() {   // 지어낸 숫자
     const at = new Date().toISOString(), today = new Date(Date.now() + 9 * 36e5).toISOString().slice(0, 10), day = { date: today, gapPct: '0.40', reason: '갭 +0.40% < ±1.5%, 안 삼' };
     const R = (name, n, wins, pct, deals = [], x = {}) => ({ name, error: null, n, wins, losses: n - wins, pct, hold: deals.filter(d => d.open).length, seen: at, warn: { n: 0, limit: 0, error: 0, last: null }, day, deals, ...x });
-    return { open: { at, rules: [R('kr', 0, 0, null), R('krlev', 2, 1, 0.8, [{ date: '2027-01-15', symbol: '233740', open: false }]), R('krgap1', 3, 2, 1.1),
-        R('krsurge', 4, 1, -0.5, [{ date: today, symbol: '000001', name: '예시전자', open: true }, { date: today, symbol: '000002', name: '예시화학', open: false }], { day: { date: null, reason: null }, warn: { n: 3, limit: 2, error: 0, last: '10:15' } })] },
-      money: { kr: { pnl: 0, deals: [] }, krlev: { pnl: 8000, deals: [{ fill: 12340, avg: 12340, qty: 80, pnl: 8000 }] }, krgap1: { pnl: 11000, deals: [] },
-        krsurge: { pnl: -25000, deals: [{ fill: 45600, avg: 45600, qty: 10, pnl: null }, { fill: 7890, avg: 7890, qty: 50, pnl: -4200 }] } } };
+    return { open: { at, rules: [R('kr', 0, 0, null), R('krlev', 2, 1, 0.8, [{ date: '2027-01-15', symbol: '233740', open: false, pct: 0.81 }]), R('krgap1', 3, 2, 1.1),
+        R('krsurge', 4, 1, -0.5, [{ date: today, symbol: '000001', name: '예시전자', open: true }, { date: today, symbol: '000002', name: '예시화학', open: false, pct: -1.06 }], { day: { date: null, reason: null }, warn: { n: 3, limit: 2, error: 0, last: '10:15' } })] },
+      money: { kr: { pnl: 0, deals: [] }, krlev: { pnl: 8000, deals: [{ fill: 12340, avg: 12340, qty: 80, pnl: 8000, sell: 12460, at: '2027-01-15 09:01' }] }, krgap1: { pnl: 11000, deals: [] },
+        krsurge: { pnl: -25000, deals: [{ fill: 45600, avg: 45600, qty: 10, pnl: null, sell: null, at: `${today} 10:20` }, { fill: 7890, avg: 7890, qty: 50, pnl: -4200, sell: 7820, at: `${today} 09:25` }] } } };
   }
   async function load() {
     loadLeague();   // 봇 데이터를 못 받아도 모의 리그 탭은 따로 (경고 표시까지)
