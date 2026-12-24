@@ -53,7 +53,7 @@
       .concat(j.moves.map((v, i) => `<li><span>①+② 조합 칸 사이 이동</span><span>${v.to2 ? '①→②' : '②→①'} ${F ? `$${Math.round(F.moves[i].amount).toLocaleString('en-US')}` : `${(v.weight * 100).toFixed(1)}%`}</span></li>`)).join('');
     const opened = now >= Date.parse(j.nextOpen);
     const spot = Math.max(0, Math.min(100, 50 + t.gap * 250));   // 게이지: 200일선 ±20%, 가운데가 200일선
-    const top = Math.max(...m.rank.map(a => Math.abs(m.scores[a])), 1e-9), s = j.slippage;
+    const top = Math.max(...m.rank.flatMap(a => [m.scores[a], m.prev ? m.prev[a] : 0]).map(Math.abs), 1e-9), s = j.slippage;
     const asof = `<small class="muted" style="white-space:nowrap">${esc(j.signalDay.slice(5).replace('-', '/'))} 종가 기준 · 하루 한 번</small>`;
     return `<div class="cols">
       <section class="card"><h2>① SOXX 추세 <span class="pill ${t.on ? 'ok' : 'idle'}">${t.on ? '상승 · 보유' : '하락 · SGOV'}</span> ${asof}</h2>
@@ -67,8 +67,8 @@
       <section class="card"><h2>② 4자산 모멘텀 ${asof}</h2>
         <p class="lg-big">1등 <b>${esc(m.rank[0])}</b> <b class="${sign(m.scores[m.rank[0]])}">${p1(m.scores[m.rank[0]])}</b> · 0% 위 ${m.rank.filter(a => m.scores[a] > 0).length}개</p>
         <p class="lg-now">${macroNext(m, u.state)}</p>
-        <p class="lg-cap">점수 = 1·3·6개월 평균 수익률${m.prev ? '<br><small>작은 글씨 = 전 거래일보다 변한 점수·순위</small>' : ''}</p>
-        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}${macroMove(m, a).rank}</td><th scope="row">${esc(a)}${m.held[a] && !m.signalToday ? '<small>보유 중</small>' : ''}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}${macroMove(m, a).score}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
+        <p class="lg-cap">점수 = 1·3·6개월 평균 수익률${m.prev ? '<br><small>연한 막대 = 전 거래일, 진한 막대 = 지금<br>작은 글씨 = 전 거래일보다 변한 점수·순위</small>' : ''}</p>
+        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}${macroMove(m, a).rank}</td><th scope="row">${esc(a)}${m.held[a] && !m.signalToday ? '<small>보유 중</small>' : ''}</th><td><div class="lg-z">${m.prev ? `<i class="${m.prev[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.prev[a]) / top * 50}%"></i>` : ''}<span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}${macroMove(m, a).score}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
         <p class="src">1·3·6개월 전 가격과 견준 수익률 셋의 평균이에요. 기간을 다르게 잡으면 값도 달라지고, 최근 한 달은 세 기간에 모두 들어가 더 크게 반영돼요.</p>
         <dl class="kv">${row('다음 신호', next(m))}</dl>
         <details class="more" data-fold="lg-macro"${openAttr('lg-macro')}><summary>자세히</summary><dl class="kv">${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></details></section>

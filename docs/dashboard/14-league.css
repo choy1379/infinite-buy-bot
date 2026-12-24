@@ -24,7 +24,7 @@
   .lg-now { margin: 0 0 8px; } .lg-cap { margin: 0 4px 4px; text-align: right; font-size: 0.8rem; font-weight: 700; } .lg-m th small { display: block; color: var(--muted); font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
   .lg-m td, .lg-m th { border: 0; } .lg-m .pick { background: var(--low-bg); } .lg-m .pick td:last-child { font-weight: 700; } .lg-m .lg-zx td { padding-top: 0; } .lg-zx .lg-x { margin: 0; }
   .lg-z { position: relative; height: 16px; background: var(--soft); } .lg-z::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
-  .lg-z span { position: absolute; top: 0; bottom: 0; } .lg-z .p { left: 50%; background-color: var(--buy); transform-origin: left; } .lg-z .n { right: 50%; background-color: var(--sell); transform-origin: right; }
+  .lg-z span, .lg-z i { position: absolute; top: 0; bottom: 0; } .lg-z i { opacity: .35; } .lg-z i + span { top: 4px; bottom: 4px; } .lg-z .p { left: 50%; background-color: var(--buy); transform-origin: left; } .lg-z .n { right: 50%; background-color: var(--sell); transform-origin: right; }
   .pick .lg-z span { background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / .35) 0 4px, transparent 4px 16px); animation: lg-flow 1.2s steps(8) infinite; }   /* 오늘 고를 종목만 흐름 */
   .lg-s { display: flex; gap: 2px; height: 28px; margin: 6px 0 8px; overflow: hidden; font-weight: 700; color: #fff; } .lg-s span { box-sizing: border-box; flex: 1; padding: 0 8px; line-height: 28px; white-space: nowrap; background: #1f6f66; } .lg-s span:first-child { flex: none; background: #5a4bd0; }
   /* 처음 보일 때 한 번: 막대는 0에서 자라고, 표시는 200일선에서 제자리로, 두 색 띠는 양쪽에서 만남 */

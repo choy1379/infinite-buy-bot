@@ -692,7 +692,7 @@
   .lg-now { margin: 0 0 8px; } .lg-cap { margin: 0 4px 4px; text-align: right; font-size: 0.8rem; font-weight: 700; } .lg-m th small { display: block; color: var(--muted); font-weight: 400; font-size: 0.75rem; white-space: nowrap; }
   .lg-m td, .lg-m th { border: 0; } .lg-m .pick { background: var(--low-bg); } .lg-m .pick td:last-child { font-weight: 700; } .lg-m .lg-zx td { padding-top: 0; } .lg-zx .lg-x { margin: 0; }
   .lg-z { position: relative; height: 16px; background: var(--soft); } .lg-z::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--ink); }
-  .lg-z span { position: absolute; top: 0; bottom: 0; } .lg-z .p { left: 50%; background-color: var(--buy); transform-origin: left; } .lg-z .n { right: 50%; background-color: var(--sell); transform-origin: right; }
+  .lg-z span, .lg-z i { position: absolute; top: 0; bottom: 0; } .lg-z i { opacity: .35; } .lg-z i + span { top: 4px; bottom: 4px; } .lg-z .p { left: 50%; background-color: var(--buy); transform-origin: left; } .lg-z .n { right: 50%; background-color: var(--sell); transform-origin: right; }
   .pick .lg-z span { background-image: repeating-linear-gradient(90deg, rgb(255 255 255 / .35) 0 4px, transparent 4px 16px); animation: lg-flow 1.2s steps(8) infinite; }   /* 오늘 고를 종목만 흐름 */
   .lg-s { display: flex; gap: 2px; height: 28px; margin: 6px 0 8px; overflow: hidden; font-weight: 700; color: #fff; } .lg-s span { box-sizing: border-box; flex: 1; padding: 0 8px; line-height: 28px; white-space: nowrap; background: #1f6f66; } .lg-s span:first-child { flex: none; background: #5a4bd0; }
   /* 처음 보일 때 한 번: 막대는 0에서 자라고, 표시는 200일선에서 제자리로, 두 색 띠는 양쪽에서 만남 */
@@ -2348,7 +2348,7 @@
       .concat(j.moves.map((v, i) => `<li><span>①+② 조합 칸 사이 이동</span><span>${v.to2 ? '①→②' : '②→①'} ${F ? `$${Math.round(F.moves[i].amount).toLocaleString('en-US')}` : `${(v.weight * 100).toFixed(1)}%`}</span></li>`)).join('');
     const opened = now >= Date.parse(j.nextOpen);
     const spot = Math.max(0, Math.min(100, 50 + t.gap * 250));   // 게이지: 200일선 ±20%, 가운데가 200일선
-    const top = Math.max(...m.rank.map(a => Math.abs(m.scores[a])), 1e-9), s = j.slippage;
+    const top = Math.max(...m.rank.flatMap(a => [m.scores[a], m.prev ? m.prev[a] : 0]).map(Math.abs), 1e-9), s = j.slippage;
     const asof = `<small class="muted" style="white-space:nowrap">${esc(j.signalDay.slice(5).replace('-', '/'))} 종가 기준 · 하루 한 번</small>`;
     return `<div class="cols">
       <section class="card"><h2>① SOXX 추세 <span class="pill ${t.on ? 'ok' : 'idle'}">${t.on ? '상승 · 보유' : '하락 · SGOV'}</span> ${asof}</h2>
@@ -2362,8 +2362,8 @@
       <section class="card"><h2>② 4자산 모멘텀 ${asof}</h2>
         <p class="lg-big">1등 <b>${esc(m.rank[0])}</b> <b class="${sign(m.scores[m.rank[0]])}">${p1(m.scores[m.rank[0]])}</b> · 0% 위 ${m.rank.filter(a => m.scores[a] > 0).length}개</p>
         <p class="lg-now">${macroNext(m, u.state)}</p>
-        <p class="lg-cap">점수 = 1·3·6개월 평균 수익률${m.prev ? '<br><small>작은 글씨 = 전 거래일보다 변한 점수·순위</small>' : ''}</p>
-        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}${macroMove(m, a).rank}</td><th scope="row">${esc(a)}${m.held[a] && !m.signalToday ? '<small>보유 중</small>' : ''}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}${macroMove(m, a).score}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
+        <p class="lg-cap">점수 = 1·3·6개월 평균 수익률${m.prev ? '<br><small>연한 막대 = 전 거래일, 진한 막대 = 지금<br>작은 글씨 = 전 거래일보다 변한 점수·순위</small>' : ''}</p>
+        <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}${macroMove(m, a).rank}</td><th scope="row">${esc(a)}${m.held[a] && !m.signalToday ? '<small>보유 중</small>' : ''}</th><td><div class="lg-z">${m.prev ? `<i class="${m.prev[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.prev[a]) / top * 50}%"></i>` : ''}<span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}${macroMove(m, a).score}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
         <p class="src">1·3·6개월 전 가격과 견준 수익률 셋의 평균이에요. 기간을 다르게 잡으면 값도 달라지고, 최근 한 달은 세 기간에 모두 들어가 더 크게 반영돼요.</p>
         <dl class="kv">${row('다음 신호', next(m))}</dl>
         <details class="more" data-fold="lg-macro"${openAttr('lg-macro')}><summary>자세히</summary><dl class="kv">${row('오늘 점수로 고르면', m.ifToday.map(esc).join(' + ') || '없음 (SGOV)')}${row('현재 목표 · 원형', goal(m.held))}${row('현재 목표 · 안전판', goal(m.heldNoUup))}</dl></details></section>
