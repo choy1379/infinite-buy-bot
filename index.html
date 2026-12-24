@@ -2375,10 +2375,12 @@
   function leaguePage(j, F, fail, now) {
     let warn = leagueAlert(j, fail, now), body = '';
     try { body = j && j.ok ? leagueHtml(j, F, now) : ''; } catch (e) { warn = warn || `브리핑 형식이 달라 그리지 못했어요.`; }
-    const list = (j && j.warnings || []).map((w, i) => `<li>${esc([w.day, w.kind].filter(Boolean).join(' '))}: ${esc(F && F.warnings[i] ? F.warnings[i].message : w.message || '자세한 내용은 무한매수 탭에서 잠금 해제하면 보여요')}</li>`).join('');
+    const fixed = w => j.ok && w.kind === '시세 수집 실패' && w.day <= j.signalDay; // 그날 순위표가 나중에 만들어졌으면 수집은 해결된 것
+    const solved = [...new Set((j && j.warnings || []).filter(fixed).map(w => w.day))].map(d => `${esc(d)} 시세 수집: 처음엔 실패했지만 해결됨`).join(' · ');
+    const list = (j && j.warnings || []).map((w, i) => fixed(w) ? '' : `<li>${esc([w.day, w.kind].filter(Boolean).join(' '))}: ${esc(F && F.warnings[i] ? F.warnings[i].message : w.message || '자세한 내용은 무한매수 탭에서 잠금 해제하면 보여요')}</li>`).join('');
     return `<div class="card lg-top"><b>신호</b> ${warn ? '<span class="pill bad">데이터 미갱신 / 수집 실패</span>' : j ? '<span class="pill ok">최신</span>' : ''}
         <span>${j ? `기준 거래일 <b>${esc(j.signalDay)}</b> 종가 · 만든 시각 ${esc(kst(j.at))} (${esc(ago(j.at))})` : warn ? '' : '불러오는 중…'}</span></div>
-      ${warn ? `<div class="notice bad" role="alert">⚠ ${esc(warn)}</div>` : ''}${list ? `<div class="notice warn"><b>브리핑 경고</b><ul class="lg-w">${list}</ul></div>` : ''}${body || '<div id="lg-month"></div>'}`;
+      ${warn ? `<div class="notice bad" role="alert">⚠ ${esc(warn)}</div>` : ''}${list ? `<div class="notice warn"><b>브리핑 경고</b><ul class="lg-w">${list}</ul></div>` : ''}${solved ? `<p class="src">✓ ${solved}</p>` : ''}${body || '<div id="lg-month"></div>'}`;
   }
   // ---- 단타 모의 성적표와 사무실 말풍선. 모의 기록만 읽음: 실전 줄(paper:false)은 세지도 보여 주지도 않음
   const LAB_NAME = { gaporb: '갭 + 첫 60분 돌파', gaptqqq: '갭 + TQQQ 반등', lasthour: '마지막 1시간', regime: '장 상태 따라', retest: '되돌림' };
