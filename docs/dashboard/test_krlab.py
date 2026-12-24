@@ -11,35 +11,52 @@ import krlab as K  # noqa: E402
 
 
 class KrLabTest(unittest.TestCase):
-    def pack(self, state):
+    def pack(self, state, log=""):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             (root / "paper-lab").mkdir()
+            (root / "config.toml").write_text("[krtrade]\nbudget_krw = 500000\n", encoding="utf-8")
             for n in K.RULES:
-                (root / "paper-lab" / f"{n}.toml").write_text("[krtrade]\nbudget_krw = 500000\n", encoding="utf-8")
                 if state is not None:
-                    (root / "state-paper" / n / "krtrade").mkdir(parents=True)
-                    (root / "state-paper" / n / "krtrade" / "engine.json").write_text(json.dumps(state), encoding="utf-8")
+                    d = root / "state" if n == "kr" else root / "state-paper" / n
+                    (d / "krtrade").mkdir(parents=True)
+                    (d / "krtrade" / "engine.json").write_text(json.dumps(state), encoding="utf-8")
+                    (d / "krtrade.log").write_text(log, encoding="utf-8")
             seen = {}
             raw = K.pack(root, dt.datetime(2027, 1, 1, tzinfo=dt.timezone.utc), "pw", lambda pw, plain: seen.update(plain=plain) or {"mac": "x"}).decode("utf-8")
             return raw, json.loads(raw), json.loads(seen["plain"])
 
     def test_public_has_no_prices(self):
-        state = dict(trades=[dict(date="2027-01-04", symbol="233740", qty=4321, entry=8765, exit=9999, pnl=12345, reason="flat")],
+        cut = lambda day, pnl, how: f"{day} 15:18:04,002 INFO laoer.krtrade.engine: 233740 청산 기록: 사유 flat, 8,765 → 9,999 × 4321주, 손익 {pnl}원 (수수료·세금 777원, {how})\n"
+        log = cut("2026-12-21", -55555, "실전") + cut("2026-12-22", -44444, "모의") + cut("2027-01-04", "+12345", "모의") \
+            + "2027-01-01 09:12:04,203 WARNING laoer.daytrade.papertoss: 토스 호출 한도(429)\n2027-01-01 09:12:04,204 WARNING laoer.krtrade.engine: 환산 손절가(6,543원): [429 x]\n2027-01-01 09:13:04,204 ERROR laoer.krtrade.engine: tick 오류\n"
+        state = dict(trades=[dict(date="2026-12-22", symbol="233740", qty=1, entry=8765, exit=1, pnl=-44444), dict(date="2027-01-04", symbol="233740", qty=4321, entry=8765, exit=9999, pnl=12345)],
+                     names={"233740": "예시"},
                      positions=[dict(date="2027-01-05", symbol="233740", qty=2468, entry=7654)],
                      gap=dict(date="2027-01-05", open=13579.0, prevClose=13000.0, gapPct="4.45"))
-        raw, pub, sec = self.pack(state)
+        raw, pub, sec = self.pack(state, log)
+        self.assertEqual([r["n"] for r in pub["rules"]], [1, 2, 2, 2])       # 갭 봇은 12-23 부터, 실전 줄은 어디서도 안 셈
         x = pub["rules"][0]
+        self.assertEqual((x["warn"], x["hold"], x["deals"][0]["name"]), (dict(n=2, limit=1, error=1, last="09:13"), 1, "예시"))
         self.assertEqual((x["n"], x["wins"], x["losses"], x["pct"]), (1, 1, 0, 2.47))
         self.assertEqual([d["open"] for d in x["deals"]], [True, False])
-        self.assertEqual(sec["krlev"]["deals"], [dict(fill=7654, avg=7654, qty=2468), dict(fill=8765, avg=8765, qty=4321)])
-        for hidden in ("4321", "8765", "9999", "12345", "2468", "7654", "13579"):
+        self.assertEqual(sec["kr"]["deals"], [dict(fill=7654, avg=7654, qty=2468, pnl=None), dict(fill=8765, avg=8765, qty=4321, pnl=12345)])
+        for hidden in ("4321", "8765", "9999", "12345", "2468", "7654", "13579", "6,543", "44444", "55555"):
             self.assertNotIn(hidden, raw)
 
     def test_reason_hides_amounts(self):
         self.assertEqual(K.reason("갭 +0.55% < ±1.5%, 안 삼"), "갭 +0.55% < ±1.5%, 안 삼")
         for note in ("진입 전에 이미 손절선(11,865) 밖, 안 삼", "1회 손실 한도 100,000원으로는 1주도 못 삼", "모르는 말 12,345원"):
             self.assertNotRegex(K.reason(note), r"\d,\d|원")
+
+    def test_today_first_even_if_log_is_out_of_order(self):
+        cut = lambda day: f"{day} 15:18:04,002 INFO laoer.krtrade.engine: 000001 청산 기록: 사유 flat, 1,000 → 1,100 × 1주, 손익 +98원 (수수료·세금 2원, 모의)\n"
+        _, pub, _ = self.pack(dict(trades=[], positions=[]), cut("2027-01-20") + "".join(cut(f"2027-01-{d}") for d in range(11, 17)))
+        self.assertEqual((pub["rules"][3]["n"], pub["rules"][3]["deals"][0]["date"]), (7, "2027-01-20"))
+
+    def test_live_mode_is_not_shown(self):
+        _, pub, sec = self.pack(dict(mode="live", trades=[], positions=[]))
+        self.assertEqual((pub["rules"][0].get("n"), sec), (None, {}))
 
     def test_missing_state_is_not_zero(self):
         _, pub, sec = self.pack(None)

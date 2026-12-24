@@ -1,18 +1,20 @@
-"""국장 모의 실험실(krlev·krgap1) 상태를 읽어 대시보드 '단타 실험' 탭에 올린다. 주문 기능 없음, 읽기만.
+"""국장 모의 봇 4개(갭 봇, krlev, krgap1, krsurge) 상태를 읽어 대시보드 '단타 실험' 탭에 올린다. 주문 기능 없음, 읽기만.
 
 py -3 -B docs/dashboard/krlab.py     (예약 dashboard-cards: 10분마다. 등록은 cards-task.ps1, 기록은 state/cards.log)
 
-공개분은 날짜·종목·건수·승패·%·안 산 이유. 체결가·평단가·수량·손익 원은 암호문(secret)에만.
+공개분은 날짜·종목·건수·승패·%·안 산 이유·마지막 기록 시각·경고 횟수. 체결가·평단가·수량·손익 원은 암호문(secret)에만.
 봇의 대시보드 코드(laoer/)를 안 고치는 이유: 고치면 서버 자동 배포가 봇 전부를 재시작한다."""
 import datetime as dt
 import json
+import re
 import sys
-import tomllib
 from pathlib import Path
 
-from maxfee import ROOT, publish
+from maxfee import KST, ROOT, publish
+from monthly import BOTS, KR, budget, logs, sold
 
-RULES = ("krlev", "krgap1")
+RULES = ("kr", "krlev", "krgap1", "krsurge")          # kr = 실전 봇의 모의 장부 (state/)
+SINCE = {b[0]: b[3] for b in BOTS}["kr"]            # 그 앞은 실제 돈·옛 규칙 거래가 섞여 있음
 BRANCH, FILE = "krlab-data", "krlab.json"
 # 안 산 이유 중 가격·금액이 섞일 수 있는 것은 정해 둔 말로만 내보낸다
 REASONS = (("늦음", "늦게 켜졌거나 시세가 없어 안 삼"), ("손절선", "살 때 이미 손절선 밖이라 안 삼"), ("손실 한도", "1회 손실 한도 때문에 안 삼"), ("현금", "현금이 모자라 안 삼"))
@@ -26,29 +28,44 @@ def reason(note):
     return next((text for key, text in REASONS if key in note), "안 삼 (자세한 이유는 봇 알림)")
 
 
-def rule(root, name):
+def trouble(text, today):
+    """오늘 로그의 경고·오류 횟수와 마지막 시각. 글에는 가격이 섞여 있어 안 내보낸다. papertoss 줄은 같은 실패를 봇이 다시 적으므로 뺀다."""
+    got = re.findall(rf"^{today} (\d\d:\d\d):\S+ (WARNING|ERROR) (?!laoer\.daytrade\.papertoss)(.*)", text, re.M)
+    return dict(n=len(got), limit=sum("429" in x for *_, x in got), error=sum(lv == "ERROR" for _, lv, _ in got), last=got[-1][0] if got else None)
+
+
+def rule(root, name, now):
     """(공개, 잠금). 못 읽으면 error 만 (0 으로 꾸미지 않는다)."""
+    d = root / "state" if name == "kr" else root / "state-paper" / name
     try:
-        s = json.loads((root / "state-paper" / name / "krtrade" / "engine.json").read_text(encoding="utf-8"))
-        budget = float(tomllib.loads((root / "paper-lab" / f"{name}.toml").read_text(encoding="utf-8"))["krtrade"]["budget_krw"])
-        # shortcut: 봇이 닫은 거래를 최근 30건만 남긴다. 30건 판정 뒤에도 세야 하면 journal 도 읽어야 함
-        closed = s.get("trades") or []
-        deals = [(t["date"], t["symbol"], False, t["entry"], t["qty"], t["pnl"]) for t in closed] \
+        f = d / "krtrade" / "engine.json"
+        s = json.loads(f.read_text(encoding="utf-8"))
+        if s.get("mode") == "live":
+            return dict(name=name, error="지금은 실전 모드라 모의 기록이 아님"), None
+        if not (d / "krtrade.log").exists():
+            raise FileNotFoundError
+        text = logs(d, "krtrade.log")
+        # shortcut: 장부는 최근 30건, 로그는 90일만 남는다. kr(실전이 섞임)·krsurge(30건이 금방 넘침)만 로그로 센다. 더 길게 세려면 월말 결산 기록을 더해야 함
+        closed = [t for t in sold(text) if name != "kr" or t["date"] >= SINCE] if name in ("kr", "krsurge") else s.get("trades") or []
+        names = {**(s.get("names") or {}), **((s.get("surge") or {}).get("seen") or {})}
+        deals = [(str(t["date"]), t["symbol"], False, t["entry"], t["qty"], t["pnl"]) for t in closed] \
             + [(p["date"], p["symbol"], True, p["entry"], p["qty"], None) for p in s.get("positions") or []]
-        g = s.get("gap") or {}
+        g, pnl = s.get("gap") or {}, sum(t["pnl"] for t in closed)
         public = dict(name=name, error=None, n=len(closed), wins=sum(t["pnl"] > 0 for t in closed), losses=sum(t["pnl"] < 0 for t in closed),
-                      pct=round(sum(t["pnl"] for t in closed) / budget * 100, 2) if closed else None,
+                      pct=round(pnl / budget(root, name, KR) * 100, 2) if closed else None, hold=len(s.get("positions") or []),
+                      seen=dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),      # 봇이 몇 초마다 저장한다
+                      warn=trouble(text, now.astimezone(KST).date()),
                       day=dict(date=g.get("date"), gapPct=g.get("gapPct"), reason=reason(g.get("note"))),
-                      deals=[dict(date=d, symbol=sym, open=opened) for d, sym, opened, *_ in deals[-5:][::-1]])
+                      deals=[dict(date=d, symbol=sym, name=names.get(sym), open=opened) for d, sym, opened, *_ in deals[-5:][::-1]])      # 하루 최대 3번이라 오늘 것은 다 들어감
         # 모의는 한 번에 체결돼 체결가 = 평단가 (봇이 남기는 값도 하나)
-        secret = dict(pnl=sum(t["pnl"] for t in closed), deals=[dict(fill=e, avg=e, qty=q) for *_, e, q, _ in deals[-5:][::-1]])
+        secret = dict(pnl=pnl, deals=[dict(fill=e, avg=e, qty=q, pnl=won) for *_, e, q, won in deals[-5:][::-1]])
         return public, secret
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None
 
 
 def pack(root, now, password, encrypt):
-    got = [rule(root, n) for n in RULES]
+    got = [rule(root, n, now) for n in RULES]
     secret = {p["name"]: s for p, s in got if s}
     doc = dict(at=now.isoformat(timespec="seconds"), rules=[p for p, _ in got])
     doc["secret"] = encrypt(password, json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(4096))

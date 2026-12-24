@@ -40,6 +40,7 @@ BOTS = [                                # (번호, 시장, 화면 이름, 모의
     ("kr", KR, "갭 따라가기 (12/22 16:32부터)", D(2026, 12, 23), None),
     ("krlev", KR, "갭 따라가기, 오르는 날만", D(2026, 12, 22), None),
     ("krgap1", KR, "갭 따라가기, 갭 1%부터", D(2026, 12, 23), None),                       # 12-22 는 장이 열린 뒤에 처음 켬
+    ("krsurge", KR, "급등주 돌파 (거래대금 상위)", D(2026, 12, 24), None),                  # 첫날은 13:05 부터
 ]
 MAIN = ("us", "kr", "kr-before")        # 실전 봇의 모의 장부 (나머지는 모의 실험실)
 PLAYERS = {"player1_trend_vol": "추세·변동성", "player2_macro_uup": "자산배분", "player2_macro_nouup": "자산배분 (달러 없이)",
@@ -74,6 +75,13 @@ def stats(trades, base, before=0.0, miss=0, n=None):
 # ---------- 장부 읽기 ----------
 read = lambda p: json.loads(p.read_text(encoding="utf-8"))
 logs = lambda d, name: "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in sorted(d.glob(name + "*")))      # 날짜별 로그는 90일 남는다
+SOLD = re.compile(r"^(\S+) \S+ INFO laoer\.krtrade\.engine: (\w+) 청산 기록: 사유 \w+, ([\d,]+) → [\d,]+ × (\d+)주, 손익 ([+-]\d+)원 \(수수료·세금 (\d+)원, 모의\)", re.M)
+
+
+def sold(text):
+    """국장 로그의 모의 매도 전부 (실전 줄은 끝이 '실전'이라 빠짐). 장부 engine.json 은 최근 30건만 남기고 모의·실전 표시도 없다."""
+    got = [dict(date=D.fromisoformat(d), symbol=s, entry=int(e.replace(",", "")), qty=int(q), pnl=int(p), cost=int(c)) for d, s, e, q, p, c in SOLD.findall(text)]
+    return sorted(got, key=lambda t: t["date"])       # logs() 는 오늘 파일이 맨 앞에 온다
 
 
 def us_book(d, bot, days):
@@ -94,6 +102,10 @@ def kr_book(d, bot, days):
     if not (k / "engine.json").exists():
         return [], days, 0
     eng, trades, ok = read(k / "engine.json"), [], set()
+    if bot == "krsurge":                        # 갭 메모가 없고 하루 여러 번 사서 30건이 금방 넘친다: 로그로 센다
+        text = logs(d, "krtrade.log")
+        ok = {D.fromisoformat(x) for x in re.findall(r"\[국장·모의\] (\d{4}-\d\d-\d\d) 장 마감 요약", text)}
+        return [(t["date"], float(t["pnl"]), float(t["cost"])) for t in sold(text)], [x for x in days if x not in ok], len(eng.get("positions") or [])
     left, book = list(eng.get("trades") or []), k / "journal.jsonl"
     for line in book.read_text(encoding="utf-8").splitlines() if book.exists() else []:
         r = json.loads(line) if line.strip() else {}
@@ -111,9 +123,11 @@ def kr_book(d, bot, days):
 
 
 def budget(bot_dir, bot, market):
-    lab = bot_dir / "paper-lab" / f"{bot}.toml"
-    c = tomllib.loads((lab if lab.exists() else bot_dir / "config.toml").read_text(encoding="utf-8"))
-    return float(c["krtrade"]["budget_krw"] if market == KR else c["daytrade"]["budget_usd"])
+    part, key = ("krtrade", "budget_krw") if market == KR else ("daytrade", "budget_usd")
+    for p in (bot_dir / "paper-lab" / f"{bot}.toml", bot_dir / "config.toml"):      # 모의 설정에 예산이 없으면 (krsurge) 실전 설정의 모의 예산
+        if p.exists() and key in (c := tomllib.loads(p.read_text(encoding="utf-8")).get(part, {})):
+            return float(c[key])
+    raise KeyError(key)
 
 
 def ro(path):

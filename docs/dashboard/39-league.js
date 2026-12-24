@@ -97,7 +97,7 @@
   }
   // ---- 단타 모의 성적표와 사무실 말풍선. 모의 기록만 읽음: 실전 줄(paper:false)은 세지도 보여 주지도 않음
   const LAB_NAME = { gaporb: '갭 + 첫 60분 돌파', gaptqqq: '갭 + TQQQ 반등', lasthour: '마지막 1시간', regime: '장 상태 따라', retest: '되돌림' };
-  const KRLAB = { krlev: '국장 갭 따라가기, 오르는 날만', krgap1: '국장 갭 따라가기, 갭 1%부터' };
+  const KRLAB = { krlev: '국장 갭 따라가기, 오르는 날만', krgap1: '국장 갭 따라가기, 갭 1%부터', krsurge: '국장 급등주 돌파' };
   let krlab = null, krlabFull = null;   // 국장 모의 실험실 (72-krlab.js 가 채움)
   function scoreRows(L, K, v, kv) {   // v·kv = 잠금 해제한 미장·국장 장부 (잠겨 있으면 null → % 와 승패만)
     const rows = [], tally = xs => { const k = xs.filter(x => x !== null && x !== undefined), wins = k.filter(x => Number(x) > 0).length; return { wins, losses: k.length - wins }; };   // 손익을 모르는 거래는 승패에서 뺌
@@ -124,13 +124,13 @@
       }
     }
     for (const x of (krlab && krlab.rules) || []) {
-      if (x.error) continue;   // 못 읽은 것을 0건으로 꾸미지 않는다 (카드에 표시)
+      if (x.error || x.name === 'kr') continue;   // 못 읽은 것을 0건으로 꾸미지 않는다 (카드에 표시). kr 은 위에서 이미 셈
       const s = kv && krlabFull && krlabFull[x.name];
       rows.push({ name: KRLAB[x.name] || x.name, n: x.n, wins: x.wins, losses: x.losses, pct: x.pct, money: s && x.n ? money(s.pnl, '₩') : '' });
     }
     return rows;
   }
-  function scoreHtml(rows, open, kr = '') {   // kr = 국장 '오르는 날만' 자세히 (72-krlab.js)
+  function scoreHtml(rows, open) {
     const line = r => `<tr${r.n ? '' : ' class="muted"'}><td>${esc(r.name.slice(3))}</td><td class="num mono">${r.n}/30</td>
         <td class="num mono"><span class="${sign(r.pct)}">${r.money || (r.pct === null ? '–' : pct(r.pct, 1))}</span> <small class="muted">${r.money && r.pct !== null ? `${pct(r.pct, 1)} · ` : ''}${res(r)}</small></td></tr>`;
     const part = m => { const g = rows.filter(r => r.name.startsWith(m)); return g.length ? `<tr><th colspan="3" scope="colgroup">${m} ${g.length}개</th></tr>${g.map(line).join('')}` : ''; };
@@ -138,7 +138,7 @@
     return `<section class="card"><h2>모의 규칙 성적표 <span class="pill idle">모의</span></h2>
       <p class="muted" style="margin:0 0 8px;font-size:0.85rem">30건 차면 살릴지 결정해요</p>
       ${rows.length ? `<div class="table-wrap"><table><thead><tr><th>규칙</th><th class="num">건수</th><th class="num">손익</th></tr></thead><tbody>${part('미장')}${part('국장')}</tbody></table></div>`
-      : '<p class="muted" style="margin:0">모의로 도는 규칙 기록이 없어요</p>'}${kr}
+      : '<p class="muted" style="margin:0">모의로 도는 규칙 기록이 없어요</p>'}
       <button type="button" class="ghost" data-dt-fold aria-expanded="${open}" style="margin-top:8px">${open ? '▾' : '▸'} 오늘 판단 · 감시 · 건너뛴 후보 (보유 · 복기 · 토론룸 포함)</button></section>`;
   }
   // ---- 추세·자산배분 반반 (실제 돈): 잠금을 풀었을 때만. 공개 저장소의 card.json 에는 암호문만 있음

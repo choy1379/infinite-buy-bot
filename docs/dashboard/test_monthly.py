@@ -18,7 +18,7 @@ D = dt.date
 DAYS = lambda a, b, off=(): [x for i in range((b - a).days + 1) if (x := a + dt.timedelta(i)).weekday() < 5 and x not in off]
 OPEN = {M.US: DAYS(D(2026, 12, 1), D(2027, 2, 26), [D(2026, 12, 25), D(2027, 1, 1)]), M.KR: DAYS(D(2026, 12, 1), D(2027, 2, 26), [D(2026, 12, 25), D(2026, 12, 31), D(2027, 1, 1)])}
 JAN1, FEB1 = (dt.datetime(2027, m, 1, 8, 20, tzinfo=M.KST) for m in (1, 2))
-LABS_US, LABS_KR = ("gaptqqq", "gaporb", "retest", "lasthour", "regime"), ("krlev", "krgap1")
+LABS_US, LABS_KR = ("gaptqqq", "gaporb", "retest", "lasthour", "regime"), ("krlev", "krgap1", "krsurge")
 
 
 def ustrade(closed, pnl, fees, mode="gap", date=None):
@@ -91,6 +91,9 @@ class Report(Box):
         orb = dict(date="2026-12-23", symbol="010060", qty=6, entry=193900, exit=190700, pnl=-21833, reason="stop")
         self.kr("", [real, orb, mock], [line(real, False), line(orb, True, "orb"), line(mock, True)], skip=[D(2026, 12, 21), D(2026, 12, 22), D(2026, 12, 28)])
         self.kr("krlev", [], [], late=[D(2026, 12, 24)])
+        self.put("paper-lab/krsurge.toml", "[krtrade]\nentry_mode = 'surge'\n")                                  # 예산은 config.toml 것
+        cut = lambda pnl, how: f"2026-12-28 15:18:04,002 INFO laoer.krtrade.engine: 000001 청산 기록: 사유 flat, 10,000 → 9,000 × 1주, 손익 {pnl}원 (수수료·세금 100원, {how})"
+        self.put("state-paper/krsurge/krtrade.log", "\n".join([cut(-1100, "모의")] * 31 + [cut(777, "실전"), "2026-12-28 15:40:01,569 INFO laoer.notify: [모의 알림] [국장·모의] 2026-12-28 장 마감 요약 | 감시 22종목"]))
         self.run_(JAN1)
         r = self.rows("2026-12")
         x = r["us"]["month"]
@@ -102,9 +105,12 @@ class Report(Box):
         x = r["kr"]["month"]
         self.assertEqual((x["n"], x["pnl"], x["fee"], x["pct"], x["miss"]), (1, 9700, 300, .00194, 0))          # 휴장일(12-25, 12-31)은 빠진 날이 아님
         self.assertEqual(r["krlev"]["month"]["miss"], 1)
+        x = r["krsurge"]["month"]
+        self.assertEqual((x["n"], x["pnl"], x["fee"], x["pct"], x["miss"]), (31, -34100, 3100, -.00682, 3))       # 30건이 넘어도 다 셈
+        self.assertEqual(r["krsurge"]["verdict"], "끌 것")
         x = r["player1_trend_vol"]["month"]
         self.assertEqual((x["n"], x["fee"], x["miss"]), (1, 11, 0))
-        self.assertEqual({r[k]["verdict"] for k in r}, {"계속 보기"})
+        self.assertEqual({r[k]["verdict"] for k in r if k != "krsurge"}, {"계속 보기"})
         self.run_(FEB1)
         r = self.rows("2027-01")
         self.assertEqual((r["lasthour"]["month"]["pnl"], r["lasthour"]["total"]["pnl"], r["lasthour"]["total"]["miss"]), (36, 108, 1))
