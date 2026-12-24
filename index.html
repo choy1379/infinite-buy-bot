@@ -2330,8 +2330,9 @@
     const opened = now >= Date.parse(j.nextOpen);
     const spot = Math.max(0, Math.min(100, 50 + t.gap * 250));   // 게이지: 200일선 ±20%, 가운데가 200일선
     const top = Math.max(...m.rank.map(a => Math.abs(m.scores[a])), 1e-9), s = j.slippage;
+    const asof = `<small class="muted" style="white-space:nowrap">${esc(j.signalDay.slice(5).replace('-', '/'))} 종가 기준 · 하루 한 번</small>`;
     return `<div class="cols">
-      <section class="card"><h2>① SOXX 추세 <span class="pill ${t.on ? 'ok' : 'idle'}">${t.on ? '상승 · 보유' : '하락 · SGOV'}</span></h2>
+      <section class="card"><h2>① SOXX 추세 <span class="pill ${t.on ? 'ok' : 'idle'}">${t.on ? '상승 · 보유' : '하락 · SGOV'}</span> ${asof}</h2>
         <p class="lg-big">SOXX, 200일선보다 <b class="${sign(t.gap)}">${Math.abs(t.gap * 100).toFixed(1)}% ${t.gap < 0 ? '아래' : '위'}</b></p>
         <div class="lg-g" data-play="trend" role="img" aria-label="SOXX 는 200일선보다 ${p1(t.gap)}"><i class="dn"></i><i class="mid"></i><i class="up"></i><b style="--x:${spot}%"></b></div>
         <div class="lg-x"><span>하락</span><span>200일선 ±2%</span><span>상승</span></div>
@@ -2339,7 +2340,7 @@
         <details class="more" data-fold="lg-trend"${openAttr('lg-trend')}><summary>자세히</summary><dl class="kv">${row('200일선 대비', `<span class="mono">${p1(t.gap)}</span>${px(0)}`)}${row('20일 변동성', `<span class="mono">${(t.vol20 * 100).toFixed(0)}%</span>`)}
           ${row('상승 전환 기준까지', `<span class="mono">${p1(t.toUp)}</span>${px(t.toUp)}${t.on && t.toUp <= 0 ? ' <small class="muted">이미 위</small>' : ''}`)}${row('하락 전환 기준까지', `<span class="mono">${p1(t.toDown)}</span>${px(t.toDown)}${!t.on && t.toDown >= 0 ? ' <small class="muted">이미 아래</small>' : ''}`)}
           ${row(t.on ? '규칙이 원하는 비중' : '상승 전환 시 비중', goal(t.ifUp))}${row('지금 상태 시작', esc(t.since))}</dl></details></section>
-      <section class="card"><h2>② 4자산 모멘텀 <small class="muted">1·3·6개월 평균 수익률</small></h2>
+      <section class="card"><h2>② 4자산 모멘텀 <small class="muted">1·3·6개월 평균 수익률 ·</small> ${asof}</h2>
         <p class="lg-big">1등 <b>${esc(m.rank[0])}</b> <b class="${sign(m.scores[m.rank[0]])}">${p1(m.scores[m.rank[0]])}</b> · 0% 위 ${m.rank.filter(a => m.scores[a] > 0).length}개</p>
         <table class="lg-m" data-play="macro"><tbody>${m.rank.map((a, i) => `<tr${m.ifToday.includes(a) ? ' class="pick"' : ''}><td>${i + 1}</td><th scope="row">${esc(a)}</th><td><div class="lg-z"><span class="${m.scores[a] > 0 ? 'p' : 'n'}" style="width:${Math.abs(m.scores[a]) / top * 50}%;--i:${i}"></span></div></td><td class="num mono ${sign(m.scores[a])}">${p1(m.scores[a])}</td></tr>`).join('')}<tr class="lg-zx" aria-hidden="true"><td></td><td></td><td><div class="lg-x"><span>← 내림</span><span>0%</span><span>오름 →</span></div></td><td></td></tr></tbody></table>
         <dl class="kv">${row('다음 신호', next(m))}</dl>
