@@ -93,8 +93,8 @@ class KrLabTest(unittest.TestCase):
             pub, sec = json.loads(raw)["btc"], json.loads(seen["plain"])["btcscalp"]
             self.assertEqual((pub["n"], pub["wins"], pub["pct"], pub["today"]), (2, 1, 0.05, dict(date="2027-01-05", n=1, pct=0.3, before=0.44, halt=False)))       # 09:00 앞 거래는 어제
             self.assertEqual((pub["days"], [d["side"] for d in pub["deals"]], pub["off"]), ([dict(date="2027-01-04", n=1, pct=-0.25)], ["숏", "롱"], False))
-            self.assertEqual((sec["pnl"], sec["today"], sec["before"], sec["cost"], sec["deals"][0]["at"]), (0.53, 3.04, 4.44, 1.4, "2027-01-05 09:10:00"))
-            for hidden in ("66666", "66777", "0.019", "3.04", "4.44", "09:10", "1000"):
+            self.assertEqual((sec["pnl"], sec["today"], sec["before"], sec["cost"], sec["deals"][0]["at"], sec["deals"][0]["out"]), (0.53, 3.04, 4.44, 1.4, "2027-01-05 09:10:00", "2027-01-05 09:11:00"))
+            for hidden in ("66666", "66777", "0.019", "3.04", "4.44", "09:10", "09:11", "1000"):
                 self.assertNotIn(hidden, raw)
             (K.BTC / "OFF").touch()
             self.assertTrue(K.btc(now)[0]["off"])
@@ -131,7 +131,9 @@ class KrLabTest(unittest.TestCase):
             pub = json.loads(raw)["flow"]
             self.assertEqual((pub["n"], pub["wins"], pub["pct"], pub["before"]), (1, 1, 0.09, 0.22))
             self.assertEqual(json.loads(seen["plain"])["btcflow"]["pos"]["fill"], 66653.3)
-            for hidden in ("66653", "66666", "55555", "55666", "0.019", "0.018", "999.34", "12.67", "1000", "1798150000"):
+            deal = json.loads(seen["plain"])["btcflow"]["deals"][0]
+            self.assertEqual((deal["at"], deal["out"]), ("2026-12-25 07:06", "2026-12-25 10:00"))
+            for hidden in ("66653", "66666", "55555", "55666", "0.019", "0.018", "999.34", "12.67", "1000", "1798150000", "1798160400", "07:06", "10:00"):
                 self.assertNotIn(hidden, raw)
 
     def test_btclive(self):

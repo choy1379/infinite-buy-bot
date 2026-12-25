@@ -261,7 +261,8 @@
   .gap .days button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
   #dt-btc { min-width: 0; }
   #bc-chart { overflow: hidden; }      /* 차트가 그려 둔 너비가 화면을 밀지 않게 */
-  #bc-warn .notice { margin-bottom: 8px; } #bc-log .ord { grid-template-columns: minmax(0, 1fr) auto; } #bc-log .num { text-align: right; } #bc-log .day { max-width: 560px; }
+  #bc-warn .notice { margin-bottom: 8px; } #bc-log .ord { display: flex; flex-wrap: wrap; gap: 0 10px; } #bc-log .num { text-align: right; margin-left: auto; } #bc-log .day { max-width: 560px; }
+  @media (max-width: 600px) { #bc-log .num br { display: none; } #bc-log .ord .lg-o { white-space: normal; margin-right: 0; } }      /* 좁으면 값이 줄을 바꾸고, 손익이 아래 줄로 내려가면 한 줄로 */
   #bc-nochart:empty { display: none; }
   #bc-src { margin-top: 14px; }
   #dt-btc h3 { font-size: 0.95rem; margin: 14px 0 6px; }
@@ -4886,15 +4887,17 @@
       ...(all ? { n: d.trades.length, wins: d.trades.filter(t => t.pnl > 0).length, pct: pc(d.trades.reduce((a, t) => a + t.pnl, 0)) } : {}),
       ...(d.today ? { today: { ...x.today, date: d.today.day, n: d.today.n } } : {}),
       deals: last.map(t => ({ date: at(kind === 'flow' ? t.c : t.o).slice(0, 10), side: t.side, pct: Math.round(t.pnl / (t.qty * t.buy) * 10000) / 100 })) },
-      { ...q, base: d.base, deals: last.map(t => ({ at: at(t.o), qty: t.qty, fill: t.buy, sell: t.sell, pnl: t.pnl })) }];
+      { ...q, base: d.base, deals: last.map(t => ({ at: at(t.o), out: t.c ? at(t.c) : null, qty: t.qty, fill: t.buy, sell: t.sell, pnl: t.pnl })) }];
   }
   // 봇 하나의 [손익 줄(실시간 손익이 없을 때), 거래 기록, 설명]. x = 공개분, q = 잠금분(잠기면 없음). 하루는 한국 09:00(UTC 자정)부터
   function bcDeals(x, q) {
     if (!x.deals.length) return '<p class="muted">아직 끝난 거래가 없어요</p>';
-    const cell = (k, v) => `<span class="lg-o">${k} <span class="mono">${v}</span></span>`;
+    const cell = (k, v) => `<br><span class="lg-o"><span class="muted">${k}</span> <span class="mono">${v}</span></span>`;
+    // 나온 날이 들어간 날과 같으면 시각만. 옛 자료에 나온 시각이 없으면 값만
+    const when = (t, day) => t ? `${t.slice(0, 10) === day ? '' : `${esc(md(t.slice(0, 10)))} `}${esc(t.slice(11))} · ` : '';
     return `<div class="day">${x.deals.map((d, i) => { const z = q && q.deals[i];
-      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${z ? `${esc(md(z.at.slice(0, 10)))} ${esc(z.at.slice(11))}에 들어감` : esc(md(d.date))}</small>${z ? `<br><span class="lg-o mono">${z.qty.toFixed(3)} BTC</span> ${cell('들어감', usd(z.fill))} ${cell('나옴', usd(z.sell))}` : ''}</span>
-        <span class="num">${z ? `손익 ${bcGain(z.pnl)}<br>` : ''}수익률 ${bcPc(d.pct)}</span></div>`; }).join('')}</div>`;
+      return `<div class="ord"><span><b>${esc(d.side)}</b>${z ? `${cell('들어감', when(z.at) + usd(z.fill))}${cell('나옴', when(z.out, z.at.slice(0, 10)) + usd(z.sell))}${cell('수량', `${z.qty.toFixed(3)} BTC`)}` : ` <small class="muted lg-o">${esc(md(d.date))}</small>`}</span>
+        <span class="num">${z ? `손익 ${bcGain(z.pnl)}<br> ` : ''}수익률 ${bcPc(d.pct)}</span></div>`; }).join('')}</div>`;
   }
   const bcCount = (x, q) => `끝난 거래 ${num(x.n)}건${x.n ? `${q ? ` (${pct(x.pct, 1)})` : ''} · ${num(x.wins)}승 ${num(x.n - x.wins)}패` : ''}`;
   const bcTotal = (x, v) => v != null ? bcGain(v) : x.n ? bcPc(x.pct) : '–';

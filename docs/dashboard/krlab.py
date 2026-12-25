@@ -137,7 +137,7 @@ def btc(now):
                       days=[dict(date=d, n=len(of(d)), pct=share(of(d), "after_cost")) for d in days],
                       deals=[dict(date=at(t["open"])[:10], side=t["side"], pct=round(t["after_cost"] / (t["qty"] * t["entry"]) * 100, 2)) for t in got[-5:][::-1]])
         secret = dict(base=BTC_CASH, pnl=add(got, "after_cost"), today=add(mine, "after_cost"), before=add(mine, "before_cost"), cost=add(mine, "cost"),
-                      deals=[dict(at=at(t["open"]), qty=t["qty"], fill=t["entry"], sell=t["exit"], pnl=round(t["after_cost"], 2)) for t in got[-5:][::-1]])
+                      deals=[dict(at=at(t["open"]), out=at(t["close"]), qty=t["qty"], fill=t["entry"], sell=t["exit"], pnl=round(t["after_cost"], 2)) for t in got[-5:][::-1]])
         return public, secret
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name="btcscalp", error="모의 봇 상태를 못 읽음"), None
@@ -182,7 +182,7 @@ def flow():
             eq += s * q * (out - p["f"]) - q * out * 0.0005
             pos = dict(qty=round(q, 3), fill=p["f"], at=at(p["t"]))
         secret = dict(base=BTCF_CASH, before=round(before, 2), after=round(eq - BTCF_CASH, 2), pos=pos,
-                      deals=[dict(at=at(t["open"]), qty=t["qty"], fill=t["entry"], sell=t["exit"], pnl=round(t["after_cost"], 2)) for t in got[-5:][::-1]])
+                      deals=[dict(at=at(t["open"]), out=at(t["close"]), qty=t["qty"], fill=t["entry"], sell=t["exit"], pnl=round(t["after_cost"], 2)) for t in got[-5:][::-1]])
         return public, secret
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name="btcflow", error="모의 봇 상태를 못 읽음"), None

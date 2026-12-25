@@ -247,7 +247,8 @@
   .gap .days button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
   #dt-btc { min-width: 0; }
   #bc-chart { overflow: hidden; }      /* 차트가 그려 둔 너비가 화면을 밀지 않게 */
-  #bc-warn .notice { margin-bottom: 8px; } #bc-log .ord { grid-template-columns: minmax(0, 1fr) auto; } #bc-log .num { text-align: right; } #bc-log .day { max-width: 560px; }
+  #bc-warn .notice { margin-bottom: 8px; } #bc-log .ord { display: flex; flex-wrap: wrap; gap: 0 10px; } #bc-log .num { text-align: right; margin-left: auto; } #bc-log .day { max-width: 560px; }
+  @media (max-width: 600px) { #bc-log .num br { display: none; } #bc-log .ord .lg-o { white-space: normal; margin-right: 0; } }      /* 좁으면 값이 줄을 바꾸고, 손익이 아래 줄로 내려가면 한 줄로 */
   #bc-nochart:empty { display: none; }
   #bc-src { margin-top: 14px; }
   #dt-btc h3 { font-size: 0.95rem; margin: 14px 0 6px; }
