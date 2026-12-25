@@ -1,4 +1,5 @@
-  // ---- 비트코인 실시간 차트 (모의 세 봇): 가격은 거래소 공개 시세, 화살표·금액은 docs/dashboard/btclive.py 가 주는 암호문(잠금 해제 때만)
+  // ---- 비트코인 카드 한 장 (모의 세 봇): 고른 봇의 손익·차트·거래 기록. 가격은 거래소 공개 시세,
+  //      화살표·실시간 금액은 docs/dashboard/btclive.py 의 암호문(잠금 해제 때만), 잠긴 화면의 %·건수는 krlab.py 가 10분마다 올린 것
   const BC_URL = 'https://moonz.tail2383cb.ts.net/btc';
   const BC_LIB = 'https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js';
   const BC_SRI = 'sha256-x92oB9ZiqVs9JXEZ7TFc7GaeO99ars51xICjkwfyNUA=';   // 비밀번호를 넣는 페이지라 바뀐 파일은 안 씀
@@ -8,7 +9,7 @@
     daily: { name: '1·3·6개월 · 일봉', label: '1·3·6개월', rest: 'https://www.bitstamp.net/api/v2/ohlc/btcusd/?step=86400&limit=365' },
   };
   let bcKind = 'scalp', bcLib = null, bcChart = null, bcSeries = null, bcBars = [], bcSock = null, bcData = null, bcMac = '';
-  let bcPriceAt = 0, bcFeedAt = 0, bcNext = 0, bcNextFeed = 0, bcLoading = false;
+  let bcPriceAt = 0, bcFeedAt = 0, bcNext = 0, bcNextFeed = 0, bcLoading = false, bcLibFail = '';
 
   // 1분·1시간봉 시각은 차트에서 한국 시간으로 보이게 9시간 더함 (라이브러리는 UTC 로만 그림)
   const bcTime = (kind, t) => kind === 'daily' ? new Date(t * 1000).toISOString().slice(0, 10) : Math.floor(t / BC_KINDS[kind].step) * BC_KINDS[kind].step + 32400;
@@ -24,42 +25,116 @@
     }
     return out.sort((a, b) => a.time < b.time ? -1 : a.time > b.time ? 1 : 0);
   }
-  // 손익 칸: 확정 + 지금 값으로 친 보유분 (초단타의 나갈 때 수수료·밀림 0.07% 포함)
-  function bcNumbers(kind, data, price) {
-    const d = data && data[kind];
-    if (!d) return `<p class="muted">${d === undefined && kind === 'flow' ? `${BC_KINDS[kind].label} 거래는 서버 PC 의 btc-live 를 다시 켜면 보여요` : `${BC_KINDS[kind].label} 기록을 못 읽었어요`}</p>`;
-    const gain = v => `<b class="mono ${sign(v)}">${v > 0 ? '+' : ''}${usd(v)}</b>`;
+  const bcGain = v => `<b class="mono ${sign(v)}">${v > 0 ? '+' : ''}${usd(v)}</b>`, bcPc = v => `<b class="mono ${sign(v)}">${pct(v, 1)}</b>`;
+  const bcLine = (...a) => `<p class="muted">${a.filter(Boolean).join(' · ')}</p>`;
+  // 손익 칸(잠금 해제 + 실시간): 확정 + 지금 값으로 친 보유분 (나갈 때 수수료·밀림 0.07% 포함)
+  function bcNumbers(kind, d, price) {
     if (kind === 'daily') {
       const eq = price ? d.cash + d.btc * price : null;
-      return `<p>지금 평가 ${eq === null ? '–' : `<b class="mono">${usd(eq)}</b> (${gain(eq - d.base)})`} <span class="muted">· ${d.btc} BTC + 현금 ${usd(d.cash)}${d.fills.length ? '' : ' · 아직 산 적이 없어 화살표가 없어요'}</span></p>`;
+      return `<p>지금까지 ${eq === null ? '–' : `${bcGain(eq - d.base)} <span class="muted">· 지금 평가 ${usd(eq)}</span>`} <span class="muted">· ${d.btc} BTC + 현금 ${usd(d.cash)}</span></p>`;
     }
-    if (kind === 'flow') {
-      const p = d.pos, s = p && p.side === '롱' ? 1 : -1, known = !p || price;
-      const before = d.before + (p && price ? s * p.qty * (price - p.raw) : 0), after = d.eq - d.base + (p && price ? s * p.qty * (price - p.price) - p.qty * price * 0.0007 : 0);
-      const last = d.trades[d.trades.length - 1];
-      return `<p>지금 방향 <b>${p ? esc(p.side) : '빈손'}</b> <span class="muted">· 지금까지(들고 있는 것 포함) 비용 전</span> ${known ? gain(before) : '–'} <span class="muted">/ 비용 뒤</span> ${known ? gain(after) : '–'}</p>
-        <p class="muted">${p ? `${p.qty.toFixed(3)} BTC, ${usd(p.price)} 에 들어감` : '지금 들고 있는 것 없음'}${last ? ` · 마지막 거래 ${esc(last.side)} ${usd(last.buy)} → ${usd(last.sell)} ${gain(last.pnl)}` : ''}</p>`;
-    }
-    const p = d.pos, open = p && price ? (p.side === '롱' ? 1 : -1) * p.qty * (price - p.price) - p.qty * price * 0.0007 : 0;
-    const last = d.trades[d.trades.length - 1];
-    return `<p>지금까지${p ? '(들고 있는 것 포함)' : ''} ${gain(d.eq - d.base + open)} <span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${gain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${gain(d.today.after)}</p>
-      <p class="muted">${p ? `${esc(p.side)} 보유 중: ${p.qty.toFixed(3)} BTC, ${usd(p.price)} 에 들어감 → 지금 ${gain(open)}` : '지금 들고 있는 것 없음'}${last ? ` · 마지막 거래 ${esc(last.side)} ${usd(last.buy)} → ${usd(last.sell)} ${gain(last.pnl)}` : ''}</p>`;
+    const p = d.pos, s = p && p.side === '롱' ? 1 : -1, open = p && price ? s * p.qty * (price - p.price) - p.qty * price * 0.0007 : 0, known = !p || price;
+    const held = `<p class="muted">${p ? `${esc(p.side)} 보유 중: ${p.qty.toFixed(3)} BTC, ${usd(p.price)} 에 들어감 → 지금 ${price ? bcGain(open) : '–'}` : '지금 들고 있는 것 없음'}</p>`;
+    const all = `지금까지${p ? '(들고 있는 것 포함)' : ''}`, after = known ? bcGain(d.eq - d.base + open) : '–';
+    if (kind === 'flow') return `<p>${all} ${after} <span class="muted">· 비용 전</span> ${known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–'}</p>${held}`;
+    return `<p>${all} ${after} <span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${bcGain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${bcGain(d.today.after)}</p>${held}`;
   }
+  // 10분 간격 자료는 차트와 어긋난다. 잠금 해제 중이면 차트가 받는 실시간 기록으로 건수·최근 거래를 덮어씀 (일봉은 하루 한 번이라 그대로)
+  function bcLive(kind, x, q, d) {
+    if (kind === 'daily' || !d || !x || x.error || d.seen * 1000 < Date.parse(x.seen) - 6e4) return [x, q];
+    const all = d.trades.length < (kind === 'flow' ? 40 : 200), last = d.trades.slice(-5).reverse(), pc = v => Math.round(v / d.base * 10000) / 100;      // 꽉 차면 다 안 온 것이라 건수·승패·%는 올린 것
+    const at = t => new Date(t * 1000 + 32400000).toISOString().slice(0, 19).replace('T', ' ');
+    return [{ ...x, off: d.off, hold: d.pos ? d.pos.side : null, seen: new Date(d.seen * 1000).toISOString(),
+      ...(all ? { n: d.trades.length, wins: d.trades.filter(t => t.pnl > 0).length, pct: pc(d.trades.reduce((a, t) => a + t.pnl, 0)) } : {}),
+      ...(d.today ? { today: { ...x.today, date: d.today.day, n: d.today.n } } : {}),
+      deals: last.map(t => ({ date: at(kind === 'flow' ? t.c : t.o).slice(0, 10), side: t.side, pct: Math.round(t.pnl / (t.qty * t.buy) * 10000) / 100 })) },
+      { ...q, base: d.base, deals: last.map(t => ({ at: at(t.o), qty: t.qty, fill: t.buy, sell: t.sell, pnl: t.pnl })) }];
+  }
+  // 봇 하나의 [손익 줄(실시간 손익이 없을 때), 거래 기록, 설명]. x = 공개분, q = 잠금분(잠기면 없음). 하루는 한국 09:00(UTC 자정)부터
+  function bcDeals(x, q) {
+    if (!x.deals.length) return '<p class="muted">아직 끝난 거래가 없어요</p>';
+    const cell = (k, v) => `<span class="lg-o">${k} <span class="mono">${v}</span></span>`;
+    return `<div class="day">${x.deals.map((d, i) => { const z = q && q.deals[i];
+      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${z ? `${esc(md(z.at.slice(0, 10)))} ${esc(z.at.slice(11))}에 들어감` : esc(md(d.date))}</small>${z ? `<br><span class="lg-o mono">${z.qty.toFixed(3)} BTC</span> ${cell('들어감', usd(z.fill))} ${cell('나옴', usd(z.sell))}` : ''}</span>
+        <span class="num">${z ? `손익 ${bcGain(z.pnl)}<br>` : ''}수익률 ${bcPc(d.pct)}</span></div>`; }).join('')}</div>`;
+  }
+  const bcCount = (x, q) => `끝난 거래 ${num(x.n)}건${x.n ? `${q ? ` (${pct(x.pct, 1)})` : ''} · ${num(x.wins)}승 ${num(x.n - x.wins)}패` : ''}`;
+  const bcTotal = (x, v) => v != null ? bcGain(v) : x.n ? bcPc(x.pct) : '–';
+  const BC_BOTS = {
+    scalp(x, q, now) {
+      const t = x.today.date === new Date(now).toISOString().slice(0, 10) ? x.today : null;
+      return [`<p>지금까지 ${bcTotal(x, q && q.pnl)} <span class="muted">· ${t && t.n ? `오늘 ${num(t.n)}번, 비용 전</span> ${q ? bcGain(q.before) : bcPc(t.before)} <span class="muted">/ 비용 뒤</span> ${q ? bcGain(q.today) : bcPc(t.pct)}` : `${t ? '오늘 끝난 거래 없음' : '오늘 기록이 아직 없어요'}</span>`}</p>${bcLine(x.hold ? `${esc(x.hold)} 보유 중` : '지금 들고 있는 것 없음')}`,
+        bcLine(x.off ? '꺼 둠' : t && t.halt ? '하루 3% 잃어서 쉬는 중' : '', bcCount(x, q), q && `시작 ${usd(q.base)}`) + bcDeals(x, q)
+          + (x.days.length ? `<p class="muted">지난 하루: ${x.days.map(d => `<span class="lg-o">${esc(md(d.date))} ${num(d.n)}번 ${bcPc(d.pct)}</span>`).join(' ')}</p>` : ''),
+        '과거 2주로 확인했을 때 35% 손해였던 규칙이라, 앞으로도 그런지 모의로 지켜보는 중이에요 · 롱은 오르면, 숏은 내리면 버는 거래예요 · 하루는 한국 09:00부터'];
+    },
+    flow(x, q) {   // 공개 %는 끝난 거래만
+      const p = q && q.pos;
+      return [`<p>지금까지 ${bcTotal(x, q && q.after)}${q || x.n ? ` <span class="muted">· 비용 전</span> ${q ? bcGain(q.before) : bcPc(x.before)}` : ''}</p>${bcLine(x.hold ? `${esc(x.hold)} 보유 중${p ? `: ${p.qty.toFixed(3)} BTC, ${usd(p.fill)} 에 들어감` : ''}` : '지금 들고 있는 것 없음')}`,
+        bcLine(x.off ? '꺼 둠' : x.halt ? '하루 5% 잃어서 쉬는 중' : '', bcCount(x, q), q && `시작 ${usd(q.base)}`) + bcDeals(x, q),
+        `거래량이 늘며 사자(또는 팔자)가 쏠리고 값도 같은 쪽이면 따라 타요 · 2020~2026년 과거 확인에서 64% 손해였던 규칙이라 모의로만 봐요 · 롱은 오르면, 숏은 내리면 버는 거래예요${q ? '' : ' · %는 끝난 거래만'}`];
+    },
+    daily(x, q) {   // 하루 한 번(09:01) 판단. 12-25 줄은 설치하며 남긴 것이라 첫 판단은 12-26
+      const last = x.deals[0] && x.deals[0].date === x.day ? x.deals[0].side : '';
+      const line = (d, i) => { const z = q && q.deals[i];
+        return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${esc(md(d.date))}</small>${z ? `<br><span class="lg-o mono">${z.qty.toFixed(3)} BTC</span> <span class="lg-o">체결 값 <span class="mono">${usd(z.fill)}</span></span> <span class="lg-o">수수료 <span class="mono">${usd(z.fee)}</span></span>` : ''}</span><span class="num">그 뒤 ${num(d.target)}%</span></div>`; };
+      return [`<p>지금까지 ${q ? bcGain(q.equity - q.base) : bcPc(x.pct)}${q ? ` <span class="muted">· ${q.btc} BTC + 현금 ${usd(q.cash)}</span>` : ''}</p>`,
+        bcLine(x.day < '2026-12-26' ? '첫 판단 전, 12-26 09:01에 시작' : `${esc(md(x.day))} 판단: ${x.target ? `${num(x.target)}% 들고 있음` : '전부 현금'} · 오른 것 ${num(x.up)}/3 · ${last ? `${esc(last)}함` : '거래 없음'}`)
+          + bcLine(`${num(x.n)}일 기록`, q && `시작 ${usd(q.base)}`, q && `09:00 값 ${usd(q.price)} 기준 ${pct(x.pct, 1)}`, `더 불리하게 체결됐다면 ${q ? usd(q.bad) : bcPc(x.bad)}`)
+          + (x.deals.length ? `<div class="day">${x.deals.map(line).join('')}</div>` : '<p class="muted">아직 산 적이 없어요</p>'),
+        '30·90·180일 전보다 오른 개수만큼(3분의 1씩) 사 두고, 내리면 팔아 현금으로 둬요 (내리는 쪽에 걸지는 않음) · 과거 확인에서 가장 잘된 거래 3번을 빼면 손해라 모의로만 봐요'];
+    },
+  };
+  const BC_DOC = { scalp: ['btc', 'btcscalp'], flow: ['flow', 'btcflow'], daily: ['btcm', 'btcm'] };   // krlab.json 의 공개분·잠금분 이름
+  // 고르지 않은 봇이 멈춰도 보이게 경고는 세 봇 모두
+  function bcWarn(m, live, fail, now) {
+    const at = m ? Date.parse(m.at) : now, out = [m && fail ? `거래 기록 새로 받기 실패 (${fail})` : '', now - at > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : ''];
+    for (const [kind, [key]] of Object.entries(BC_DOC)) {
+      const d = live && live[kind], x = m && m[key] || (kind !== 'daily' && d ? { seen: 0 } : null), name = BC_KINDS[kind].label;      // 올린 자료가 없으면 실시간 기록만으로
+      if (!x) continue;
+      if (x.error) out.push(`${name}: ${x.error}`);
+      else if (kind === 'daily') out.push(x.day < new Date(at - 12e5).toISOString().slice(0, 10) ? `${name}: ${md(x.day)} 뒤로 판단 기록이 없어요. PC 와 예약 작업을 확인하세요` : '');   // 09:00(UTC 자정)에서 20분이 지났는데 그날 줄이 없으면 멈춘 것
+      else {
+        const seen = Math.max(x.seen ? Date.parse(x.seen) : 0, d ? d.seen * 1000 : 0);
+        out.push(!(d ? d.off : x.off) && (d ? now : at) - seen > 6e5 ? `${name}: ${kst(new Date(seen).toISOString())} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : '');
+      }
+    }
+    return out.filter(Boolean);
+  }
+  // 고른 봇의 { 손익, 거래 기록, 설명 }. s·live 는 잠기면 null
+  function bcView(kind, m, s, live, price, fail, now) {
+    const d = live && live[kind], [pub, sec] = BC_DOC[kind];
+    const out = { num: d ? bcNumbers(kind, d, price) : '', log: '', src: '' };
+    const none = t => ({ ...out, log: `<p class="muted">${t}</p>` });
+    if (!m) return none(fail ? `거래 기록을 못 받았어요 (${esc(fail)})` : '거래 기록을 받는 중…');
+    if (!m[pub]) return none('아직 올라온 거래 기록이 없어요');
+    if (m[pub].error) return none('거래 기록을 못 읽었어요');
+    const [x, q] = bcLive(kind, m[pub], s && s[sec], d), [head, log, src] = BC_BOTS[kind](x, q, now), fresh = kind !== 'daily' && d && q;
+    return { ...out, num: out.num || head, log, src: `${src} · ${fresh ? `거래 기록은 매매 몇 초 뒤 반영` : `거래 기록은 ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요`} · 마지막 기록 ${esc(kst(x.seen))}` };
+  }
+  const bcPut = (id, html) => { const e = el(id); if (e.bcHtml !== html) { e.bcHtml = html; e.innerHTML = html; } };   // 1초마다 부르므로 바뀔 때만 다시 그림
   function bcDraw() {
-    const box = el('dt-btc');
-    if (!box.firstChild) return;
-    const price = bcBars.length ? bcBars[bcBars.length - 1].close : 0, open = !!password || DEMO;
-    if (bcSeries) bcSeries.setMarkers(open ? bcMarkers(bcKind, bcData, bcBars.length ? bcBars[0].time : undefined) : []);
-    el('bc-num').innerHTML = !open ? '<p class="muted">매수·매도 화살표와 금액은 무한매수 탭에서 잠금 해제하면 보여요</p>' : bcData ? bcNumbers(bcKind, bcData, price) : '<p class="muted">거래 기록을 받는 중…</p>';
-    const stale = !DEMO && Date.now() - bcPriceAt > 30000, d = bcData && bcKind !== 'daily' && bcData[bcKind];
-    const notes = [!price ? '시세를 받는 중…' : stale ? '⚠ 시세 연결이 끊겼어요. 다시 접속하는 중' : `지금 ${usd(price)}`];
-    if (open && !DEMO && Date.now() - bcFeedAt > 20000) notes.push('⚠ 거래 기록을 못 받고 있어요 (PC 의 btc-live)');
-    if (open && d) notes.push(d.off ? `${BC_KINDS[bcKind].label} 봇은 꺼 둠` : !DEMO && Date.now() / 1000 - d.seen > 600 ? `⚠ ${BC_KINDS[bcKind].label} 봇 기록이 10분 넘게 없어요` : '');
-    el('bc-stat').textContent = notes.filter(Boolean).join(' · ');
+    if (!el('dt-btc').firstChild) return;
+    const now = Date.now(), price = bcBars.length ? bcBars[bcBars.length - 1].close : 0, open = !!password || DEMO, live = open ? bcData : null, demo = DEMO && demoBcDoc();
+    if (bcSeries) bcSeries.setMarkers(bcMarkers(bcKind, live, bcBars.length ? bcBars[0].time : undefined));
+    const doc = demo ? demo.open : krlab;
+    let v;
+    try { v = bcView(bcKind, doc, demo ? demo.money : open ? krlabFull : null, live, price, krFail, now); }
+    catch (e) { v = { num: '', log: '<p class="muted">거래 기록의 형식이 달라요</p>', src: '' }; }
+    let warn;      // 기록 칸이 깨져도 경고는 따로
+    try { warn = bcWarn(doc, live, krFail, now); } catch (e) { warn = ['거래 기록의 형식이 달라 봇이 멈췄는지 확인하지 못했어요']; }
+    bcPut('bc-warn', warn.map(t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`).join(''));
+    bcPut('bc-num', v.num); bcPut('bc-log', v.log);
+    bcPut('bc-src', `${v.src ? `${v.src} · ` : ''}가상 돈이라 실제 주문은 없어요${open ? '' : ' · 매수·매도 화살표와 금액은 무한매수 탭에서 잠금 해제하면 보여요'}`);
+    const notes = [!price ? '시세를 받는 중…' : !DEMO && now - bcPriceAt > 30000 ? '⚠ 시세 연결이 끊겼어요. 다시 접속하는 중' : `지금 ${usd(price)}`];
+    if (open && !DEMO && now - bcFeedAt > 20000) notes.push(bcFeedAt ? '⚠ 실시간 기록을 못 받고 있어요 (PC 의 btc-live)' : '실시간 기록을 받는 중…');
+    else if (live && !live[bcKind]) notes.push('⚠ 실시간 기록을 못 읽었어요');
+    el('bc-stat').textContent = notes.join(' · ');
+    el('bc-nochart').textContent = bcChart ? '' : bcLibFail || '차트를 불러오는 중…';
   }
   function bcShow(bars) {
     bcBars = bars;
-    bcSeries.setData(bars);
+    if (bcSeries) bcSeries.setData(bars);
     bcPriceAt = Date.now();
   }
   async function bcPrices(kind) {
@@ -77,7 +152,7 @@
       const bar = { time: bcTime(kind, k.t / 1000), open: +k.o, high: +k.h, low: +k.l, close: +k.c }, last = bcBars[bcBars.length - 1];
       if (bar.time < last.time) return;
       if (bar.time === last.time) bcBars[bcBars.length - 1] = bar; else bcBars.push(bar);
-      bcSeries.update(bar);
+      if (bcSeries) bcSeries.update(bar);
       bcPriceAt = Date.now();
     };
     sock.onclose = () => { if (bcSock === sock) bcSock = null; };
@@ -85,21 +160,28 @@
   function bcSelect(kind) {
     bcKind = kind; bcBars = []; bcNext = 0;
     if (bcSock) { bcSock.close(); bcSock = null; }
-    bcSeries.setMarkers([]); bcSeries.setData([]);
-    bcChart.applyOptions({ timeScale: { timeVisible: kind !== 'daily' } });
+    if (bcChart) { bcSeries.setMarkers([]); bcSeries.setData([]); bcChart.applyOptions({ timeScale: { timeVisible: kind !== 'daily' } }); }
     for (const b of el('dt-btc').querySelectorAll('button[data-k]')) b.setAttribute('aria-pressed', b.dataset.k === kind);
+    bcDraw();
   }
-  function bcCard() {
-    const box = el('dt-btc'), css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+  function bcCard() {   // 차트 도구가 없어도 거래 기록은 보이게 카드부터
+    const box = el('dt-btc');
     box.innerHTML = `<section class="card"><h2>비트코인 실시간 차트 <span class="pill idle">모의</span></h2>
-      <div class="bc-tabs">${Object.entries(BC_KINDS).map(([k, x]) => `<button type="button" data-k="${k}">${x.name}</button>`).join('')}</div>
-      <p class="muted" id="bc-stat"></p><div id="bc-num"></div><div id="bc-chart" style="height:320px"></div>
-      <p class="src">↑ 빨강 = 산 것, ↓ 파랑 = 판 것 · 화살표와 손익은 매매 몇 초 뒤 반영 (위 카드들은 10분쯤 늦어요) · 초단타·수급 추세는 바이낸스 선물, 일봉은 비트스탬프 값 · 가상 돈이라 실제 주문은 없어요 · 차트: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></p></section>`;
-    bcChart = LightweightCharts.createChart(el('bc-chart'), { autoSize: true, layout: { background: { color: 'transparent' }, textColor: v('--muted') || '#888' },
-      grid: { vertLines: { visible: false }, horzLines: { color: v('--line') || '#8884' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false } });
-    bcSeries = bcChart.addCandlestickSeries({ upColor: '#e5484d', downColor: '#2f6fed', borderVisible: false, wickUpColor: '#e5484d', wickDownColor: '#2f6fed' });
+      <div id="bc-warn"></div><div class="bc-tabs">${Object.entries(BC_KINDS).map(([k, x]) => `<button type="button" data-k="${k}">${x.name}</button>`).join('')}</div>
+      <p class="muted" id="bc-stat"></p><p class="muted" id="bc-nochart"></p><div id="bc-chart"></div>
+      <p class="src">↑ 빨강 = 산 것, ↓ 파랑 = 판 것 · 초단타·수급 추세는 바이낸스 선물, 일봉은 비트스탬프 값 · 차트: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></p>
+      <div id="bc-num"></div>
+      <h3>거래 기록</h3><div id="bc-log"></div><p class="src" id="bc-src"></p></section>`;
     for (const b of box.querySelectorAll('button[data-k]')) b.onclick = () => bcSelect(b.dataset.k);
     bcSelect(bcKind);
+  }
+  function bcMake() {
+    const css = getComputedStyle(document.documentElement), v = n => css.getPropertyValue(n).trim();
+    el('bc-chart').style.height = '320px';
+    bcChart = LightweightCharts.createChart(el('bc-chart'), { autoSize: true, layout: { background: { color: 'transparent' }, textColor: v('--muted') || '#888' },
+      grid: { vertLines: { visible: false }, horzLines: { color: v('--line') || '#8884' } }, rightPriceScale: { borderVisible: false }, timeScale: { borderVisible: false, timeVisible: bcKind !== 'daily' } });
+    bcSeries = bcChart.addCandlestickSeries({ upColor: '#e5484d', downColor: '#2f6fed', borderVisible: false, wickUpColor: '#e5484d', wickDownColor: '#2f6fed' });
+    bcSeries.setData(bcBars);
   }
   function bcLoadLib() {
     return new Promise((ok, fail) => {
@@ -110,13 +192,21 @@
     });
   }
   function demoBc(now, kind) {   // 지어낸 숫자
-    const step = BC_KINDS[kind].step || 60, bars = [...Array(120)].map((_, i) => { const t = now - (119 - i) * step, o = 50000 + Math.sin(i / 9) * 180, c = 50000 + Math.sin((i + 1) / 9) * 180; return { time: bcTime(kind === 'daily' ? 'scalp' : kind, t), open: o, high: Math.max(o, c) + 30, low: Math.min(o, c) - 30, close: c }; });
+    const step = BC_KINDS[kind].step || 86400, bars = [...Array(120)].map((_, i) => { const t = now - (119 - i) * step, o = 50000 + Math.sin(i / 9) * 180, c = 50000 + Math.sin((i + 1) / 9) * 180; return { time: bcTime(kind, t), open: o, high: Math.max(o, c) + 30, low: Math.min(o, c) - 30, close: c }; });
     const data = { scalp: { base: 1000, eq: 996.5, seen: now, off: false, today: { day: new Date(now * 1000).toISOString().slice(0, 10), n: 2, before: 1.2, after: -1.5 }, pos: { side: '숏', t: now - 300, price: 50040, qty: 0.019 },
         trades: [{ o: now - 4800, c: now - 4500, side: '롱', buy: 49900, sell: 50060, qty: 0.019, pnl: 1.6 }, { o: now - 2400, c: now - 2100, side: '숏', buy: 50120, sell: 50230, qty: 0.019, pnl: -3.1 }] },
-      daily: { base: 1000, cash: 1000, btc: 0, fills: [] },
+      daily: { base: 1000, cash: 330, btc: 0.0135, fills: [{ day: bcTime('daily', now - 20 * 86400), side: '매수', price: 49600, qty: 0.0135 }] },
       flow: { base: 1000, eq: 1011.2, seen: now, off: false, before: 14.5, pos: { side: '롱', t: now - 18000, price: 49950, raw: 49940, qty: 0.02 },
         trades: [{ o: now - 260000, c: now - 140000, side: '숏', buy: 50400, sell: 49700, qty: 0.019, pnl: 12.1 }] } };
     return { bars, data };
+  }
+  function demoBcDoc() {   // 지어낸 숫자. 초단타·수급 추세의 건수·거래는 demoBc 로 덮임
+    const now = Date.now(), at = new Date(now).toISOString(), date = at.slice(0, 10), day = n => new Date(now - n * 864e5).toISOString().slice(0, 10);
+    return { open: { at, btc: { name: 'btcscalp', error: null, off: false, n: 2, wins: 1, pct: -0.15, hold: '숏', seen: at, today: { date, n: 2, pct: -0.15, before: 0.12, halt: false }, days: [{ date: day(1), n: 10, pct: -0.2 }], deals: [] },
+        flow: { name: 'btcflow', error: null, off: false, n: 1, wins: 1, pct: 1.21, before: 1.4, hold: '롱', halt: false, seen: at, deals: [] },
+        btcm: { name: 'btcm', error: null, day: date, n: 20, up: 2, target: 67, pct: 0.5, bad: 0.3, seen: at, deals: [{ date: day(20), side: '매수', target: 67 }] } },
+      money: { btcscalp: { base: 1000, deals: [] }, btcflow: { base: 1000, deals: [] },
+        btcm: { base: 1000, equity: 1005, bad: 1003, cash: 330, btc: 0.0135, price: 50000, deals: [{ qty: 0.0135, fill: 49600, fee: 0.33 }] } } };
   }
   async function bcFeed() {
     const box = (await (await fetch(`${BC_URL}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) })).json()).secret, pw = password;
@@ -125,7 +215,6 @@
       const v = await decrypt(pw, box);
       if (password !== pw) return;      // 푸는 동안 다시 잠갔으면 버림
       bcData = v; bcMac = box.mac;
-      renderKrlab();
     }
     bcFeedAt = Date.now();
   }
@@ -133,21 +222,28 @@
     if (!password && !DEMO && bcData) { bcData = null; bcMac = ''; bcFeedAt = 0; bcDraw(); }      // 잠그면 바로 지움
     const box = el('dt-btc');
     if (document.hidden || !box.offsetParent) { if (bcSock) { bcSock.close(); bcSock = null; } return; }
+    if (!box.firstChild) bcCard();
     if (bcLoading) return;
     bcLoading = true;
     try {
-      if (!bcChart) { await (bcLib || (bcLib = bcLoadLib().catch(e => { bcLib = null; throw e; }))); bcCard(); }
+      if (!bcChart) {   // 기다리지 않음: 도구가 안 와도 시세와 거래 기록은 계속
+        if (window.LightweightCharts) {
+          try { bcMake(); } catch (e) { bcChart = bcSeries = null; el('bc-chart').innerHTML = ''; bcLibFail = '차트를 못 그렸어요. 다시 하는 중…'; }
+        }
+        else if (!bcLib) bcLib = bcLoadLib().catch(e => { bcLibFail = `${e.message}. 다시 받는 중…`; setTimeout(() => { bcLib = null; }, 5000); });
+      }
       const now = Date.now();
-      if (DEMO) { const d = demoBc(Math.floor(now / 1000), bcKind); bcData = d.data; bcShow(bcKind === 'daily' ? [] : d.bars); }
+      if (DEMO) { const d = demoBc(Math.floor(now / 1000), bcKind); bcData = d.data; bcShow(d.bars); }
       else {
         // 1분·1시간봉은 웹소켓이 조용할 때만 다시 받고, 일봉은 5초마다
-        if (now >= bcNext && (bcKind === 'daily' || now - bcPriceAt > 15000 || !bcBars.length)) { bcNext = now + 5000; await bcPrices(bcKind).catch(() => {}); }
+        const jobs = [];   // 시세가 막혀도 거래 기록은 안 기다리게 같이
+        if (now >= bcNext && (bcKind === 'daily' || now - bcPriceAt > 15000 || !bcBars.length)) { bcNext = now + 5000; jobs.push(bcPrices(bcKind).catch(() => {})); }
+        if (password && now >= bcNextFeed) { bcNextFeed = now + 2500; jobs.push(bcFeed().then(bcDraw).catch(() => {})); }
+        bcDraw();
+        await Promise.all(jobs);
         bcStream();
-        if (password && now >= bcNextFeed) { bcNextFeed = now + 2500; await bcFeed().catch(() => {}); }
       }
       bcDraw();
-    } catch (e) {
-      if (!bcChart) box.innerHTML = `<section class="card"><h2>비트코인 실시간 차트</h2><p class="muted" style="margin:0">${esc(e.message)}. 다시 받는 중…</p></section>`;
     } finally { bcLoading = false; }
   }
   setInterval(bcTick, 1000);

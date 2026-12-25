@@ -9,11 +9,11 @@ from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
 btc_chart = re.search(r"\n  const BC_URL = .*?(?=\n  function bcShow)", page, re.S).group(0)
-block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  function btcHtml.*?(?=\n  // 비트코인 1·3·6개월 모의)", page, re.S).group(0) + re.search(r"\n  function btcLive.*?(?=\n  function demoBtcf)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
+block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
 
 JS = r"""
 const openAttr = () => ""; const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
-const DEMO = false, num = Number, kst = String, usd = v => (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2); let password = null;
+const DEMO = false, num = Number, kst = t => String(t).slice(0, 10), usd = v => (v < 0 ? '-$' : '$') + Math.abs(v).toFixed(2); let password = null;
 __BLOCK__
 const assert = (ok, why) => { if (!ok) throw new Error(why); };
 const gap = (symbol, r) => ({ symbol, r, date: '2000-01-03', basis: { entryMode: 'gap' } });
@@ -131,48 +131,59 @@ assert(!holdHtml(held, 'p', '2000-01-03').includes('잠금 해제') && holdHtml(
 password = null; renderLeague();
 assert(lgHoldFull === null && !/[$]|1,234|현재가/.test(box.innerHTML) && box.innerHTML.includes('잠금 해제') && !box.innerHTML.includes('REALMARK'), '잠긴 보유 칸: ' + box.innerHTML);
 assert(holdHtml(held, 'p', '2000-01-04').includes('날짜가 달라요') && !holdHtml(held, 'p', '2000-01-03').includes('날짜가 달라요'), '날짜 어긋남 표시');
-// 비트코인 초단타: 잠그면 금액·가격·수량이 없고, 꺼 둠·멈춤·쉬는 중을 구별
-const bAt = '2000-01-04T10:00:00Z', bM = x => ({ at: bAt, btc: { name: 'btcscalp', error: null, off: false, n: 3, wins: 1, pct: -0.7, hold: null, seen: bAt, today: { date: '2000-01-04', n: 2, pct: -0.5, before: -0.22, halt: false }, days: [{ date: '2000-01-03', n: 1, pct: -0.2 }], deals: [{ date: '2000-01-04', side: '숏', pct: -0.34 }], ...x } });
-const bS = { btcscalp: { base: 1000, pnl: -7.77, today: -5.55, before: -2.22, cost: 3.33, deals: [{ at: '2000-01-04 18:30:15', qty: 0.019, fill: 66666, sell: 66888, pnl: -4.44 }] } }, bH = (x, s = null) => btcHtml(bM(x), s, '', Date.parse(bAt));
-assert(['-$7.77', '-$5.55', '-$2.22', '$3.33', '$66666.00', '$66888.00', '0.019 BTC', '18:30:15', '지금 $992.23', '1승 2패'].every(t => bH({}, bS).includes(t)), '비트코인 펼친 칸: ' + bH({}, bS));
-assert(!/[$]|66666|0\.019|18:30/.test(bH({})) && ['2번 거래', '-0.70%', '-0.34%', '2000-01-03 1번', '0.28%', '잠금 해제하면'].every(t => bH({}).includes(t)), '잠긴 비트코인 카드: ' + bH({}));
-assert(bH({ off: true, seen: '2000-01-01T00:00:00Z' }).includes('꺼 둠') && !bH({ off: true, seen: '2000-01-01T00:00:00Z' }).includes('꺼졌는지') && bH({ seen: '2000-01-04T09:00:00Z' }).includes('꺼졌는지 확인'), '비트코인 봇 꺼짐 표시');
-assert(bH({ today: { date: '2000-01-04', n: 2, pct: -3.1, before: 0, halt: true } }).includes('쉬는 중') && bH({ today: { date: '2000-01-03', n: 2 } }).includes('오늘 기록이 아직') && btcHtml({ at: bAt }, null, '', 0).includes('아직 올라온 기록이 없') && bH({ error: '못 읽음' }).includes('못 읽음'), '비트코인 오늘 칸');
-// 비트코인 1·3·6개월: 잠그면 금액·가격·수량이 없고, 첫 판단 전·멈춤을 구별
+// 비트코인 카드: 고른 봇의 손익·거래 기록. 잠그면 금액·가격·수량이 없고 %만
+const bView = (kind, m, s = null, live = null, price = 0, now = m && m.at, fail = '') => ({ ...bcView(kind, m, s, live, price, fail, Date.parse(now)), warn: bcWarn(m, live, fail, Date.parse(now)) }), bAll = v => v.warn.join() + v.num + v.log + v.src;
+const bAt = '2027-01-04T10:00:00Z', bM = x => ({ at: bAt, btc: { name: 'btcscalp', error: null, off: false, n: 3, wins: 1, pct: -0.7, hold: null, seen: bAt, today: { date: '2027-01-04', n: 2, pct: -0.5, before: -0.22, halt: false }, days: [{ date: '2027-01-03', n: 1, pct: -0.2 }], deals: [{ date: '2027-01-04', side: '숏', pct: -0.34 }], ...x } });
+const bS = { btcscalp: { base: 1000, pnl: -7.77, today: -5.55, before: -2.22, cost: 3.33, deals: [{ at: '2027-01-04 18:30:15', qty: 0.019, fill: 66666, sell: 66888, pnl: -4.44 }] } }, bH = (x, s) => bAll(bView('scalp', bM(x), s));
+assert(['-$7.77', '-$5.55', '-$2.22', '$66666.00', '$66888.00', '0.019 BTC', '18:30:15', '시작 $1000.00', '1승 2패'].every(t => bH({}, bS).includes(t)), '초단타 기록: ' + bH({}, bS));
+assert(!/[$]|66666|0\.019|18:30/.test(bH({})) && ['오늘 2번', '-0.70%', '-0.34%', '2027-01-03 1번', '3건'].every(t => bH({}).includes(t)), '잠긴 초단타: ' + bH({}));
+assert(bH({ off: true, seen: '2027-01-01T00:00:00Z' }).includes('꺼 둠') && !bH({ off: true, seen: '2027-01-01T00:00:00Z' }).includes('꺼졌는지') && bH({ seen: '2027-01-04T09:00:00Z' }).includes('꺼졌는지 확인'), '초단타 꺼짐 표시');
+assert(bH({ today: { date: '2027-01-04', n: 2, pct: -3.1, before: 0, halt: true } }).includes('쉬는 중') && bH({ today: { date: '2027-01-03', n: 2 } }).includes('오늘 기록이 아직') && bAll(bView('scalp', { at: bAt })).includes('아직 올라온') && bH({ error: '못 읽음' }).includes('초단타: 못 읽음'), '초단타 오늘 칸');
+assert(bView('scalp', null, null, null, 0, bAt, 'HTTP 500').log.includes('HTTP 500') && bView('scalp', null, null, null, 0, bAt).log.includes('받는 중'), '기록을 못 받음');
+// 1·3·6개월: 첫 판단 전·멈춤을 구별
 const mAt = '2027-01-06T01:00:00Z', mX = x => ({ name: 'btcm', error: null, day: '2027-01-06', n: 13, up: 2, target: 67, pct: 1.23, bad: 1.21, seen: mAt, deals: [{ date: '2027-01-05', side: '매수', target: 67 }], ...x });
-const mS = { btcm: { base: 1000, equity: 1012.34, bad: 1012.14, cash: 333.21, btc: 0.01354, price: 49199.68, deals: [{ qty: 0.01354, fill: 49209.52, fee: 0.33 }] } }, mH = (x, s = null, at = mAt) => btcmHtml({ at, btcm: mX(x) }, s, '', Date.parse(at));
-assert(['+$12.34', '$1000.00', '$1012.34', '$333.21', '$49209.52', '0.01354 BTC', '67% 들고 있음', '2/3', '거래 없음', '13일 기록'].every(t => mH({}, mS).includes(t)), '1·3·6개월 펼친 칸: ' + mH({}, mS));
-assert(!/[$]|49209|0\.01354|1012|333/.test(mH({})) && ['1.23%', '1.21%', '잠금 해제하면'].every(t => mH({}).includes(t)) && !mH({}).includes('판단 기록이 없어요'), '잠긴 1·3·6개월 카드: ' + mH({}));
+const mS = { btcm: { base: 1000, equity: 1012.34, bad: 1012.14, cash: 333.21, btc: 0.01354, price: 49199.68, deals: [{ qty: 0.01354, fill: 49209.52, fee: 0.33 }] } }, mH = (x, s, at = mAt) => bAll(bView('daily', { at, btcm: mX(x) }, s));
+assert(['+$12.34', '$1000.00', '$1012.14', '$333.21', '$49209.52', '0.014 BTC', '67% 들고 있음', '2/3', '거래 없음', '13일 기록'].every(t => mH({}, mS).includes(t)), '1·3·6개월 기록: ' + mH({}, mS));
+assert(!/[$]|49209|0\.014|1012|333/.test(mH({})) && ['1.23%', '1.21%'].every(t => mH({}).includes(t)) && !mH({}).includes('판단 기록이 없어요'), '잠긴 1·3·6개월: ' + mH({}));
 const first = mH({ day: '2026-12-25', target: 0, deals: [] }, null, '2026-12-25T05:00:00Z');
 assert(first.includes('12-26 09:01') && !first.includes('전부 현금') && !first.includes('판단 기록이 없어요'), '첫 판단 전: ' + first);
-assert(mH({ day: '2027-01-05' }).includes('판단 기록이 없어요') && !mH({ day: '2027-01-05' }, null, '2027-01-06T00:10:00Z').includes('판단 기록이 없어요') && mH({ target: 0 }).includes('전부 현금'), '1·3·6개월 멈춤');
-assert(btcmHtml({ at: mAt }, null, '', 0).includes('아직 올라온 기록이 없') && mH({ error: '못 읽음' }).includes('못 읽음'), '1·3·6개월 옛 자료·오류');
+assert(mH({ day: '2027-01-05' }).includes('판단 기록이 없어요') && !mH({ day: '2027-01-05' }, null, '2027-01-06T00:10:00Z').includes('판단 기록이 없어요') && mH({ target: 0 }).includes('전부 현금') && mH({ error: '못 읽음' }).includes('1·3·6개월: 못 읽음'), '1·3·6개월 멈춤');
+// 고르지 않은 봇의 멈춤도 보임
+{ const w = bView('scalp', { ...bM({}), flow: { error: null, off: false, seen: '2027-01-04T09:00:00Z' }, btcm: mX({ day: '2027-01-02' }) }).warn;
+  assert(w.length === 2 && w[0].startsWith('수급 추세:') && w[1].startsWith('1·3·6개월:'), '다른 봇 경고: ' + w); }
 // 비트코인 차트: 화살표는 봉 시각순, 봉보다 오래된 거래는 뺌, 기록이 없으면 0개
 const bcT = 1798160400, bcD = { scalp: { base: 1000, eq: 990, today: { n: 2, before: 1, after: -2 }, pos: { side: '숏', t: bcT + 600, price: 50000, qty: 0.019 },
   trades: [{ o: bcT - 7200, c: bcT - 7100, side: '롱', buy: 1, sell: 2, qty: 1, pnl: 1 }, { o: bcT + 61, c: bcT + 300, side: '롱', buy: 49000, sell: 49100, qty: 0.019, pnl: 1.5 }] }, daily: { base: 1000, cash: 1000, btc: 0, fills: [] } };
 const bcM = bcMarkers('scalp', bcD, bcTime('scalp', bcT));
 assert(bcM.map(m => m.text).join() === '롱,정리,숏 보유' && bcM.map(m => m.shape).join() === 'arrowUp,arrowDown,arrowDown' && bcM[0].time === bcTime('scalp', bcT + 60), '차트 화살표: ' + JSON.stringify(bcM));
 assert(bcMarkers('scalp', null, 0).length === 0 && bcMarkers('daily', bcD, '2027-01-01').length === 0 && bcMarkers('scalp', bcD, undefined).length === 0, '빈 화살표');
-assert(['-$10.00', '2번', '숏 보유 중', '$49100.00'].every(t => bcNumbers('scalp', bcD, 0).includes(t)) && bcNumbers('daily', bcD, 49000).includes('아직 산 적이 없어') && bcNumbers('scalp', {}, 1).includes('못 읽었어요'), '차트 손익: ' + bcNumbers('scalp', bcD, 0));
-// 수급 추세(1시간봉): 화살표는 그 시간 봉에, 들고 있는 것까지 비용 전후. 옛 서버(flow 없음)는 안내
+assert(['-$10.6', '2번', '숏 보유 중', '$50000.00'].every(t => bcNumbers('scalp', bcD.scalp, 50000).includes(t)) && bcNumbers('daily', bcD.daily, 49000).includes('$1000.00') && bcNumbers('daily', bcD.daily, 0).includes('–'), '차트 손익: ' + bcNumbers('scalp', bcD.scalp, 0));
+// 수급 추세(1시간봉): 화살표는 그 시간 봉에, 들고 있는 것까지 비용 전후
 const bcF = { flow: { base: 1000, eq: 999, before: 10, pos: { side: '롱', t: bcT + 3700, price: 50010, raw: 50000, qty: 0.02 }, trades: [{ o: bcT - 100, c: bcT + 3700, side: '숏', buy: 1, sell: 2, qty: 1, pnl: 1 }] } };
 const bcFm = bcMarkers('flow', bcF, bcTime('flow', bcT - 3600));
 assert(bcFm.map(m => m.text).join() === '숏,정리,롱 보유' && bcFm[0].time === bcTime('flow', bcT - 3600) && bcFm[2].time === bcTime('flow', bcT + 3600), '수급 화살표: ' + JSON.stringify(bcFm));
-assert(['<b>롱</b>', '+$20.00', '+$8.09'].every(t => bcNumbers('flow', bcF, 50500).includes(t)) && bcNumbers('flow', {}, 1).includes('다시 켜면') && bcNumbers('flow', { flow: null }, 1).includes('못 읽었어요'), '수급 손익: ' + bcNumbers('flow', bcF, 50500));
-// 수급 카드: 잠기면 금액·산 값 없음, 방향은 보임
+assert(['롱 보유 중', '+$20.00', '+$8.09'].every(t => bcNumbers('flow', bcF.flow, 50500).includes(t)), '수급 손익: ' + bcNumbers('flow', bcF.flow, 50500));
 { const x = { name: 'btcflow', error: null, off: false, n: 1, wins: 1, pct: 0.1, before: 0.2, hold: '숏', halt: false, seen: '2027-01-05T00:00:00Z', deals: [{ date: '2027-01-05', side: '롱', pct: 0.1 }] }, m = { at: x.seen, flow: x };
-  const shut = btcfHtml(m, null, '', Date.parse(x.seen)), opened = btcfHtml(m, { btcflow: { base: 1000, before: 3, after: 2, pos: { qty: 0.02, fill: 50010, at: '2027-01-05 09:00' }, deals: [] } }, '', Date.parse(x.seen));
-  assert(shut.includes('숏') && !/\$[0-9]/.test(shut) && opened.includes('$50010.00'), '수급 카드: ' + shut); }
-// 초단타 카드: 잠금 해제 중엔 차트와 같은 실시간 기록으로, 잠겨 있으면 안 바꿈
-{ const m = { at: '2027-01-05T00:00:00Z', btc: { error: null, seen: new Date(bcT * 1000).toISOString(), n: 0, wins: 0, today: { halt: false }, days: [], deals: [] } }, live = { ...bcD.scalp, seen: bcT + 700, off: false, today: { day: '2027-01-05', n: 2, before: 1, after: -2 } };
-  const [mm, ss] = btcLive(m, { btcscalp: { base: 1000 } }, live), h = btcHtml(mm, ss, '', Date.parse(m.at));
-  assert(mm.btc.n === 2 && mm.btc.hold === '숏' && ss.btcscalp.deals[0].fill === 49000 && ['0.019 BTC', '$50000.00', '$49000.00'].every(v => h.includes(v)), '실시간 카드: ' + h);
-  assert(btcLive(m, null, live)[0] === m && btcLive(m, { btcscalp: {} }, null)[0] === m, '잠긴 카드는 그대로'); }
+  const shut = bAll(bView('flow', m)), opened = bAll(bView('flow', m, { btcflow: { base: 1000, before: 3, after: 2, pos: { qty: 0.02, fill: 50010, at: '2027-01-05 09:00' }, deals: [] } }));
+  assert(shut.includes('숏 보유 중') && !/\$[0-9]/.test(shut) && opened.includes('$50010.00'), '수급 기록: ' + shut); }
+// 잠금 해제 중엔 거래 기록도 실시간. 손익은 한 번만 나오고, 올린 자료가 오래돼도 실시간이 살아 있으면 멈춤 경고 없음
+{ const m = { at: '2026-12-25T01:20:00Z', btc: { error: null, seen: new Date(bcT * 1000).toISOString(), n: 0, wins: 0, pct: 0, today: { halt: false }, days: [], deals: [] } }, live = { scalp: { ...bcD.scalp, seen: bcT + 700, off: false, today: { day: '2026-12-25', n: 2, before: 1, after: -2 } } };
+  const v = bView('scalp', m, { btcscalp: { base: 1000, deals: [] } }, live, 50000, new Date((bcT + 710) * 1000).toISOString());
+  assert(v.log.includes('2건') && v.log.includes('2승 0패') && v.log.includes('$49000.00') && !v.log.includes('지금까지') && v.num.includes('$50000.00') && !v.warn.some(t => t.includes('꺼졌는지')) && v.src.includes('몇 초 뒤'), '실시간 기록: ' + bAll(v));
+  assert(bView('scalp', m, { btcscalp: { base: 1000, deals: [] } }, live, 50000, new Date((bcT + 1400) * 1000).toISOString()).warn.some(t => t.includes('초단타')), '실시간 기록 멈춤');
+  assert(bView('scalp', m, null, live, 50000).log.includes('$49000.00') && !bAll(bView('scalp', m)).includes('$'), '10분 자료를 풀기 전에도 실시간 기록'); }
 // 잠그면 화살표 0개·금액 없음
 { const els = {}, seen = []; el = id => els[id] || (els[id] = { firstChild: 1 });
-  bcSeries = { setMarkers: m => seen.push(m.length) }; bcBars = [{ time: bcTime('scalp', bcT), close: 50000 }]; bcData = bcD;
-  password = 'x'; bcDraw(); password = null; bcDraw();
-  assert(seen.join() === '3,0' && !els['bc-num'].innerHTML.includes('$') && els['bc-num'].innerHTML.includes('잠금 해제'), '잠긴 차트: ' + seen + els['bc-num'].innerHTML); }
+  bcSeries = { setMarkers: m => seen.push(m.length) }; bcBars = [{ time: bcTime('scalp', bcT), close: 50000 }]; bcData = { ...bcD, scalp: { ...bcD.scalp, seen: bcT } }; krlab = bM({}); krlabFull = bS;
+  const text = () => Object.values(els).map(e => (e.innerHTML || '') + (e.textContent || '')).join().replace('지금 $50000.00', '');
+  password = 'x'; bcDraw(); assert(text().includes('$66666.00') && text().includes('-$10.6'), '잠금을 풀어도 기록이 안 나옴: ' + text());
+  password = null; bcDraw();
+  assert(seen.join() === '3,0' && !/[$]|66666|0\.019/.test(text()) && text().includes('잠금 해제') && text().includes('-0.34%'), '잠긴 카드: ' + seen + text());
+  krlab = { ...bM({ seen: '2027-01-04T09:00:00Z' }), btcm: mX({ day: '2027-01-01', deals: null }) }; bcKind = 'daily'; bcDraw();
+  assert(els['bc-log'].innerHTML.includes('형식이 달라요') && els['bc-warn'].innerHTML.includes('초단타:') && els['bc-warn'].innerHTML.includes('1·3·6개월:'), '기록이 깨져도 경고: ' + text());
+  krlab = bM({}); bcKind = 'scalp';
+  assert(bcWarn(null, { scalp: { seen: bcT, off: false }, flow: { seen: bcT + 1400, off: false } }, 'x', (bcT + 1410) * 1000).join().startsWith('초단타:'), '올린 자료가 없어도 멈춤 경고');
+  bcSeries = null; bcBars = []; bcDraw(); assert(els['bc-log'].innerHTML.includes('-0.34%') && els['bc-nochart'].textContent, '차트·시세가 없어도 거래 기록'); }
 console.log('ok');
 """.replace("__BLOCK__", block + btc_chart)
 
