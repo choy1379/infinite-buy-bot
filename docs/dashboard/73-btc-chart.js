@@ -92,15 +92,15 @@
   function bcPair(out, m, s, live, price, now) {
     const x = m.btcr, two = (a, b) => `<div class="bc-two"><div><h4>지금 초단타</h4>${a}</div><div><h4>반대로</h4>${b}</div></div>`;
     if (!x) return out;
-    let num = '', log = '<p class="muted">반대 모의를 못 읽었어요</p>';
+    let top = '', log = '<p class="muted">반대 모의를 못 읽었어요</p>';
     if (!x.error) try {      // 반대쪽이 깨져도 원본 칸은 남김
       const d = live && live.rev, [y, q] = bcLive('scalp', x, s && s.btcrev, d), [head, deals] = BC_BOTS.scalp(y, q, now);
-      num = d ? bcNumbers('scalp', d, price) : head;
+      top = d ? bcNumbers('scalp', d, price) : head;
       const left = d && d.waiting != null ? d.waiting : x.waiting;
       const skipped = d && d.skipped != null ? d.skipped : x.skipped;
       log = deals + (left ? `<p class="muted">${num(left)}건은 아직 계산 전</p>` : '') + (skipped ? `<p class="muted">들고 있는 중에 온 신호 ${num(skipped)}번은 건너뜀</p>` : '');
-    } catch (e) { num = ''; log = '<p class="muted">반대 모의를 못 읽었어요</p>'; }
-    return { ...out, num: two(out.num, num), log: two(out.log, log),
+    } catch (e) { top = ''; log = '<p class="muted">반대 모의를 못 읽었어요</p>'; }
+    return { ...out, num: two(out.num, top), log: two(out.log, log),
       src: `반대로: 지금 초단타가 들어가는 순간 반대쪽으로 들어가고, +0.4% 익절 · -0.2% 손절 · 10분 정리는 자기 자리에서 따로 해요. 들고 있거나 쉬는 1분에 온 신호는 건너뜀 · 수수료·밀림 똑같이 · '채움'은 이 규칙을 만들기 전 거래를 지난 시세로 계산한 것 · ${out.src}` };
   }
   // 고르지 않은 봇이 멈춰도 보이게 경고는 세 봇 모두

@@ -151,9 +151,9 @@ assert(bView('scalp', null, null, null, 0, bAt, 'HTTP 500').log.includes('HTTP 5
 { const row = out => bcDeals({ deals: [{ date: '2027-01-04', side: '롱', pct: 1 }] }, { deals: [{ at: '2027-01-02 23:10', out, qty: 1, fill: 5, sell: 6, pnl: 1 }] });
   assert(row('2027-01-04 01:20').includes('2027-01-04 01:20 · $6.00') && row('2027-01-02 23:50').includes('>23:50 · $6.00') && row().includes('>$6.00') && !/undefined|null|NaN/.test(row() + row(null)), '나온 시각: ' + row()); }
 // 초단타 바로 옆에 반대 칸. 채움 표시, 잠그면 금액 없음
-{ const x = { ...bM({}).btc, name: 'btcrev', n: 7, wins: 3, waiting: 0, deals: [{ date: '2027-01-04', side: '롱', pct: 0.12, filled: true }] }, m = { ...bM({}), btcr: x };
+{ const x = { ...bM({}).btc, name: 'btcrev', n: 7, wins: 3, waiting: 2, skipped: 3, deals: [{ date: '2027-01-04', side: '롱', pct: 0.12, filled: true }] }, m = { ...bM({}), btcr: x };
   const shut = bAll(bView('scalp', m)), opened = bAll(bView('scalp', m, { ...bS, btcrev: { base: 1000, pnl: 8.88, gross: 9.99, today: 1.11, before: 2.22, cost: 1, deals: [{ at: '2027-01-04 18:30:15', out: '2027-01-04 18:41:22', qty: 0.019, fill: 55555, sell: 55777, pnl: 4.21 }] } }));
-  assert(['지금 초단타', '반대로', '채움', '7건', '3승 4패', '-0.34%', '0.12%'].every(t => shut.includes(t)) && !/55555|[$]/.test(shut), '잠긴 반대: ' + shut);
+  assert(['지금 초단타', '반대로', '채움', '2건은 아직 계산 전', '신호 3번은 건너뜀', '7건', '3승 4패', '-0.34%', '0.12%'].every(t => shut.includes(t)) && !/55555|[$]/.test(shut), '잠긴 반대: ' + shut);
   assert(['+$8.88', '+$9.99', '$55555.00', '+$4.21', '-$7.77'].every(t => opened.includes(t)), '반대 기록: ' + opened);
   assert(bAll(bView('scalp', { ...bM({}), btcr: { error: '못 읽음' } })).includes('반대 모의를 못 읽었어요') && !bAll(bView('scalp', bM({}))).includes('<h4>'), '반대 없음');
   const old = { base: 1000, eq: 990, today: { n: 2, before: 1, after: -2 }, pos: { side: '숏', t: 1798161000, price: 50000, qty: 0.019 } }, om = bM({}); delete om.btc.before;      // 옛 코드가 올린 자료
