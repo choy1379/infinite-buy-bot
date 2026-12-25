@@ -1,4 +1,5 @@
-"""비트코인 모의 세 봇의 거래를 암호문으로만 내주는 작은 서버. 읽기만, 주문 기능 없음.
+"""비트코인 모의 세 봇의 거래를 암호문으로만 내주는 작은 서버. 주문 기능 없음. 봇 기록은 읽기만 하고,
+반대 모의는 바이낸스 공개 체결로 계산해 C:\\mode\\btc-reverse\\rev.json 에 남긴다.
 
 py -3 -B docs\\dashboard\\btclive.py     (예약 btc-live: btclive-task.ps1, 기록은 state/btclive.log)
 
