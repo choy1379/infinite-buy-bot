@@ -51,16 +51,17 @@
       !x.off && Date.parse(m.at) - Date.parse(x.seen) > 6e5 ? `초단타: ${kst(x.seen)} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : ''].filter(Boolean).map(bad).join('');
     const did = (t && t.n ? `${num(t.n)}번 거래<small>${q ? gain(q.today) : pc(t.pct)}</small>` : t ? '아직 끝난 거래 없음' : '<span class="muted">오늘 기록이 아직 없어요</span>')
       + (x.off ? '<small>꺼 둠</small>' : x.hold ? `<small>${esc(x.hold)} 보유 중</small>` : t && t.halt ? '<small>하루 3% 잃어서 쉬는 중</small>' : '');
-    const total = `${x.n ? q ? gain(q.pnl) : pc(x.pct) : '<span class="muted">–</span>'}<small>${num(x.n)}건${x.n ? `${q ? ` · ${pct(x.pct, 1)}` : ''} · ${num(x.wins)}승 ${num(x.n - x.wins)}패` : ''}</small>${q ? `<small><span class="lg-o">시작 ${usd(q.base)}</span> <span class="lg-o">지금 ${usd(q.base + q.pnl)}</span></small>` : ''}`;
+    const total = `${x.n ? q ? gain(q.pnl) : pc(x.pct) : '<span class="muted">–</span>'}<small>${q && q.pos ? '끝난 거래만 · ' : ''}${num(x.n)}건${x.n ? `${q ? ` · ${pct(x.pct, 1)}` : ''} · ${num(x.wins)}승 ${num(x.n - x.wins)}패` : ''}</small>${q ? `<small><span class="lg-o">시작 ${usd(q.base)}</span> <span class="lg-o">지금 ${usd(q.base + q.pnl)}</span></small>` : ''}`;
     const line = (d, i) => { const z = q && q.deals[i], cell = (k, v) => `<span class="lg-o">${k} <span class="mono">${v}</span></span>`;
-      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${esc(md(d.date))}${z ? ` ${esc(z.at.slice(11))}` : ''}</small>${z ? `<br><span class="lg-o mono">${z.qty} BTC</span> ${cell('들어감', usd(z.fill))} ${cell('나옴', usd(z.sell))}` : ''}</span>
+      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${esc(md(d.date))}${z ? ` ${esc(z.at.slice(11))}` : ''}</small>${z ? `<br><span class="lg-o mono">${z.qty.toFixed(3)} BTC</span> ${cell('들어감', usd(z.fill))} ${cell('나옴', usd(z.sell))}` : ''}</span>
         <span class="num">${z ? `손익 <b class="mono">${gain(z.pnl)}</b><br>` : ''}수익률 <span class="mono">${pc(d.pct)}</span></span></div>`; };
-    const box = `${x.deals.length ? `<div class="day">${x.deals.map(line).join('')}</div>` : '<p class="muted">아직 끝난 거래가 없어요</p>'}
+    const p = q && q.pos;
+    const box = `${p ? `<p class="muted">지금 ${esc(p.side)}: <span class="mono">${p.qty.toFixed(3)} BTC</span>, <span class="mono">${usd(p.price)}</span> 에 들어감</p>` : ''}${x.deals.length ? `<div class="day">${x.deals.map(line).join('')}</div>` : '<p class="muted">아직 끝난 거래가 없어요</p>'}
       <p class="muted">${t && t.n ? `오늘 비용 전 ${q ? gain(q.before) : pc(t.before)}, 수수료·밀림 ${q ? usd(q.cost) : `${(t.before - t.pct).toFixed(2)}%`} 빼면 ${q ? gain(q.today) : pc(t.pct)}<br>` : ''}${x.days.length ? `지난 하루: ${x.days.map(d => `<span class="lg-o">${esc(md(d.date))} ${num(d.n)}번 ${pc(d.pct)}</span>`).join(' ')}<br>` : ''}롱은 오르면, 숏은 내리면 버는 거래예요 · 마지막 기록 ${esc(kst(x.seen))}</p>`;
     return card(`${warn}<div class="table-wrap"><table class="lg-r kr-t"><thead><tr><th>봇</th><th>오늘</th><th class="num">지금까지</th></tr></thead><tbody>
         <tr class="lg-row" data-p="btcscalp"><th scope="row"><button type="button" aria-expanded="${open}">초단타 <i aria-hidden="true">▾</i></button></th><td>${did}</td><td class="num mono">${total}</td></tr>
         <tr class="lg-hold" data-p="btcscalp"${open ? '' : ' hidden'}><td colspan="3">${box}</td></tr></tbody></table></div>
-      <p class="src">과거 2주로 확인했을 때 35% 손해였던 규칙이라, 앞으로도 그런지 모의로 지켜보는 중이에요 · 봇 이름을 누르면 최근 거래가 펼쳐져요 · 하루는 한국 09:00부터 · 가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
+      <p class="src">과거 2주로 확인했을 때 35% 손해였던 규칙이라, 앞으로도 그런지 모의로 지켜보는 중이에요 · 봇 이름을 누르면 최근 거래가 펼쳐져요 · 하루는 한국 09:00부터 · 가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, ${s ? '잠금 해제 중엔 차트와 같이 몇 초 안에 반영' : '10분쯤 늦을 수 있어요 · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
   }
   // 비트코인 1·3·6개월 모의: 하루 한 번(09:01) 판단. 12-25 줄은 설치하며 남긴 것이라 첫 판단은 12-26
   function btcmHtml(m, s, fail, now) {
@@ -79,13 +80,26 @@
       : `${x.target ? `${num(x.target)}% 들고 있음` : '전부 현금'}<small>${esc(md(x.day))} · 오른 것 ${num(x.up)}/3 · ${last ? `${esc(last)}함` : '거래 없음'}</small>`;
     const total = `${q ? gain(q.equity - q.base) : pc(x.pct)}<small>${q ? `${pct(x.pct, 1)} · ` : ''}${num(x.n)}일 기록</small>${q ? `<small><span class="lg-o">시작 ${usd(q.base)}</span> <span class="lg-o">지금 ${usd(q.equity)}</span></small>` : ''}`;
     const line = (d, i) => { const z = q && q.deals[i];
-      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${esc(md(d.date))}</small>${z ? `<br><span class="lg-o mono">${z.qty} BTC</span> <span class="lg-o">체결 값 <span class="mono">${usd(z.fill)}</span></span> <span class="lg-o">수수료 <span class="mono">${usd(z.fee)}</span></span>` : ''}</span><span class="num">그 뒤 ${num(d.target)}%</span></div>`; };
+      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${esc(md(d.date))}</small>${z ? `<br><span class="lg-o mono">${z.qty.toFixed(3)} BTC</span> <span class="lg-o">체결 값 <span class="mono">${usd(z.fill)}</span></span> <span class="lg-o">수수료 <span class="mono">${usd(z.fee)}</span></span>` : ''}</span><span class="num">그 뒤 ${num(d.target)}%</span></div>`; };
     const box = `${x.deals.length ? `<div class="day">${x.deals.map(line).join('')}</div>` : '<p class="muted">아직 산 적이 없어요</p>'}
       <p class="muted">${q ? `지금 ${q.btc} BTC + 현금 ${usd(q.cash)} · 09:00 값 ${usd(q.price)} · 더 불리하게 체결됐다면 ${usd(q.bad)}<br>` : `더 불리하게 체결됐다면 ${pc(x.bad)}<br>`}마지막 기록 ${esc(kst(x.seen))}</p>`;
     return card(`${warn}<div class="table-wrap"><table class="lg-r kr-t"><thead><tr><th>봇</th><th>오늘</th><th class="num">지금까지</th></tr></thead><tbody>
         <tr class="lg-row" data-p="btcm"><th scope="row"><button type="button" aria-expanded="${open}">1·3·6개월 <i aria-hidden="true">▾</i></button></th><td>${did}</td><td class="num mono">${total}</td></tr>
         <tr class="lg-hold" data-p="btcm"${open ? '' : ' hidden'}><td colspan="3">${box}</td></tr></tbody></table></div>
       <p class="src">30·90·180일 전보다 오른 개수만큼(3분의 1씩) 사 두고, 내리면 팔아 현금으로 둬요 (내리는 쪽에 걸지는 않음) · 과거 확인에서 가장 잘된 거래 3번을 빼면 손해라 모의로만 봐요 · 평가금액은 그날 09:00 값 기준 · 가상 돈이라 실제 주문은 없어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
+  }
+  // 초단타 카드는 10분 간격 자료라 차트와 어긋난다. 잠금 해제 중이면 차트가 받는 실시간 기록(btc-live)으로 덮어씀
+  function btcLive(m, s, d) {
+    if (!d || !m || !m.btc || m.btc.error || !s || !s.btcscalp || d.seen * 1000 < Date.parse(m.btc.seen) - 6e4) return [m, s];
+    const all = d.trades.length < 200, last = d.trades.slice(-5).reverse(), pc = v => Math.round(v / d.base * 10000) / 100;      // 200건이 넘으면 다 안 오므로 건수·승패는 카드 것
+    const pnl = d.eq - d.base, at = t => new Date(t * 1000 + 32400000).toISOString().slice(0, 19).replace('T', ' ');
+    const x = { ...m.btc, off: d.off, hold: d.pos ? d.pos.side : null, seen: new Date(d.seen * 1000).toISOString(), pct: pc(pnl),
+      n: all ? d.trades.length : m.btc.n, wins: all ? d.trades.filter(t => t.pnl > 0).length : m.btc.wins,
+      today: { ...m.btc.today, date: d.today.day, n: d.today.n, pct: pc(d.today.after), before: pc(d.today.before) },
+      deals: last.map(t => ({ date: at(t.o).slice(0, 10), side: t.side, pct: Math.round(t.pnl / (t.qty * t.buy) * 10000) / 100 })) };
+    const q = { ...s.btcscalp, pnl, today: d.today.after, before: d.today.before, cost: d.today.before - d.today.after, pos: d.pos,
+      deals: last.map(t => ({ at: at(t.o), qty: t.qty, fill: t.buy, sell: t.sell, pnl: t.pnl })) };
+    return [{ ...m, btc: x }, { ...s, btcscalp: q }];
   }
   // 비트코인 수급 추세 롱·숏 모의: 매시간 판단, 반대 신호까지 들고 감. 공개 %는 끝난 거래만
   function btcfHtml(m, s, fail, now) {
@@ -101,7 +115,7 @@
     const did = `<b>${esc(x.hold || '빈손')}</b>${x.off ? '<small>꺼 둠</small>' : x.halt ? '<small>하루 5% 잃어서 쉬는 중</small>' : ''}`;
     const total = `${q ? gain(q.after) : x.n ? pc(x.pct) : '<span class="muted">–</span>'}<small>${q ? `비용 전 ${gain(q.before)}` : x.n ? `비용 전 ${pc(x.before)}` : ''}</small><small>끝난 거래 ${num(x.n)}건${x.n ? ` · ${num(x.wins)}승 ${num(x.n - x.wins)}패` : ''}</small>${q ? `<small><span class="lg-o">시작 ${usd(q.base)}</span> <span class="lg-o">지금 ${usd(q.base + q.after)}</span></small>` : ''}`;
     const line = (d, i) => { const z = q && q.deals[i], cell = (k, v) => `<span class="lg-o">${k} <span class="mono">${v}</span></span>`;
-      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${esc(md(d.date))}${z ? ` · ${esc(z.at.slice(5))}에 들어감` : ''}</small>${z ? `<br><span class="lg-o mono">${z.qty} BTC</span> ${cell('들어감', usd(z.fill))} ${cell('나옴', usd(z.sell))}` : ''}</span>
+      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${esc(md(d.date))}${z ? ` · ${esc(z.at.slice(5))}에 들어감` : ''}</small>${z ? `<br><span class="lg-o mono">${z.qty.toFixed(3)} BTC</span> ${cell('들어감', usd(z.fill))} ${cell('나옴', usd(z.sell))}` : ''}</span>
         <span class="num">${z ? `손익 <b class="mono">${gain(z.pnl)}</b><br>` : ''}수익률 <span class="mono">${pc(d.pct)}</span></span></div>`; };
     const p = q && q.pos;
     const box = `${p ? `<p class="muted">지금 ${esc(x.hold)}: <span class="mono">${p.qty} BTC</span>, <span class="mono">${usd(p.fill)}</span> 에 들어감 (${esc(p.at.slice(5))})</p>` : ''}${x.deals.length ? `<div class="day">${x.deals.map(line).join('')}</div>` : '<p class="muted">아직 끝난 거래가 없어요</p>'}
@@ -138,7 +152,7 @@
     const money = DEMO ? demoKrlab().money : password ? krlabFull : null;
     box.innerHTML = [false, true].map(us => { try { return krlabHtml(krlab, money, krFail, Date.now(), us); } catch (e) { return krlabHtml(null, null, '형식이 달라요', 0, us); } }).join('');
     const demo = DEMO && demoBtc();
-    try { box.innerHTML += btcHtml(demo ? demo.open : krlab, demo ? demo.money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { box.innerHTML += btcHtml(null, null, '형식이 달라요', 0); }
+    try { const [m, s] = demo ? btcLive(demo.open, demo.money, demoBc(Math.floor(Date.now() / 1000), 'scalp').data.scalp) : btcLive(krlab, password ? krlabFull : null, bcData && bcData.scalp); box.innerHTML += btcHtml(m, s, krFail, Date.now()); } catch (e) { box.innerHTML += btcHtml(null, null, '형식이 달라요', 0); }
     const dm = DEMO && demoBtcm();
     try { box.innerHTML += btcmHtml(dm ? dm.open : krlab, dm ? dm.money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { box.innerHTML += btcmHtml(null, null, '형식이 달라요', 0); }
     const df = DEMO && demoBtcf();

@@ -42,7 +42,7 @@
     }
     const p = d.pos, open = p && price ? (p.side === '롱' ? 1 : -1) * p.qty * (price - p.price) - p.qty * price * 0.0007 : 0;
     const last = d.trades[d.trades.length - 1];
-    return `<p>지금까지 ${gain(d.eq - d.base + open)} <span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${gain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${gain(d.today.after)}</p>
+    return `<p>지금까지${p ? '(들고 있는 것 포함)' : ''} ${gain(d.eq - d.base + open)} <span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${gain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${gain(d.today.after)}</p>
       <p class="muted">${p ? `${esc(p.side)} 보유 중: ${p.qty.toFixed(3)} BTC, ${usd(p.price)} 에 들어감 → 지금 ${gain(open)}` : '지금 들고 있는 것 없음'}${last ? ` · 마지막 거래 ${esc(last.side)} ${usd(last.buy)} → ${usd(last.sell)} ${gain(last.pnl)}` : ''}</p>`;
   }
   function bcDraw() {
@@ -111,7 +111,7 @@
   }
   function demoBc(now, kind) {   // 지어낸 숫자
     const step = BC_KINDS[kind].step || 60, bars = [...Array(120)].map((_, i) => { const t = now - (119 - i) * step, o = 50000 + Math.sin(i / 9) * 180, c = 50000 + Math.sin((i + 1) / 9) * 180; return { time: bcTime(kind === 'daily' ? 'scalp' : kind, t), open: o, high: Math.max(o, c) + 30, low: Math.min(o, c) - 30, close: c }; });
-    const data = { scalp: { base: 1000, eq: 996.5, seen: now, off: false, today: { n: 2, before: 1.2, after: -1.5 }, pos: { side: '숏', t: now - 300, price: 50040, qty: 0.019 },
+    const data = { scalp: { base: 1000, eq: 996.5, seen: now, off: false, today: { day: new Date(now * 1000).toISOString().slice(0, 10), n: 2, before: 1.2, after: -1.5 }, pos: { side: '숏', t: now - 300, price: 50040, qty: 0.019 },
         trades: [{ o: now - 4800, c: now - 4500, side: '롱', buy: 49900, sell: 50060, qty: 0.019, pnl: 1.6 }, { o: now - 2400, c: now - 2100, side: '숏', buy: 50120, sell: 50230, qty: 0.019, pnl: -3.1 }] },
       daily: { base: 1000, cash: 1000, btc: 0, fills: [] },
       flow: { base: 1000, eq: 1011.2, seen: now, off: false, before: 14.5, pos: { side: '롱', t: now - 18000, price: 49950, raw: 49940, qty: 0.02 },
@@ -125,6 +125,7 @@
       const v = await decrypt(pw, box);
       if (password !== pw) return;      // 푸는 동안 다시 잠갔으면 버림
       bcData = v; bcMac = box.mac;
+      renderKrlab();
     }
     bcFeedAt = Date.now();
   }

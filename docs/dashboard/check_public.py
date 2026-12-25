@@ -9,7 +9,7 @@ from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
 btc_chart = re.search(r"\n  const BC_URL = .*?(?=\n  function bcShow)", page, re.S).group(0)
-block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  function btcfHtml.*?(?=\n  function demoBtcf)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
+block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  function btcHtml.*?(?=\n  // 비트코인 1·3·6개월 모의)", page, re.S).group(0) + re.search(r"\n  function btcLive.*?(?=\n  function demoBtcf)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
 
 JS = r"""
 const openAttr = () => ""; const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
@@ -163,6 +163,11 @@ assert(['<b>롱</b>', '+$20.00', '+$8.09'].every(t => bcNumbers('flow', bcF, 505
 { const x = { name: 'btcflow', error: null, off: false, n: 1, wins: 1, pct: 0.1, before: 0.2, hold: '숏', halt: false, seen: '2027-01-05T00:00:00Z', deals: [{ date: '2027-01-05', side: '롱', pct: 0.1 }] }, m = { at: x.seen, flow: x };
   const shut = btcfHtml(m, null, '', Date.parse(x.seen)), opened = btcfHtml(m, { btcflow: { base: 1000, before: 3, after: 2, pos: { qty: 0.02, fill: 50010, at: '2027-01-05 09:00' }, deals: [] } }, '', Date.parse(x.seen));
   assert(shut.includes('숏') && !/\$[0-9]/.test(shut) && opened.includes('$50010.00'), '수급 카드: ' + shut); }
+// 초단타 카드: 잠금 해제 중엔 차트와 같은 실시간 기록으로, 잠겨 있으면 안 바꿈
+{ const m = { at: '2027-01-05T00:00:00Z', btc: { error: null, seen: new Date(bcT * 1000).toISOString(), n: 0, wins: 0, today: { halt: false }, days: [], deals: [] } }, live = { ...bcD.scalp, seen: bcT + 700, off: false, today: { day: '2027-01-05', n: 2, before: 1, after: -2 } };
+  const [mm, ss] = btcLive(m, { btcscalp: { base: 1000 } }, live), h = btcHtml(mm, ss, '', Date.parse(m.at));
+  assert(mm.btc.n === 2 && mm.btc.hold === '숏' && ss.btcscalp.deals[0].fill === 49000 && ['0.019 BTC', '$50000.00', '$49000.00'].every(v => h.includes(v)), '실시간 카드: ' + h);
+  assert(btcLive(m, null, live)[0] === m && btcLive(m, { btcscalp: {} }, null)[0] === m, '잠긴 카드는 그대로'); }
 // 잠그면 화살표 0개·금액 없음
 { const els = {}, seen = []; el = id => els[id] || (els[id] = { firstChild: 1 });
   bcSeries = { setMarkers: m => seen.push(m.length) }; bcBars = [{ time: bcTime('scalp', bcT), close: 50000 }]; bcData = bcD;
