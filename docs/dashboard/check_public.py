@@ -123,6 +123,10 @@ assert(holdHtml(held, 'p', '2000-01-03').includes('1.23%') && holdHtml(held, 'p'
 assert(holdHtml(held, 'q', '2000-01-03').includes('지금 든 종목이 없어요') && holdHtml(null, 'p', '2000-01-03').includes('자료 없음') && !holdHtml(held, 'p', '2000-01-03').includes('$'), '빈 보유 칸');
 const heldFull = { p: { AAA: { qty: 1234, price: 56.78 }, BBB: { qty: 7, price: null } } }, openHold = holdHtml(held, 'p', '2000-01-03', heldFull);
 assert(['1,234주', '$56.78', '$70,066.52', '1.23%', '자료 없음', '실시간 아님'].every(t => openHold.includes(t)) && !openHold.includes('$0'), '잠금을 푼 보유 칸: ' + openHold);
+// 달러 손익: 100주 x $101.59, +1.59% 면 산 금액 $10,000 -> +$159. 주수·종가가 없으면 0 달러가 아니라 '자료 없음'
+const gainOf = (ret, f) => holdHtml({ date: '2000-01-03', players: { p: [{ symbol: 'AAA', ret }] } }, 'p', '2000-01-03', { p: { AAA: f } });
+assert(/>[+][$]159[.]00</.test(gainOf(.0159, { qty: 100, price: 101.59 })) && />-[$]200[.]00</.test(gainOf(-.02, { qty: 100, price: 98 })) && gainOf(.01, { qty: 1, price: 1 }).includes('아직 안 판'), '달러 손익');
+assert([[.01, { qty: 5, price: null }], [.01, { qty: null, price: 9 }], [.01, undefined], [null, { qty: 5, price: 9 }]].every(([r, f]) => gainOf(r, f).includes('자료 없음') && !/[$]0[.]00|NaN|[+-][$]/.test(gainOf(r, f))), '달러 손익 자료 없음');
 // 잠금 풀기 -> 다시 잠그기: 주수·금액이 안 남고, 실제 반반 보유는 어느 쪽에도 안 나옴
 renderCombo = renderOffice = renderMonth = renderMinutes = lgPlay = () => {}; leaguePage = () => holdHtml(lgHold, 'p', '2000-01-03', lgHoldFull);
 comboFull = mine; leagueFull = null; leagueFail = ''; league = { at: at(0) }; lgHold = { ...held, secret: { mac: 'h' } }; password = 'x'; lgHoldMac = 'h'; lgHoldFull = heldFull; renderLeague();

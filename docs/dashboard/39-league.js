@@ -17,11 +17,12 @@
     const ret = v => v == null ? none : `<span class="${sign(v)}">${pct(v)}</span>`;
     const line = x => {
       const { qty = null, price = null } = (F && F[key] && F[key][x.symbol]) || {};
+      const gain = qty === null || price === null || x.ret == null ? null : qty * price * x.ret / (1 + x.ret);   // 평가액 - 산 금액
       return `<div class="ord"><span><b>${esc(x.symbol)}</b> <small class="muted">${esc(CB_NAME[x.symbol] || '')}</small>${F ? `<br><span class="lg-o">보유 ${qty === null ? none : `<span class="mono">${qty.toLocaleString('en-US')}주</span>`}</span> <span class="lg-o">현재가 ${price === null ? none : `<span class="mono">${cash(price)}</span>`}</span>` : ''}</span>
-        <span class="num">${F ? `평가 ${qty === null || price === null ? none : `<b class="mono">${cash(qty * price)}</b>`}<br>` : ''}수익률 <span class="mono">${ret(x.ret)}</span></span></div>`;
+        <span class="num">${F ? `평가 ${qty === null || price === null ? none : `<b class="mono">${cash(qty * price)}</b>`}<br>` : ''}수익률 <span class="mono">${ret(x.ret)}</span>${F && x.ret != null ? ` <span class="lg-o">(${gain === null ? none : `<span class="mono ${sign(gain)}">${gain < 0 ? '-' : '+'}${cash(Math.abs(gain))}</span>`})</span>` : ''}</span></div>`;
     };
     return `${h.date !== day ? `<p class="down" style="margin:0 0 4px">⚠ 순위표(${esc(md(day))})와 날짜가 달라요 (갱신 전 자료)</p>` : ''}<div class="day">${list.length ? list.map(line).join('') : '<div class="ord muted">지금 든 종목이 없어요</div>'}</div>
-      <small class="muted">${esc(md(h.date))} 종가 기준, 실시간 아님 (모의 장부). 수익률 = 종가 ÷ 평균 매수가, 수수료·배당 제외${F || !list.length ? '' : password ? '<br>주수·금액: 자료 없음' : '<br>주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</small>`;
+      <small class="muted">${esc(md(h.date))} 종가 기준, 실시간 아님 (모의 장부). 수익률 = 종가 ÷ 평균 매수가, 수수료·배당 제외${F && list.length ? '<br>괄호 안 달러 = 아직 안 판 상태의 손익 (팔면 달라질 수 있음)' : ''}${F || !list.length ? '' : password ? '<br>주수·금액: 자료 없음' : '<br>주수·금액은 무한매수 탭에서 잠금 해제하면 보여요'}</small>`;
   }
   // 4자산: 지금 든 것과, 점수가 이대로면 다음 신호 때 바뀔 것 한 줄. 신호 당일엔 held 가 이미 새 목표라(체결은 다음 개장) 말을 바꾼다
   function macroNext(m, uupState) {

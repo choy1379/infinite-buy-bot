@@ -40,7 +40,7 @@
   .lg-row { cursor: pointer; } .lg-mine { background: var(--low-bg); } .lg-mine .pill { white-space: nowrap; font-size: 0.78rem; padding: 2px 6px; }
   .lg-row button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; box-shadow: none; padding: 0; min-height: 0; text-align: left; cursor: pointer; } .lg-row button i { font-style: normal; color: var(--muted); }
   .lg-row [aria-expanded="true"] i { display: inline-block; transform: rotate(180deg); }
-  .lg-hold td { text-align: left; } .lg-hold .day { margin: 12px 14px 20px 10px; max-width: 460px; } .lg-hold .ord { grid-template-columns: 1fr auto; padding: 8px 12px; font-size: 0.85rem; } .lg-hold .ord .num { text-align: right; }
+  .lg-hold td { text-align: left; } .lg-hold .day { margin: 12px 14px 20px 10px; max-width: 460px; } .lg-hold .ord { grid-template-columns: 1fr auto; padding: 8px 12px; font-size: 0.85rem; } .lg-hold .ord .num { text-align: right; white-space: normal; }
   .lg-r .lg-hold small { display: inline; }
   /* 국장 모의 봇: 봇 한 줄 + 펼치면 거래 표 */
   .kr-t td, .kr-t th { vertical-align: top; } .kr-t .lg-hold > td { background: var(--soft); padding: 4px 12px 8px; } .kr-t .lg-hold p { margin: 8px 0 0; font-size: 0.8rem; }
