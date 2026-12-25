@@ -97,14 +97,14 @@ class KrLabTest(unittest.TestCase):
             self.assertEqual((K.btc(now)[0]["n"], K.btc(now)[0]["deals"], K.btc(now)[0]["hold"]), (0, [], "숏"))       # 첫 거래 전
             (K.BTC / "trades.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in (t("2027-01-05T08:58:00+09:00", "롱", -1.11, 1.4), t("2027-01-05T09:10:00+09:00", "숏", 4.44, 1.4))), encoding="utf-8")
             seen = {}
-            K.compute([json.loads(x) for x in (K.BTC / "trades.jsonl").read_text(encoding="utf-8").splitlines()], dict(s=-1, t=1799110500), now.timestamp())
+            K.compute([json.loads(x) for x in (K.BTC / "trades.jsonl").read_text(encoding="utf-8").splitlines()], now.timestamp())
             raw = K.pack(Path(tmp) / "none", now, "pw", lambda pw, plain: seen.update(plain=plain) or {}).decode("utf-8")
             pub, sec = json.loads(raw)["btc"], json.loads(seen["plain"])["btcscalp"]
             self.assertEqual((pub["n"], pub["wins"], pub["pct"], pub["today"]), (2, 1, 0.05, dict(date="2027-01-05", n=1, pct=0.3, before=0.44, halt=False)))       # 09:00 앞 거래는 어제
             self.assertEqual((pub["days"], [d["side"] for d in pub["deals"]], pub["off"]), ([dict(date="2027-01-04", n=1, pct=-0.25)], ["숏", "롱"], False))
             rpub, rsec = json.loads(raw)["btcr"], json.loads(seen["plain"])["btcrev"]
-            self.assertEqual((rpub["n"], rpub["waiting"], [d["side"] for d in rpub["deals"]], rpub["deals"][0]["filled"]), (3, 0, ["롱", "롱", "숏"], True))      # 원본이 아직 들고 있어도 반대쪽은 자기 시점에 나옴
-            self.assertEqual((len(rsec["deals"]), rsec["gross"]), (3, 0))
+            self.assertEqual((rpub["n"], rpub["waiting"], [d["side"] for d in rpub["deals"]], rpub["deals"][0]["filled"]), (2, 0, ["롱", "숏"], True))      # 원본이 팔고 나온 두 번만. 들고 있는 것은 아직 신호가 아님
+            self.assertEqual((len(rsec["deals"]), rsec["gross"]), (2, 0))
             self.assertLess(len(seen["plain"]), K.BLOCK + 1)
             self.assertEqual((sec["pnl"], sec["today"], sec["before"], sec["cost"], sec["deals"][0]["at"], sec["deals"][0]["out"]), (0.53, 3.04, 4.44, 1.4, "2027-01-05 09:10:00", "2027-01-05 09:11:00"))
             for hidden in ("66666", "66777", "0.019", "3.04", "4.44", "09:10", "09:11", "1000"):
@@ -120,28 +120,28 @@ class KrLabTest(unittest.TestCase):
                 a = int(v) // 1000 if k == "startTime" else int(v)
                 return [dict(a=i, T=i * 1000, p=str(move if i >= 1003 else 50000), q="1", m=False) for i in range(a, a + 700)]
             return agg
-        sig = dict(side="롱", open=1000)
+        sig = dict(side="롱", close=1000)      # 원본이 롱을 팔고 나온 초
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(K, "BTCR", Path(tmp) / "r"), unittest.mock.patch.object(K, "agg", tape(49700)):
-            self.assertEqual(K.rev_read([sig], None, 2000)[1:], ([], 1, 0))      # 계산 전
-            st, rows, left, skipped = K.compute([sig], None, 1500)
-            r = rows[0]      # 원본 롱 → 숏: 값이 내려 숏이 자기 익절(+0.4%)에 나옴
+            self.assertEqual(K.rev_read([sig], 2000)[1:], ([], 1, 0))      # 계산 전
+            st, rows, left, skipped = K.compute([sig], 1500)
+            r = rows[0]      # 롱을 판 순간 숏: 값이 내려 숏이 자기 익절(+0.4%)에 나옴
             self.assertEqual((r["side"], r["why"], r["open"], r["close"], r["entry"], r["exit"], r["filled"], left), ("숏", "익절", 1000, 1004, round(50000 * 0.9998, 2), round(49700 * 1.0002, 2), True, 0))
             with unittest.mock.patch.object(K, "agg", None):      # 끝난 것은 다시 안 받음
-                self.assertEqual(K.compute([sig], None, 9999)[1], rows)
-                self.assertEqual(K.rev_read([sig], None, 9999)[1:], (rows, 0, 0))
-                self.assertEqual(K.rev_read([sig, dict(sig, open=1030)], None, 9999)[3], 1)      # 정리 뒤 쉬는 1분의 신호는 건너뜀
+                self.assertEqual(K.compute([sig], 9999)[1], rows)
+                self.assertEqual(K.rev_read([sig], 9999)[1:], (rows, 0, 0))
+                self.assertEqual(K.rev_read([sig, dict(sig, close=1030)], 9999)[3], 1)      # 정리 뒤 쉬는 1분의 신호는 건너뜀
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(K, "BTCR", Path(tmp) / "r"), unittest.mock.patch.object(K, "agg", tape(50000)):
-            st, rows, left, skipped = K.compute([sig, dict(sig, open=1100)], dict(t=1200, s=-1), 1500)      # 값이 그대로면 10분에 정리, 그사이 신호는 건너뜀
+            st, rows, left, skipped = K.compute([sig, dict(sig, close=1100), dict(sig, close=1200)], 1500)      # 값이 그대로면 10분에 정리, 그사이 신호는 건너뜀
             self.assertEqual(([(x["why"], x["secs"]) for x in rows], skipped, st["pos"]), ([("시간", 601)], 2, None))
         def short(ask):      # 아직 시세가 몇 초뿐: 들고 있는 중
             k, v = ask.split("=")
             return [] if k == "fromId" else [dict(a=i, T=i * 1000, p="50000", q="1", m=False) for i in range(1000, 1004)]
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(K, "BTCR", Path(tmp) / "r"), unittest.mock.patch.object(K, "agg", short):
             K.WALKS.clear()
-            st, rows, left, _ = K.compute([], dict(t=1000, s=1), 1004)
+            st, rows, left, _ = K.compute([sig], 1004)
             self.assertEqual((st["pos"]["s"], rows, left), (-1, [], 0))
-            self.assertEqual(K.rev_read([], dict(t=1000, s=1), 1100)[0]["pos"]["s"], -1)
-            self.assertEqual(K.rev_read([], dict(t=1000, s=1), 9999)[2], 1)      # 오래 '보유 중'이면 계산 전으로
+            self.assertEqual(K.rev_read([sig], 1100)[0]["pos"]["s"], -1)
+            self.assertEqual(K.rev_read([sig], 9999)[2], 1)      # 오래 '보유 중'이면 계산 전으로
         K.WALKS.clear()
 
     def test_btcm(self):
@@ -200,7 +200,7 @@ class KrLabTest(unittest.TestCase):
                 got = json.loads(decrypt("pw", json.loads(raw)["secret"]))
                 self.assertEqual((got["scalp"]["pos"]["side"], got["scalp"]["pos"]["price"], got["scalp"]["trades"], got["daily"]), ("숏", 66666.6, [], None))       # 진입 직후, 일봉 기록 없음
                 self.assertEqual((got["flow"]["pos"]["side"], got["flow"]["before"], got["flow"]["trades"]), ("롱", 0, []))
-                self.assertEqual((got["rev"]["pos"], got["rev"]["waiting"]), (None, 1))      # 아직 계산 전
+                self.assertEqual((got["rev"]["pos"], got["rev"]["waiting"]), (None, 0))      # 원본이 아직 안 팔았으면 신호 없음
                 for hidden in (b"55555", b"55566", b"66666", b"0.019", b"998.26", str(open_at).encode()):
                     self.assertNotIn(hidden, raw)
                 (d / "trades.jsonl").write_text(json.dumps(dict(open=open_at, close=open_at + 60, side="숏", entry=66666.6, exit=66600.0, qty=0.019, why="익절", before_cost=1.8, after_cost=0.5)) + "\n", encoding="utf-8")

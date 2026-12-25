@@ -4942,7 +4942,7 @@
       log = deals + (left ? `<p class="muted">${num(left)}건은 아직 계산 전</p>` : '') + (skipped ? `<p class="muted">들고 있는 중에 온 신호 ${num(skipped)}번은 건너뜀</p>` : '');
     } catch (e) { top = ''; log = '<p class="muted">반대 모의를 못 읽었어요</p>'; }
     return { ...out, num: two(out.num, top), log: two(out.log, log),
-      src: `반대로: 지금 초단타가 들어가는 순간 반대쪽으로 들어가고, +0.4% 익절 · -0.2% 손절 · 10분 정리는 자기 자리에서 따로 해요. 들고 있거나 쉬는 1분에 온 신호는 건너뜀 · 수수료·밀림 똑같이 · '채움'은 이 규칙을 만들기 전 거래를 지난 시세로 계산한 것 · ${out.src}` };
+      src: `반대로: 지금 초단타가 팔고 나오는 순간 반대쪽으로 들어가고 (롱을 팔면 숏, 숏을 정리하면 롱), +0.4% 익절 · -0.2% 손절 · 10분 정리는 자기 자리에서 따로 해요. 들고 있거나 쉬는 1분에 온 신호는 건너뜀 · 수수료·밀림 똑같이 · '채움'은 이 규칙을 만들기 전 거래를 지난 시세로 계산한 것 · ${out.src}` };
   }
   // 고르지 않은 봇이 멈춰도 보이게 경고는 세 봇 모두
   function bcWarn(m, live, fail, now) {
@@ -5057,15 +5057,15 @@
       daily: { base: 1000, cash: 330, btc: 0.0135, fills: [{ day: bcTime('daily', now - 20 * 86400), side: '매수', price: 49600, qty: 0.0135 }] },
       flow: { base: 1000, eq: 1011.2, seen: now, off: false, before: 14.5, pos: { side: '롱', t: now - 18000, price: 49950, raw: 49940, qty: 0.02 },
         trades: [{ o: now - 260000, c: now - 140000, side: '숏', buy: 50400, sell: 49700, qty: 0.019, pnl: 12.1 }] } };
-    data.rev = { ...data.scalp, eq: 991.2, before: -1.9, today: { ...data.scalp.today, before: -1.9, after: -4.6 }, pos: { ...data.scalp.pos, side: '롱' },
-      trades: data.scalp.trades.map(t => { const c = t.c + 150, side = t.side === '롱' ? '숏' : '롱', sell = t.buy + (side === '롱' ? 1 : -1) * 200;      // 반대쪽은 나오는 시각·값이 따로
-        return { ...t, c, side, sell, pnl: Math.round(((side === '롱' ? 1 : -1) * (sell - t.buy) * t.qty - 1.3) * 100) / 100, filled: true }; }) };
-    data.scalp.before = 1.2; data.scalp.pos.raw = data.scalp.pos.price; data.rev.pos.raw = data.rev.pos.price;
+    data.rev = { ...data.scalp, eq: 991.2, before: -1.9, today: { ...data.scalp.today, before: -1.9, after: -4.6 }, pos: null,
+      trades: data.scalp.trades.map(t => { const o = t.c, c = o + 150, side = t.side === '롱' ? '숏' : '롱', sell = t.buy + (side === '롱' ? 1 : -1) * 200;      // 반대쪽은 나오는 시각·값이 따로
+        return { ...t, o, c, side, sell, pnl: Math.round(((side === '롱' ? 1 : -1) * (sell - t.buy) * t.qty - 1.3) * 100) / 100, filled: true }; }) };
+    data.scalp.before = 1.2; data.scalp.pos.raw = data.scalp.pos.price;
     return { bars, data };
   }
   function demoBcDoc() {   // 지어낸 숫자. 초단타·수급 추세의 건수·거래는 demoBc 로 덮임
     const now = Date.now(), at = new Date(now).toISOString(), date = at.slice(0, 10), day = n => new Date(now - n * 864e5).toISOString().slice(0, 10);
-    return { open: { at, btcr: { name: 'btcrev', error: null, off: false, n: 2, wins: 0, pct: -0.88, before: -0.19, hold: '롱', seen: at, today: { date, n: 2, pct: -0.46, before: -0.19, halt: false }, days: [], deals: [] }, btc: { name: 'btcscalp', error: null, off: false, n: 2, wins: 1, pct: -0.15, hold: '숏', seen: at, today: { date, n: 2, pct: -0.15, before: 0.12, halt: false }, days: [{ date: day(1), n: 10, pct: -0.2 }], deals: [] },
+    return { open: { at, btcr: { name: 'btcrev', error: null, off: false, n: 2, wins: 0, pct: -0.88, before: -0.19, hold: null, seen: at, today: { date, n: 2, pct: -0.46, before: -0.19, halt: false }, days: [], deals: [] }, btc: { name: 'btcscalp', error: null, off: false, n: 2, wins: 1, pct: -0.15, hold: '숏', seen: at, today: { date, n: 2, pct: -0.15, before: 0.12, halt: false }, days: [{ date: day(1), n: 10, pct: -0.2 }], deals: [] },
         flow: { name: 'btcflow', error: null, off: false, n: 1, wins: 1, pct: 1.21, before: 1.4, hold: '롱', halt: false, seen: at, deals: [] },
         btcm: { name: 'btcm', error: null, day: date, n: 20, up: 2, target: 67, pct: 0.5, bad: 0.3, seen: at, deals: [{ date: day(20), side: '매수', target: 67 }] } },
       money: { btcscalp: { base: 1000, deals: [] }, btcrev: { base: 1000, deals: [] }, btcflow: { base: 1000, deals: [] },

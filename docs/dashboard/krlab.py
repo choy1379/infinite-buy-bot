@@ -165,11 +165,11 @@ def walk(t, s):
         time.sleep(0.6)      # 바이낸스 요청 한도 (1분 2400, 한 번에 20)
 
 
-def mirror(got, pos, look, since):
-    """초단타가 들어간 순간마다 반대쪽으로 들어간 (상태, 거래, 아직 계산 못 한 수, 건너뛴 수). 가상 $1,000, 체결은 scalp.fill.
+def mirror(got, look, since):
+    """초단타가 팔고 나온 순간마다 그 포지션의 반대쪽으로 들어간 (롱을 팔면 숏, 숏을 정리하면 롱) (상태, 거래, 아직 계산 못 한 수, 건너뛴 수). 가상 $1,000, 체결은 scalp.fill.
     look(초, 방향) = walk 결과. 반대쪽이 아직 들고 있거나 쉬는 1분에 온 신호는 건너뜀. since 앞에 들어간 거래는 '채움'."""
     st, out, left, skipped = SC.fresh(), [], 0, 0
-    signals = [(x["open"], 1 if x["side"] == "롱" else -1) for x in got] + ([(pos["t"], pos["s"])] if pos else [])
+    signals = [(x["close"], 1 if x["side"] == "롱" else -1) for x in got]
     for i, (t, s) in enumerate(signals):
         if st["pos"] or t < st["rest"]:
             skipped += 1
@@ -188,7 +188,7 @@ def mirror(got, pos, look, since):
 
 
 def rev_memo():
-    f = BTCR / "rev.json"      # 없으면 처음. 있는데 못 읽으면 오류를 그대로 올림 (덮어쓰지 않게)
+    f = BTCR / "rev2.json"      # 없으면 처음. 있는데 못 읽으면 오류를 그대로 올림 (덮어쓰지 않게)
     return json.loads(f.read_text(encoding="utf-8")) if f.exists() else dict(since=None, walk={})
 
 
@@ -198,13 +198,13 @@ def rev_save(memo):
     tmp.write_text(json.dumps(memo, ensure_ascii=False), encoding="utf-8")
     for _ in range(20):
         try:
-            return os.replace(tmp, BTCR / "rev.json")
+            return os.replace(tmp, BTCR / "rev2.json")
         except PermissionError:      # 읽는 순간과 겹침
             time.sleep(0.05)
-    os.replace(tmp, BTCR / "rev.json")
+    os.replace(tmp, BTCR / "rev2.json")
 
 
-def compute(got, pos, now):
+def compute(got, now):
     """아직 모르는 반대 거래를 공개 시세로 계산해 남김. btc-live 만 부름."""
     memo = rev_memo()
     if memo["since"] is None:
@@ -220,10 +220,10 @@ def compute(got, pos, now):
                 rev_save(memo)
         return w
 
-    return mirror(got, pos, look, memo["since"])
+    return mirror(got, look, memo["since"])
 
 
-def rev_read(got, pos, now):
+def rev_read(got, now):
     """계산해 둔 것만 읽음 (네트워크 없음)."""
     memo = rev_memo()
 
@@ -232,7 +232,7 @@ def rev_read(got, pos, now):
         if w and w["s"] == s and (w["out"] or now - t < SC.HOLD + 60):      # 10분이 지났는데 '보유 중'이면 계산이 멈춘 것
             return w
 
-    return mirror(got, pos, look, memo["since"] or now)
+    return mirror(got, look, memo["since"] or now)
 
 
 def scalp_doc(name, got, pos, halt, now, off, seen):
@@ -274,10 +274,10 @@ def btc(now):
 
 
 def btcr(now):
-    """초단타를 전부 반대로 한 모의의 (공개, 잠금). 꺼짐·멈춤은 원본을 따름."""
+    """초단타가 나올 때 반대로 들어가는 모의의 (공개, 잠금). 꺼짐·멈춤은 원본을 따름."""
     try:
         st, got, seen = scalp_files()
-        rev, rows, left, skipped = rev_read(got, st["pos"], now.timestamp())
+        rev, rows, left, skipped = rev_read(got, now.timestamp())
         public, secret = scalp_doc("btcrev", rows, rev["pos"], False, now, (BTC / "OFF").exists(), seen)
         return dict(public, waiting=left, skipped=skipped), secret
     except (OSError, ValueError, KeyError, TypeError):

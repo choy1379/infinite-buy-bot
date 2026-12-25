@@ -1,5 +1,5 @@
 """비트코인 모의 세 봇의 거래를 암호문으로만 내주는 작은 서버. 주문 기능 없음. 봇 기록은 읽기만 하고,
-반대 모의는 바이낸스 공개 체결로 계산해 C:\\mode\\btc-reverse\\rev.json 에 남긴다.
+반대 모의는 바이낸스 공개 체결로 계산해 C:\\mode\\btc-reverse\\rev2.json 에 남긴다.
 
 py -3 -B docs\\dashboard\\btclive.py     (예약 btc-live: btclive-task.ps1, 기록은 state/btclive.log)
 
@@ -46,9 +46,9 @@ def scalp(folder):
 
 
 def rev(folder):
-    """초단타를 반대로 한 모의. 꺼짐·마지막 시각은 원본 것."""
+    """초단타가 나올 때 반대로 들어가는 모의. 꺼짐·마지막 시각은 원본 것."""
     st, got = scalp_read(folder)
-    mine, rows, left, skipped = rev_read(got, st["pos"], time.time())
+    mine, rows, left, skipped = rev_read(got, time.time())
     return dict(scalp_view(folder, mine["eq"], st["t"], st["day"], rows, mine["pos"]), waiting=left, skipped=skipped)
 
 
@@ -74,7 +74,7 @@ class Feed:
 
     def __init__(self, password, short=BTC, long=BTCM, trend=BTCF):
         self.password, self.short, self.long, self.trend = password, short, long, trend
-        self.files = (short / "state.json", short / "trades.jsonl", short / "OFF", long / "ledger.jsonl", trend / "state.json", trend / "trades.jsonl", trend / "OFF", krlab.BTCR / "rev.json")
+        self.files = (short / "state.json", short / "trades.jsonl", short / "OFF", long / "ledger.jsonl", trend / "state.json", trend / "trades.jsonl", trend / "OFF", krlab.BTCR / "rev2.json")
         self.salt, self.lock, self.key, self.body = os.urandom(16), threading.Lock(), None, None      # 솔트를 고정해야 브라우저가 열쇠를 다시 씀
 
     def get(self):
@@ -123,7 +123,7 @@ def follow(folder=BTC):
         wait = 5
         try:
             st, got = scalp_read(folder)
-            compute(got, st["pos"], time.time())
+            compute(got, time.time())
         except Exception as e:
             print(f"{dt.datetime.now():%m-%d %H:%M} 반대 모의 계산 실패: {type(e).__name__}: {e}", flush=True)
             wait = 60
