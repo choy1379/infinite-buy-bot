@@ -193,7 +193,7 @@ assert(['롱 보유 중', '+$20.00', '+$8.09'].every(t => bcNumbers('flow', bcF.
 // 잠그면 화살표 0개·금액 없음
 { const els = {}, seen = []; el = id => els[id] || (els[id] = { firstChild: 1 });
   bcSeries = { setMarkers: m => seen.push(m.length) }; bcBars = [{ time: bcTime('scalp', bcT), close: 50000 }]; bcData = { ...bcD, scalp: { ...bcD.scalp, seen: bcT } }; krlab = bM({}); krlabFull = bS;
-  const text = () => Object.values(els).map(e => (e.innerHTML || '') + (e.textContent || '')).join().replace('지금 $50000.00', '');
+  const text = () => Object.values(els).map(e => (e.innerHTML || '') + (e.textContent || '')).join().replace('지금 $50000.00', '').replace('현재가 $50000.00', '');      // 공개 시세
   password = 'x'; bcDraw(); assert(text().includes('$66666.00') && text().includes('-$10.6'), '잠금을 풀어도 기록이 안 나옴: ' + text());
   password = null; bcDraw();
   assert(seen.join() === '3,0' && !/[$]|66666|0\.019/.test(text()) && text().includes('잠금 해제') && text().includes('-0.34%'), '잠긴 카드: ' + seen + text());
@@ -201,7 +201,9 @@ assert(['롱 보유 중', '+$20.00', '+$8.09'].every(t => bcNumbers('flow', bcF.
   assert(els['bc-log'].innerHTML.includes('형식이 달라요') && els['bc-warn'].innerHTML.includes('초단타:') && els['bc-warn'].innerHTML.includes('1·3·6개월:'), '기록이 깨져도 경고: ' + text());
   krlab = bM({}); bcKind = 'scalp';
   assert(bcWarn(null, { scalp: { seen: bcT, off: false }, flow: { seen: bcT + 1400, off: false } }, 'x', (bcT + 1410) * 1000).join().startsWith('초단타:'), '올린 자료가 없어도 멈춤 경고');
-  bcSeries = null; bcBars = []; bcDraw(); assert(els['bc-log'].innerHTML.includes('-0.34%') && els['bc-nochart'].textContent, '차트·시세가 없어도 거래 기록'); }
+  bcSeries = null; bcBars = []; bcDraw(); assert(els['bc-log'].innerHTML.includes('-0.34%') && els['bc-nochart'].textContent, '차트·시세가 없어도 거래 기록');
+  assert(els['bc-now'].textContent === '현재가 받는 중', '시세 전 현재가');
+  bcBars = [{ time: 0, close: 50000 }]; bcPriceAt = 0; bcDraw(); assert(els['bc-now'].textContent === '현재가 $50000.00 (끊긴 값)', '끊긴 현재가: ' + els['bc-now'].textContent); }
 console.log('ok');
 """.replace("__BLOCK__", block + btc_chart)
 

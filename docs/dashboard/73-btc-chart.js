@@ -148,6 +148,7 @@
     if (open && !DEMO && now - bcFeedAt > 20000) notes.push(bcFeedAt ? '⚠ 실시간 기록을 못 받고 있어요 (PC 의 btc-live)' : '실시간 기록을 받는 중…');
     else if (live && !live[bcKind]) notes.push('⚠ 실시간 기록을 못 읽었어요');
     el('bc-stat').textContent = notes.join(' · ');
+    el('bc-now').textContent = !price ? '현재가 받는 중' : `현재가 ${usd(price)}${!DEMO && now - bcPriceAt > 30000 ? ' (끊긴 값)' : ''}`;      // 기록을 볼 때는 차트 위 값이 안 보여서
     el('bc-nochart').textContent = bcChart ? '' : bcLibFail || '차트를 불러오는 중…';
   }
   function bcShow(bars) {
@@ -189,7 +190,7 @@
       <p class="muted" id="bc-stat"></p><p class="muted" id="bc-nochart"></p><div id="bc-chart"></div>
       <p class="src">↑ 빨강 = 산 것, ↓ 파랑 = 판 것 · 초단타·수급 추세는 바이낸스 선물, 일봉은 비트스탬프 값 · 차트: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></p>
       <div id="bc-num"></div>
-      <h3>거래 기록</h3><div id="bc-log"></div><p class="src" id="bc-src"></p></section>`;
+      <h3>거래 기록 <small class="muted" id="bc-now"></small></h3><div id="bc-log"></div><p class="src" id="bc-src"></p></section>`;
     for (const b of box.querySelectorAll('button[data-k]')) b.onclick = () => bcSelect(b.dataset.k);
     bcSelect(bcKind);
   }
