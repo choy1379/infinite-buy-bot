@@ -130,6 +130,13 @@ assert(!holdHtml(held, 'p', '2000-01-03').includes('잠금 해제') && holdHtml(
 password = null; renderLeague();
 assert(lgHoldFull === null && !/[$]|1,234|현재가/.test(box.innerHTML) && box.innerHTML.includes('잠금 해제') && !box.innerHTML.includes('REALMARK'), '잠긴 보유 칸: ' + box.innerHTML);
 assert(holdHtml(held, 'p', '2000-01-04').includes('날짜가 달라요') && !holdHtml(held, 'p', '2000-01-03').includes('날짜가 달라요'), '날짜 어긋남 표시');
+// 비트코인 초단타: 잠그면 금액·가격·수량이 없고, 꺼 둠·멈춤·쉬는 중을 구별
+const bAt = '2000-01-04T10:00:00Z', bM = x => ({ at: bAt, btc: { name: 'btcscalp', error: null, off: false, n: 3, wins: 1, pct: -0.7, hold: null, seen: bAt, today: { date: '2000-01-04', n: 2, pct: -0.5, before: -0.22, halt: false }, days: [{ date: '2000-01-03', n: 1, pct: -0.2 }], deals: [{ date: '2000-01-04', side: '숏', pct: -0.34 }], ...x } });
+const bS = { btcscalp: { base: 1000, pnl: -7.77, today: -5.55, before: -2.22, cost: 3.33, deals: [{ at: '2000-01-04 18:30:15', qty: 0.019, fill: 66666, sell: 66888, pnl: -4.44 }] } }, bH = (x, s = null) => btcHtml(bM(x), s, '', Date.parse(bAt));
+assert(['-$7.77', '-$5.55', '-$2.22', '$3.33', '$66666.00', '$66888.00', '0.019 BTC', '18:30:15', '지금 $992.23', '1승 2패'].every(t => bH({}, bS).includes(t)), '비트코인 펼친 칸: ' + bH({}, bS));
+assert(!/[$]|66666|0\.019|18:30/.test(bH({})) && ['2번 거래', '-0.70%', '-0.34%', '2000-01-03 1번', '0.28%', '잠금 해제하면'].every(t => bH({}).includes(t)), '잠긴 비트코인 카드: ' + bH({}));
+assert(bH({ off: true, seen: '2000-01-01T00:00:00Z' }).includes('꺼 둠') && !bH({ off: true, seen: '2000-01-01T00:00:00Z' }).includes('꺼졌는지') && bH({ seen: '2000-01-04T09:00:00Z' }).includes('꺼졌는지 확인'), '비트코인 봇 꺼짐 표시');
+assert(bH({ today: { date: '2000-01-04', n: 2, pct: -3.1, before: 0, halt: true } }).includes('쉬는 중') && bH({ today: { date: '2000-01-03', n: 2 } }).includes('오늘 기록이 아직') && btcHtml({ at: bAt }, null, '', 0).includes('아직 올라온 기록이 없') && bH({ error: '못 읽음' }).includes('못 읽음'), '비트코인 오늘 칸');
 console.log('ok');
 """.replace("__BLOCK__", block)
 

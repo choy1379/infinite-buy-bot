@@ -4,10 +4,13 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import krlab as K  # noqa: E402
+
+K.BTC = Path("no-such-folder")      # 이 PC 에서 진짜로 도는 봇 기록을 읽지 않게
 
 
 class KrLabTest(unittest.TestCase):
@@ -74,6 +77,26 @@ class KrLabTest(unittest.TestCase):
         self.assertEqual(len(seen["plain"]), K.BLOCK)
         for hidden in ("MARK", "27.14", "27.4", "31.31", "6.99", "43", "55.55", "05:00"):
             self.assertNotIn(hidden, raw)
+
+    def test_btc(self):
+        t = lambda at, side, before, cost: dict(side=side, open=int(dt.datetime.fromisoformat(at).timestamp()), close=int(dt.datetime.fromisoformat(at).timestamp()) + 60, qty=0.019, entry=66666.6, exit=66777.7, why="손절",
+                                                before_cost=before, cost=cost, after_cost=round(before - cost, 4))
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(K, "BTC", Path(tmp)):
+            now = dt.datetime(2027, 1, 5, 1, tzinfo=dt.timezone.utc)
+            (K.BTC / "state.json").write_text(json.dumps(dict(pos=dict(s=-1, q=0.019), day="2027-01-05", halt=False)), encoding="utf-8")
+            self.assertEqual((K.btc(now)[0]["n"], K.btc(now)[0]["deals"], K.btc(now)[0]["hold"]), (0, [], "숏"))       # 첫 거래 전
+            (K.BTC / "trades.jsonl").write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in (t("2027-01-05T08:58:00+09:00", "롱", -1.11, 1.4), t("2027-01-05T09:10:00+09:00", "숏", 4.44, 1.4))), encoding="utf-8")
+            seen = {}
+            raw = K.pack(Path(tmp) / "none", now, "pw", lambda pw, plain: seen.update(plain=plain) or {}).decode("utf-8")
+            pub, sec = json.loads(raw)["btc"], json.loads(seen["plain"])["btcscalp"]
+            self.assertEqual((pub["n"], pub["wins"], pub["pct"], pub["today"]), (2, 1, 0.05, dict(date="2027-01-05", n=1, pct=0.3, before=0.44, halt=False)))       # 09:00 앞 거래는 어제
+            self.assertEqual((pub["days"], [d["side"] for d in pub["deals"]], pub["off"]), ([dict(date="2027-01-04", n=1, pct=-0.25)], ["숏", "롱"], False))
+            self.assertEqual((sec["pnl"], sec["today"], sec["before"], sec["cost"], sec["deals"][0]["at"]), (0.53, 3.04, 4.44, 1.4, "2027-01-05 09:10:00"))
+            for hidden in ("66666", "66777", "0.019", "3.04", "4.44", "09:10", "1000"):
+                self.assertNotIn(hidden, raw)
+            (K.BTC / "OFF").touch()
+            self.assertTrue(K.btc(now)[0]["off"])
+        self.assertTrue(K.btc(now)[0]["error"])
 
     def test_reason_hides_amounts(self):
         self.assertEqual(K.reason("갭 +0.55% < ±1.5%, 안 삼"), "갭 +0.55% < ±1.5%, 안 삼")

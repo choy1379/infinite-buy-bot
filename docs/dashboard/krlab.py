@@ -18,6 +18,7 @@ RULES = ("kr", "krlev", "krgap1", "krsurge")          # kr = 실전 봇의 모�
 US_RULES = ("us", "gaporb", "gaptqqq", "lasthour", "regime", "retest")      # us = 실전 봇의 모의 장부 (state/)
 SINCE = {b[0]: b[3] for b in BOTS}["kr"]            # 그 앞은 실제 돈·옛 규칙 거래가 섞여 있음
 BRANCH, FILE, BLOCK = "krlab-data", "krlab.json", 16384          # BLOCK: 암호문 길이로 거래 수가 안 보이게 채우는 크기
+BTC, BTC_CASH = Path(r"C:\mode\btc-scalp"), 1000.0      # 비트코인 초단타 모의 봇이 도는 폴더와 시작 금액
 # 안 산 이유 중 가격·금액이 섞일 수 있는 것은 정해 둔 말로만 내보낸다
 REASONS = (("늦음", "늦게 켜졌거나 시세가 없어 안 삼"), ("손절선", "살 때 이미 손절선 밖이라 안 삼"), ("손실 한도", "1회 손실 한도 때문에 안 삼"), ("현금", "현금이 모자라 안 삼"))
 US_REASONS = {"late": "늦게 켜져서 안 삼", "paused": "쉬는 중이라 안 삼", "max_trades": "하루 매수 횟수를 다 써서 안 삼", "no_open": "시가를 못 받아 안 삼", "no_daily": "일봉을 못 받아 안 삼"}
@@ -115,11 +116,39 @@ def us_rule(root, name, now):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None
 
 
+def btc(now):
+    """비트코인 초단타 모의 봇(docs/btc-scalp/scalp.py) 의 (공개, 잠금). 하루는 UTC 자정(한국 09:00)부터, % 는 시작 금액 기준."""
+    try:
+        f, log = BTC / "state.json", BTC / "trades.jsonl"
+        st = json.loads(f.read_text(encoding="utf-8"))
+        got = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []      # 첫 거래 전에는 파일이 없다
+        day = lambda t: str(dt.datetime.fromtimestamp(t, dt.timezone.utc).date())
+        at = lambda t: f"{dt.datetime.fromtimestamp(t, KST):%Y-%m-%d %H:%M:%S}"
+        add = lambda rows, k: round(sum(t[k] for t in rows), 2)
+        share = lambda rows, k: round(sum(t[k] for t in rows) / BTC_CASH * 100, 2)
+        today, p = day(now.timestamp()), st["pos"]
+        mine, days = [t for t in got if day(t["close"]) == today], sorted({day(t["close"]) for t in got} - {today})[-5:][::-1]
+        of = lambda d: [t for t in got if day(t["close"]) == d]
+        public = dict(name="btcscalp", error=None, off=(BTC / "OFF").exists(), n=len(got), wins=sum(t["after_cost"] > 0 for t in got), pct=share(got, "after_cost"),
+                      hold=("롱" if p["s"] > 0 else "숏") if p else None, seen=dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),
+                      today=dict(date=today, n=len(mine), pct=share(mine, "after_cost"), before=share(mine, "before_cost"), halt=st["halt"] and st["day"] == today),
+                      days=[dict(date=d, n=len(of(d)), pct=share(of(d), "after_cost")) for d in days],
+                      deals=[dict(date=at(t["open"])[:10], side=t["side"], pct=round(t["after_cost"] / (t["qty"] * t["entry"]) * 100, 2)) for t in got[-5:][::-1]])
+        secret = dict(base=BTC_CASH, pnl=add(got, "after_cost"), today=add(mine, "after_cost"), before=add(mine, "before_cost"), cost=add(mine, "cost"),
+                      deals=[dict(at=at(t["open"]), qty=t["qty"], fill=t["entry"], sell=t["exit"], pnl=round(t["after_cost"], 2)) for t in got[-5:][::-1]])
+        return public, secret
+    except (OSError, ValueError, KeyError, TypeError):
+        return dict(name="btcscalp", error="모의 봇 상태를 못 읽음"), None
+
+
 def pack(root, now, password, encrypt):
     got = [rule(root, n, now) for n in RULES]
     us = [us_rule(root, n, now) for n in US_RULES]
     secret = {p["name"]: s for p, s in got + us if s}
     doc = dict(at=now.isoformat(timespec="seconds"), rules=[p for p, _ in got], us=[p for p, _ in us])
+    doc["btc"], s = btc(now)
+    if s:
+        secret["btcscalp"] = s
     doc["secret"] = encrypt(password, json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(BLOCK))
     return json.dumps(doc, ensure_ascii=False, allow_nan=False).encode("utf-8")
 
