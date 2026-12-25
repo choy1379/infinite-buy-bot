@@ -20,6 +20,7 @@ SINCE = {b[0]: b[3] for b in BOTS}["kr"]            # 그 앞은 실제 돈·옛
 BRANCH, FILE, BLOCK = "krlab-data", "krlab.json", 16384          # BLOCK: 암호문 길이로 거래 수가 안 보이게 채우는 크기
 BTC, BTC_CASH = Path(r"C:\mode\btc-scalp"), 1000.0      # 비트코인 초단타 모의 봇이 도는 폴더와 시작 금액
 BTCM, BTCM_CASH = Path(r"C:\mode\btc-paper"), 1000.0    # 비트코인 1·3·6개월 모의 기록 폴더(읽기만)와 시작 금액
+BTCF, BTCF_CASH = Path(r"C:\mode\btc-flow"), 1000.0      # 비트코인 수급 추세 롱·숏 모의 봇이 도는 폴더(읽기만)와 시작 금액
 # 안 산 이유 중 가격·금액이 섞일 수 있는 것은 정해 둔 말로만 내보낸다
 REASONS = (("늦음", "늦게 켜졌거나 시세가 없어 안 삼"), ("손절선", "살 때 이미 손절선 밖이라 안 삼"), ("손실 한도", "1회 손실 한도 때문에 안 삼"), ("현금", "현금이 모자라 안 삼"))
 US_REASONS = {"late": "늦게 켜져서 안 삼", "paused": "쉬는 중이라 안 삼", "max_trades": "하루 매수 횟수를 다 써서 안 삼", "no_open": "시가를 못 받아 안 삼", "no_daily": "일봉을 못 받아 안 삼"}
@@ -158,6 +159,35 @@ def btcm():
         return dict(name="btcm", error="모의 기록을 못 읽음"), None
 
 
+def flow():
+    """비트코인 수급 추세 롱·숏 모의 봇(docs/btc-flow/flow.py) 의 (공개, 잠금). 공개 %는 끝난 거래만 (들고 있는 것의 %를 내면 산 값을 거꾸로 셀 수 있음)."""
+    try:
+        f, log = BTCF / "state.json", BTCF / "trades.jsonl"
+        data = json.loads(f.read_text(encoding="utf-8"))
+        st, p = data["base"], data["base"]["pos"]
+        got = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []      # 첫 거래 전에는 파일이 없다
+        at = lambda t: f"{dt.datetime.fromtimestamp(t, KST):%Y-%m-%d %H:%M}"
+        total = lambda k: sum(t[k] for t in got)
+        public = dict(name="btcflow", error=None, off=(BTCF / "OFF").exists(), n=len(got), wins=sum(t["after_cost"] > 0 for t in got),
+                      pct=round(total("after_cost") / BTCF_CASH * 100, 2), before=round(total("before_cost") / BTCF_CASH * 100, 2),
+                      hold=("롱" if p["s"] > 0 else "숏") if p else None, halt=st["halt"],
+                      seen=dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),
+                      deals=[dict(date=at(t["close"])[:10], side=t["side"], pct=round(t["after_cost"] / (t["qty"] * t["entry"]) * 100, 2)) for t in got[-5:][::-1]])
+        # 잠금 분은 들고 있는 것까지: 비용 뒤 = flow.py 의 mark() (수수료 0.05%) - 시작 금액, 비용 전 = 밀림 뺀 시세끼리의 차
+        before, eq, pos = total("before_cost"), st["eq"], None
+        if p:
+            s, q, price = p["s"], p["q"], data["price"]
+            out = price * (1 - s * st["slip_rate"])
+            before += s * q * (price - p["px"])
+            eq += s * q * (out - p["f"]) - q * out * 0.0005
+            pos = dict(qty=round(q, 3), fill=p["f"], at=at(p["t"]))
+        secret = dict(base=BTCF_CASH, before=round(before, 2), after=round(eq - BTCF_CASH, 2), pos=pos,
+                      deals=[dict(at=at(t["open"]), qty=t["qty"], fill=t["entry"], sell=t["exit"], pnl=round(t["after_cost"], 2)) for t in got[-5:][::-1]])
+        return public, secret
+    except (OSError, ValueError, KeyError, TypeError):
+        return dict(name="btcflow", error="모의 봇 상태를 못 읽음"), None
+
+
 def pack(root, now, password, encrypt):
     got = [rule(root, n, now) for n in RULES]
     us = [us_rule(root, n, now) for n in US_RULES]
@@ -169,6 +199,9 @@ def pack(root, now, password, encrypt):
     doc["btcm"], s = btcm()
     if s:
         secret["btcm"] = s
+    doc["flow"], s = flow()
+    if s:
+        secret["btcflow"] = s
     doc["secret"] = encrypt(password, json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(BLOCK))
     return json.dumps(doc, ensure_ascii=False, allow_nan=False).encode("utf-8")
 

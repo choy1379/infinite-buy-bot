@@ -87,6 +87,35 @@
         <tr class="lg-hold" data-p="btcm"${open ? '' : ' hidden'}><td colspan="3">${box}</td></tr></tbody></table></div>
       <p class="src">30·90·180일 전보다 오른 개수만큼(3분의 1씩) 사 두고, 내리면 팔아 현금으로 둬요 (내리는 쪽에 걸지는 않음) · 과거 확인에서 가장 잘된 거래 3번을 빼면 손해라 모의로만 봐요 · 평가금액은 그날 09:00 값 기준 · 가상 돈이라 실제 주문은 없어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
   }
+  // 비트코인 수급 추세 롱·숏 모의: 매시간 판단, 반대 신호까지 들고 감. 공개 %는 끝난 거래만
+  function btcfHtml(m, s, fail, now) {
+    const muted = t => `<p class="muted" style="margin:0">${t}</p>`, bad = t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`;
+    const card = body => `<section class="card"><h2>비트코인 수급 추세 모의 <span class="pill idle">모의</span></h2>${body}</section>`;
+    if (!m) return card(muted(fail ? `기록을 못 받았어요 (${esc(fail)})` : '불러오는 중…'));
+    const x = m.flow, q = s && s.btcflow, open = lgOpen.has('btcflow');
+    if (!x) return card(muted('아직 올라온 기록이 없어요'));
+    if (x.error) return card(bad(`수급 추세: ${x.error}`));
+    const gain = v => `<span class="${sign(v)}">${v > 0 ? '+' : ''}${usd(v)}</span>`, pc = v => `<span class="${sign(v)}">${pct(v, 1)}</span>`;
+    const warn = [fail ? `새로 받기 실패 (${fail})` : '', now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '',
+      !x.off && Date.parse(m.at) - Date.parse(x.seen) > 6e5 ? `수급 추세: ${kst(x.seen)} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : ''].filter(Boolean).map(bad).join('');
+    const did = `<b>${esc(x.hold || '빈손')}</b>${x.off ? '<small>꺼 둠</small>' : x.halt ? '<small>하루 5% 잃어서 쉬는 중</small>' : ''}`;
+    const total = `${q ? gain(q.after) : x.n ? pc(x.pct) : '<span class="muted">–</span>'}<small>${q ? `비용 전 ${gain(q.before)}` : x.n ? `비용 전 ${pc(x.before)}` : ''}</small><small>끝난 거래 ${num(x.n)}건${x.n ? ` · ${num(x.wins)}승 ${num(x.n - x.wins)}패` : ''}</small>${q ? `<small><span class="lg-o">시작 ${usd(q.base)}</span> <span class="lg-o">지금 ${usd(q.base + q.after)}</span></small>` : ''}`;
+    const line = (d, i) => { const z = q && q.deals[i], cell = (k, v) => `<span class="lg-o">${k} <span class="mono">${v}</span></span>`;
+      return `<div class="ord"><span><b>${esc(d.side)}</b> <small class="muted lg-o">${esc(md(d.date))}${z ? ` · ${esc(z.at.slice(5))}에 들어감` : ''}</small>${z ? `<br><span class="lg-o mono">${z.qty} BTC</span> ${cell('들어감', usd(z.fill))} ${cell('나옴', usd(z.sell))}` : ''}</span>
+        <span class="num">${z ? `손익 <b class="mono">${gain(z.pnl)}</b><br>` : ''}수익률 <span class="mono">${pc(d.pct)}</span></span></div>`; };
+    const p = q && q.pos;
+    const box = `${p ? `<p class="muted">지금 ${esc(x.hold)}: <span class="mono">${p.qty} BTC</span>, <span class="mono">${usd(p.fill)}</span> 에 들어감 (${esc(p.at.slice(5))})</p>` : ''}${x.deals.length ? `<div class="day">${x.deals.map(line).join('')}</div>` : '<p class="muted">아직 끝난 거래가 없어요</p>'}
+      <p class="muted">롱은 오르면, 숏은 내리면 버는 거래예요 · 마지막 기록 ${esc(kst(x.seen))}</p>`;
+    return card(`${warn}<div class="table-wrap"><table class="lg-r kr-t"><thead><tr><th>봇</th><th>지금 방향</th><th class="num">지금까지 (비용 뒤)</th></tr></thead><tbody>
+        <tr class="lg-row" data-p="btcflow"><th scope="row"><button type="button" aria-expanded="${open}">수급 추세 <i aria-hidden="true">▾</i></button></th><td>${did}</td><td class="num mono">${total}</td></tr>
+        <tr class="lg-hold" data-p="btcflow"${open ? '' : ' hidden'}><td colspan="3">${box}</td></tr></tbody></table></div>
+      <p class="src">거래량이 늘며 사자(또는 팔자)가 쏠리고 값도 같은 쪽이면 따라 타요 · 2020~2026년 과거 확인에서 64% 손해였던 규칙이라 모의로만 봐요 · 가상 돈이라 실제 주문은 없어요 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요${s ? '' : ' · %는 끝난 거래만 · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
+  }
+  function demoBtcf() {   // 지어낸 숫자
+    const at = new Date().toISOString(), date = at.slice(0, 10);
+    return { open: { at, flow: { name: 'btcflow', error: null, off: false, n: 3, wins: 1, pct: 0.6, before: 1.4, hold: '롱', halt: false, seen: at, deals: [{ date, side: '숏', pct: 1.3 }] } },
+      money: { btcflow: { base: 1000, before: 19.8, after: 11.2, pos: { qty: 0.02, fill: 49950, at: `${date} 09:00` }, deals: [{ at: `${date} 03:00`, qty: 0.019, fill: 50400, sell: 49700, pnl: 12.1 }] } } };
+  }
   function demoBtcm() {   // 지어낸 숫자
     const at = new Date().toISOString(), date = at.slice(0, 10);
     return { open: { at, btcm: { name: 'btcm', error: null, day: date, n: 20, up: 2, target: 67, pct: 1.8, bad: 1.6, seen: at, deals: [{ date: '2027-01-10', side: '매수', target: 67 }] } },
@@ -112,6 +141,8 @@
     try { box.innerHTML += btcHtml(demo ? demo.open : krlab, demo ? demo.money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { box.innerHTML += btcHtml(null, null, '형식이 달라요', 0); }
     const dm = DEMO && demoBtcm();
     try { box.innerHTML += btcmHtml(dm ? dm.open : krlab, dm ? dm.money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { box.innerHTML += btcmHtml(null, null, '형식이 달라요', 0); }
+    const df = DEMO && demoBtcf();
+    try { box.innerHTML += btcfHtml(df ? df.open : krlab, df ? df.money : password ? krlabFull : null, krFail, Date.now()); } catch (e) { box.innerHTML += btcfHtml(null, null, '형식이 달라요', 0); }
     box.onclick = ev => {
       const key = (ev.target.closest('tr.lg-row') || { dataset: {} }).dataset.p;
       if (!key) return;

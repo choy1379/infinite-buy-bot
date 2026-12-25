@@ -1,4 +1,4 @@
-"""비트코인 모의 두 봇의 거래를 암호문으로만 내주는 작은 서버. 읽기만, 주문 기능 없음.
+"""비트코인 모의 세 봇의 거래를 암호문으로만 내주는 작은 서버. 읽기만, 주문 기능 없음.
 
 py -3 -B docs\\dashboard\\btclive.py     (예약 btc-live: btclive-task.ps1, 기록은 state/btclive.log)
 
@@ -11,7 +11,7 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from krlab import BTC, BTC_CASH, BTCM, BTCM_CASH
+from krlab import BTC, BTC_CASH, BTCF, BTCF_CASH, BTCM, BTCM_CASH
 from maxfee import ROOT       # ROOT 를 sys.path 에 넣어 laoer 를 읽을 수 있게 됨
 from laoer.config import load_config
 from laoer.dashboard import encrypt
@@ -36,12 +36,22 @@ def daily(folder):
                 fills=[dict(day=x["day"], side="매수" if x["trade_btc"] > 0 else "매도", price=x["fill"], qty=abs(x["trade_btc"])) for x in rows if x["trade_btc"]])
 
 
+def flow(folder):
+    data = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    st, p = data["base"], data["base"]["pos"]
+    log = folder / "trades.jsonl"
+    got = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+    return dict(base=BTCF_CASH, eq=st["eq"], seen=data["seen"], off=(folder / "OFF").exists(), before=round(sum(t["before_cost"] for t in got), 2),
+                pos=dict(side="롱" if p["s"] > 0 else "숏", t=p["t"], price=p["f"], raw=p["px"], qty=p["q"]) if p else None,
+                trades=[dict(o=t["open"], c=t["close"], side=t["side"], buy=t["entry"], sell=t["exit"], qty=t["qty"], pnl=round(t["after_cost"], 2)) for t in got[-40:]])      # PAD 안에 들게
+
+
 class Feed:
     """파일이 바뀔 때만 다시 암호화한다 (열쇠 만들기가 느림)."""
 
-    def __init__(self, password, short=BTC, long=BTCM):
-        self.password, self.short, self.long = password, short, long
-        self.files = (short / "state.json", short / "trades.jsonl", short / "OFF", long / "ledger.jsonl")
+    def __init__(self, password, short=BTC, long=BTCM, trend=BTCF):
+        self.password, self.short, self.long, self.trend = password, short, long, trend
+        self.files = (short / "state.json", short / "trades.jsonl", short / "OFF", long / "ledger.jsonl", trend / "state.json", trend / "trades.jsonl", trend / "OFF")
         self.salt, self.lock, self.key, self.body = os.urandom(16), threading.Lock(), None, None      # 솔트를 고정해야 브라우저가 열쇠를 다시 씀
 
     def get(self):
@@ -49,7 +59,7 @@ class Feed:
             key = tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in self.files)
             if key != self.key:
                 out = {}
-                for name, read, folder in (("scalp", scalp, self.short), ("daily", daily, self.long)):
+                for name, read, folder in (("scalp", scalp, self.short), ("daily", daily, self.long), ("flow", flow, self.trend)):
                     try:
                         out[name] = read(folder)
                     except (OSError, ValueError, KeyError, TypeError, IndexError):

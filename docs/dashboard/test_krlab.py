@@ -12,6 +12,7 @@ import krlab as K  # noqa: E402
 
 K.BTC = Path("no-such-folder")      # 이 PC 에서 진짜로 도는 봇 기록을 읽지 않게
 K.BTCM = Path("no-such-folder")
+K.BTCF = Path("no-such-folder")
 
 
 class KrLabTest(unittest.TestCase):
@@ -115,6 +116,24 @@ class KrLabTest(unittest.TestCase):
             for hidden in ("49199", "49209", "0.01354", "333.21", "1012.34", "0.33", "1000"):
                 self.assertNotIn(hidden, raw)
 
+    def test_flow(self):
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(K, "BTCF", Path(tmp)):
+            self.assertTrue(K.flow()[0]["error"])
+            base = dict(eq=999.34, halt=False, slip_rate=0.0002, pos=dict(s=-1, q=0.019, px=66666.6, f=66653.3, t=1798160400))
+            (K.BTCF / "state.json").write_text(json.dumps(dict(base=base, price=66000.0, seen=1798164000)), encoding="utf-8")
+            pub, sec = K.flow()
+            self.assertEqual((pub["n"], pub["pct"], pub["before"], pub["hold"], sec["before"]), (0, 0, 0, "숏", 12.67))       # 첫 거래 전, 들고 있는 것은 잠금 분에만
+            out = 66000 * 1.0002      # 숏은 살 때 밀림
+            self.assertAlmostEqual(sec["after"], 999.34 - (0.019 * (out - 66653.3)) - 0.019 * out * 0.0005 - 1000, places=2)
+            (K.BTCF / "trades.jsonl").write_text(json.dumps(dict(open=1798150000, close=1798160400, side="롱", qty=0.018, entry=55555.5, exit=55666.6, before_cost=2.22, after_cost=0.88), ensure_ascii=False) + "\n", encoding="utf-8")
+            seen = {}
+            raw = K.pack(Path(tmp) / "none", dt.datetime(2027, 1, 5, tzinfo=dt.timezone.utc), "pw", lambda pw, plain: seen.update(plain=plain) or {}).decode("utf-8")
+            pub = json.loads(raw)["flow"]
+            self.assertEqual((pub["n"], pub["wins"], pub["pct"], pub["before"]), (1, 1, 0.09, 0.22))
+            self.assertEqual(json.loads(seen["plain"])["btcflow"]["pos"]["fill"], 66653.3)
+            for hidden in ("66653", "66666", "55555", "55666", "0.019", "0.018", "999.34", "12.67", "1000", "1798150000"):
+                self.assertNotIn(hidden, raw)
+
     def test_btclive(self):
         import base64, hashlib, hmac, threading, urllib.error, urllib.request
         import btclive as L
@@ -123,7 +142,9 @@ class KrLabTest(unittest.TestCase):
             d = Path(tmp)
             open_at = 1798160400
             (d / "state.json").write_text(json.dumps(dict(eq=998.26, t=open_at + 9, day="2027-01-05", n=1, gross=-0.35, fee=0.99, slip=0.4, pos=dict(s=-1, q=0.019, f=66666.6, t=open_at))), encoding="utf-8")
-            feed = L.Feed("pw", d, d)
+            (d / "flow").mkdir()
+            (d / "flow" / "state.json").write_text(json.dumps(dict(seen=open_at, price=55000.0, base=dict(eq=999.5, pos=dict(s=1, q=0.018, px=55555.5, f=55566.6, t=open_at)))), encoding="utf-8")
+            feed = L.Feed("pw", d, d, d / "flow")
             httpd = L.serve(feed, 0)
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             url = f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -132,7 +153,8 @@ class KrLabTest(unittest.TestCase):
                 raw = read()
                 got = json.loads(decrypt("pw", json.loads(raw)["secret"]))
                 self.assertEqual((got["scalp"]["pos"]["side"], got["scalp"]["pos"]["price"], got["scalp"]["trades"], got["daily"]), ("숏", 66666.6, [], None))       # 진입 직후, 일봉 기록 없음
-                for hidden in (b"66666", b"0.019", b"998.26", str(open_at).encode()):
+                self.assertEqual((got["flow"]["pos"]["side"], got["flow"]["before"], got["flow"]["trades"]), ("롱", 0, []))
+                for hidden in (b"55555", b"55566", b"66666", b"0.019", b"998.26", str(open_at).encode()):
                     self.assertNotIn(hidden, raw)
                 (d / "trades.jsonl").write_text(json.dumps(dict(open=open_at, close=open_at + 60, side="숏", entry=66666.6, exit=66600.0, qty=0.019, after_cost=0.5)) + "\n", encoding="utf-8")
                 (d / "ledger.jsonl").write_text(json.dumps(dict(day="2027-01-05", cash=333.2, btc=0.0135, trade_btc=0.0135, fill=49209.5)) + "\n", encoding="utf-8")

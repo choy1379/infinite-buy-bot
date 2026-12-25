@@ -9,7 +9,7 @@ from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
 btc_chart = re.search(r"\n  const BC_URL = .*?(?=\n  function bcShow)", page, re.S).group(0)
-block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
+block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  function btcfHtml.*?(?=\n  function demoBtcf)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
 
 JS = r"""
 const openAttr = () => ""; const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
@@ -154,6 +154,15 @@ const bcM = bcMarkers('scalp', bcD, bcTime('scalp', bcT));
 assert(bcM.map(m => m.text).join() === '롱,정리,숏 보유' && bcM.map(m => m.shape).join() === 'arrowUp,arrowDown,arrowDown' && bcM[0].time === bcTime('scalp', bcT + 60), '차트 화살표: ' + JSON.stringify(bcM));
 assert(bcMarkers('scalp', null, 0).length === 0 && bcMarkers('daily', bcD, '2027-01-01').length === 0 && bcMarkers('scalp', bcD, undefined).length === 0, '빈 화살표');
 assert(['-$10.00', '2번', '숏 보유 중', '$49100.00'].every(t => bcNumbers('scalp', bcD, 0).includes(t)) && bcNumbers('daily', bcD, 49000).includes('아직 산 적이 없어') && bcNumbers('scalp', {}, 1).includes('못 읽었어요'), '차트 손익: ' + bcNumbers('scalp', bcD, 0));
+// 수급 추세(1시간봉): 화살표는 그 시간 봉에, 들고 있는 것까지 비용 전후. 옛 서버(flow 없음)는 안내
+const bcF = { flow: { base: 1000, eq: 999, before: 10, pos: { side: '롱', t: bcT + 3700, price: 50010, raw: 50000, qty: 0.02 }, trades: [{ o: bcT - 100, c: bcT + 3700, side: '숏', buy: 1, sell: 2, qty: 1, pnl: 1 }] } };
+const bcFm = bcMarkers('flow', bcF, bcTime('flow', bcT - 3600));
+assert(bcFm.map(m => m.text).join() === '숏,정리,롱 보유' && bcFm[0].time === bcTime('flow', bcT - 3600) && bcFm[2].time === bcTime('flow', bcT + 3600), '수급 화살표: ' + JSON.stringify(bcFm));
+assert(['<b>롱</b>', '+$20.00', '+$8.09'].every(t => bcNumbers('flow', bcF, 50500).includes(t)) && bcNumbers('flow', {}, 1).includes('다시 켜면') && bcNumbers('flow', { flow: null }, 1).includes('못 읽었어요'), '수급 손익: ' + bcNumbers('flow', bcF, 50500));
+// 수급 카드: 잠기면 금액·산 값 없음, 방향은 보임
+{ const x = { name: 'btcflow', error: null, off: false, n: 1, wins: 1, pct: 0.1, before: 0.2, hold: '숏', halt: false, seen: '2027-01-05T00:00:00Z', deals: [{ date: '2027-01-05', side: '롱', pct: 0.1 }] }, m = { at: x.seen, flow: x };
+  const shut = btcfHtml(m, null, '', Date.parse(x.seen)), opened = btcfHtml(m, { btcflow: { base: 1000, before: 3, after: 2, pos: { qty: 0.02, fill: 50010, at: '2027-01-05 09:00' }, deals: [] } }, '', Date.parse(x.seen));
+  assert(shut.includes('숏') && !/\$[0-9]/.test(shut) && opened.includes('$50010.00'), '수급 카드: ' + shut); }
 // 잠그면 화살표 0개·금액 없음
 { const els = {}, seen = []; el = id => els[id] || (els[id] = { firstChild: 1 });
   bcSeries = { setMarkers: m => seen.push(m.length) }; bcBars = [{ time: bcTime('scalp', bcT), close: 50000 }]; bcData = bcD;
