@@ -13,6 +13,8 @@ import krlab as K  # noqa: E402
 K.BTC = Path("no-such-folder")      # 이 PC 에서 진짜로 도는 봇 기록을 읽지 않게
 K.BTCM = Path("no-such-folder")
 K.BTCF = Path("no-such-folder")
+K.BTCR = Path(tempfile.mkdtemp())      # 반대 모의의 시세 저장도 임시 폴더에
+K.second = lambda t: (50100.0, 49900.0)      # 네트워크를 타지 않게
 
 
 class KrLabTest(unittest.TestCase):
@@ -93,12 +95,33 @@ class KrLabTest(unittest.TestCase):
             pub, sec = json.loads(raw)["btc"], json.loads(seen["plain"])["btcscalp"]
             self.assertEqual((pub["n"], pub["wins"], pub["pct"], pub["today"]), (2, 1, 0.05, dict(date="2027-01-05", n=1, pct=0.3, before=0.44, halt=False)))       # 09:00 앞 거래는 어제
             self.assertEqual((pub["days"], [d["side"] for d in pub["deals"]], pub["off"]), ([dict(date="2027-01-04", n=1, pct=-0.25)], ["숏", "롱"], False))
+            rpub, rsec = json.loads(raw)["btcr"], json.loads(seen["plain"])["btcrev"]
+            self.assertEqual((rpub["n"], rpub["waiting"], [d["side"] for d in rpub["deals"]], rpub["deals"][0]["filled"]), (2, 0, ["롱", "숏"], True))
+            self.assertEqual((len(rsec["deals"]), rsec["gross"] < 0), (2, True))
+            self.assertLess(len(seen["plain"]), K.BLOCK + 1)
             self.assertEqual((sec["pnl"], sec["today"], sec["before"], sec["cost"], sec["deals"][0]["at"], sec["deals"][0]["out"]), (0.53, 3.04, 4.44, 1.4, "2027-01-05 09:10:00", "2027-01-05 09:11:00"))
             for hidden in ("66666", "66777", "0.019", "3.04", "4.44", "09:10", "09:11", "1000"):
                 self.assertNotIn(hidden, raw)
             (K.BTC / "OFF").touch()
             self.assertTrue(K.btc(now)[0]["off"])
         self.assertTrue(K.btc(now)[0]["error"])
+
+    def test_btcr(self):
+        t = dict(side="롱", open=100, close=200, why="익절", qty=0.019, entry=50110.02, exit=50200.0, before_cost=1.9, cost=1.3, after_cost=0.6)
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(K, "BTCR", Path(tmp) / "r"):
+            st, rows, left = K.mirror([t], dict(s=-1, t=300), 150)
+            r = rows[0]      # 원본 롱 → 숏: 팔 땐 그 초의 최저가, 살 땐 최고가 (밀림 포함)
+            self.assertEqual((r["side"], r["open"], r["close"], r["why"], r["entry"], r["exit"], r["filled"], left), ("숏", 100, 200, "익절", round(49900 * 0.9998, 2), round(50100 * 1.0002, 2), True, 0))
+            self.assertLess(r["before_cost"], 0)      # 값이 안 움직여도 불리한 값끼리라 손해
+            self.assertEqual((st["pos"]["s"], st["pos"]["px"]), (1, 50100.0))      # 원본 숏 보유 → 롱 보유
+            def offline(t):
+                raise OSError
+            with unittest.mock.patch.object(K, "second", offline):
+                self.assertEqual(K.mirror([t], None, 999)[1], rows)      # 받아 둔 시세는 다시 안 받음, 채움 기준도 처음 그대로
+                st, got, left = K.mirror([t, dict(t, open=400, close=500)], None, 999)
+                self.assertEqual((got, left, st["pos"], st["eq"]), (rows, 1, None, r["equity"]))
+                st, got, left = K.mirror([dict(t, close=201)], None, 999)      # 들어간 초만 있으면 그 거래는 통째로 뺌
+                self.assertEqual((got, left, st["pos"], st["eq"]), ([], 1, None, 1000.0))
 
     def test_btcm(self):
         row = lambda day, trade, eq: dict(written=f"{day}T09:01:05", late=False, day=day, price=49199.68, up=[True, False, True], target=0.6667, trade_btc=trade,
@@ -143,7 +166,7 @@ class KrLabTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             d = Path(tmp)
             open_at = 1798160400
-            (d / "state.json").write_text(json.dumps(dict(eq=998.26, t=open_at + 9, day="2027-01-05", n=1, gross=-0.35, fee=0.99, slip=0.4, pos=dict(s=-1, q=0.019, f=66666.6, t=open_at))), encoding="utf-8")
+            (d / "state.json").write_text(json.dumps(dict(eq=998.26, t=open_at + 9, day="2027-01-05", n=1, gross=-0.35, fee=0.99, slip=0.4, pos=dict(s=-1, q=0.019, px=66680.0, f=66666.6, t=open_at))), encoding="utf-8")
             (d / "flow").mkdir()
             (d / "flow" / "state.json").write_text(json.dumps(dict(seen=open_at, price=55000.0, base=dict(eq=999.5, pos=dict(s=1, q=0.018, px=55555.5, f=55566.6, t=open_at)))), encoding="utf-8")
             feed = L.Feed("pw", d, d, d / "flow")
@@ -156,9 +179,10 @@ class KrLabTest(unittest.TestCase):
                 got = json.loads(decrypt("pw", json.loads(raw)["secret"]))
                 self.assertEqual((got["scalp"]["pos"]["side"], got["scalp"]["pos"]["price"], got["scalp"]["trades"], got["daily"]), ("숏", 66666.6, [], None))       # 진입 직후, 일봉 기록 없음
                 self.assertEqual((got["flow"]["pos"]["side"], got["flow"]["before"], got["flow"]["trades"]), ("롱", 0, []))
+                self.assertEqual((got["rev"]["pos"]["side"], got["rev"]["trades"]), ("롱", []))
                 for hidden in (b"55555", b"55566", b"66666", b"0.019", b"998.26", str(open_at).encode()):
                     self.assertNotIn(hidden, raw)
-                (d / "trades.jsonl").write_text(json.dumps(dict(open=open_at, close=open_at + 60, side="숏", entry=66666.6, exit=66600.0, qty=0.019, after_cost=0.5)) + "\n", encoding="utf-8")
+                (d / "trades.jsonl").write_text(json.dumps(dict(open=open_at, close=open_at + 60, side="숏", entry=66666.6, exit=66600.0, qty=0.019, why="익절", before_cost=1.8, after_cost=0.5)) + "\n", encoding="utf-8")
                 (d / "ledger.jsonl").write_text(json.dumps(dict(day="2027-01-05", cash=333.2, btc=0.0135, trade_btc=0.0135, fill=49209.5)) + "\n", encoding="utf-8")
                 box = json.loads(read("/btc?t=1"))["secret"]
                 got = json.loads(decrypt("pw", box))

@@ -11,22 +11,42 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from krlab import BTC, BTC_CASH, BTCF, BTCF_CASH, BTCM, BTCM_CASH
+from krlab import BTC, BTC_CASH, BTCF, BTCF_CASH, BTCM, BTCM_CASH, mirror
 from maxfee import ROOT       # ROOT 를 sys.path 에 넣어 laoer 를 읽을 수 있게 됨
 from laoer.config import load_config
 from laoer.dashboard import encrypt
 
-PORT, PAD = 8766, 32768       # PAD: 암호문 길이로 거래 수가 안 보이게 채우는 크기
+PORT, PAD = 8766, 65536       # PAD: 암호문 길이로 거래 수가 안 보이게 채우는 크기
+
+
+def scalp_read(folder):
+    st = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    log = folder / "trades.jsonl"
+    return st, [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []
+
+
+def scalp_view(folder, eq, seen, day, got, pos):
+    total = lambda rows, k: round(sum(t[k] for t in rows), 2)
+    mine = [t for t in got if str(dt.datetime.fromtimestamp(t["close"], dt.timezone.utc).date()) == day]
+    return dict(base=BTC_CASH, eq=eq, seen=seen, off=(folder / "OFF").exists(), before=total(got, "before_cost"),
+                today=dict(day=day, n=len(mine), before=total(mine, "before_cost"), after=total(mine, "after_cost")),
+                pos=dict(side="롱" if pos["s"] > 0 else "숏", t=pos["t"], price=pos["f"], raw=pos["px"], qty=pos["q"]) if pos else None,
+                trades=[dict(o=t["open"], c=t["close"], side=t["side"], buy=t["entry"], sell=t["exit"], qty=t["qty"], pnl=round(t["after_cost"], 2),
+                             **(dict(filled=True) if t.get("filled") else {})) for t in got[-200:]])
 
 
 def scalp(folder):
-    st = json.loads((folder / "state.json").read_text(encoding="utf-8"))
-    log, p = folder / "trades.jsonl", st["pos"]
-    got = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()[-200:]] if log.exists() else []
-    return dict(base=BTC_CASH, eq=st["eq"], seen=st["t"], off=(folder / "OFF").exists(),
-                today=dict(day=st["day"], n=st["n"], before=round(st["gross"], 2), after=round(st["gross"] - st["fee"] - st["slip"], 2)),
-                pos=dict(side="롱" if p["s"] > 0 else "숏", t=p["t"], price=p["f"], qty=p["q"]) if p else None,
-                trades=[dict(o=t["open"], c=t["close"], side=t["side"], buy=t["entry"], sell=t["exit"], qty=t["qty"], pnl=round(t["after_cost"], 2)) for t in got])
+    st, got = scalp_read(folder)
+    out = scalp_view(folder, st["eq"], st["t"], st["day"], got, st["pos"])
+    out["today"] = dict(day=st["day"], n=st["n"], before=round(st["gross"], 2), after=round(st["gross"] - st["fee"] - st["slip"], 2))
+    return out
+
+
+def rev(folder):
+    """초단타를 반대로 한 모의. 꺼짐·마지막 시각은 원본 것."""
+    st, got = scalp_read(folder)
+    mine, rows, _ = mirror(got, st["pos"], dt.datetime.now().timestamp())
+    return scalp_view(folder, mine["eq"], st["t"], st["day"], rows, mine["pos"])
 
 
 def daily(folder):
@@ -59,7 +79,7 @@ class Feed:
             key = tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in self.files)
             if key != self.key:
                 out = {}
-                for name, read, folder in (("scalp", scalp, self.short), ("daily", daily, self.long), ("flow", flow, self.trend)):
+                for name, read, folder in (("scalp", scalp, self.short), ("rev", rev, self.short), ("daily", daily, self.long), ("flow", flow, self.trend)):
                     try:
                         out[name] = read(folder)
                     except (OSError, ValueError, KeyError, TypeError, IndexError):

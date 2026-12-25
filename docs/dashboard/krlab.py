@@ -6,19 +6,26 @@ py -3 -B docs/dashboard/krlab.py     (예약 dashboard-cards: 10분마다. 등�
 미장은 종목도 암호문에만 (봇이 올리는 모의 실험실 공개분과 같은 기준).
 봇의 대시보드 코드(laoer/)를 안 고치는 이유: 고치면 서버 자동 배포가 봇 전부를 재시작한다."""
 import datetime as dt
+import http.client
 import json
+import os
 import re
 import sys
+import urllib.request
 from pathlib import Path
 
 from maxfee import KST, ROOT, publish
 from monthly import BOTS, KR, NY, US, budget, logs, sold
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "btc-scalp"))
+import scalp as SC      # 반대 모의도 체결 계산은 초단타 모의 봇 것 그대로
 
 RULES = ("kr", "krlev", "krgap1", "krsurge")          # kr = 실전 봇의 모의 장부 (state/)
 US_RULES = ("us", "gaporb", "gaptqqq", "lasthour", "regime", "retest")      # us = 실전 봇의 모의 장부 (state/)
 SINCE = {b[0]: b[3] for b in BOTS}["kr"]            # 그 앞은 실제 돈·옛 규칙 거래가 섞여 있음
 BRANCH, FILE, BLOCK = "krlab-data", "krlab.json", 16384          # BLOCK: 암호문 길이로 거래 수가 안 보이게 채우는 크기
 BTC, BTC_CASH = Path(r"C:\mode\btc-scalp"), 1000.0      # 비트코인 초단타 모의 봇이 도는 폴더와 시작 금액
+BTCR = Path(r"C:\mode\btc-reverse")      # 반대 모의가 받아 둔 1초 시세
 BTCM, BTCM_CASH = Path(r"C:\mode\btc-paper"), 1000.0    # 비트코인 1·3·6개월 모의 기록 폴더(읽기만)와 시작 금액
 BTCF, BTCF_CASH = Path(r"C:\mode\btc-flow"), 1000.0      # 비트코인 수급 추세 롱·숏 모의 봇이 도는 폴더(읽기만)와 시작 금액
 # 안 산 이유 중 가격·금액이 섞일 수 있는 것은 정해 둔 말로만 내보낸다
@@ -118,29 +125,104 @@ def us_rule(root, name, now):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None
 
 
-def btc(now):
-    """비트코인 초단타 모의 봇(docs/btc-scalp/scalp.py) 의 (공개, 잠금). 하루는 UTC 자정(한국 09:00)부터, % 는 시작 금액 기준."""
+def second(t):
+    """그 1초의 (최고, 최저): 바이낸스 선물 공개 체결. 주문·계정·키 없음."""
+    url, ask, prices = "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1000&", f"startTime={t * 1000}&endTime={t * 1000 + 999}", []
+    while True:
+        with urllib.request.urlopen(url + ask, timeout=3) as r:
+            got = json.load(r)
+        prices += [float(x["p"]) for x in got if x["T"] < t * 1000 + 1000]
+        if len(got) < 1000 or got[-1]["T"] >= t * 1000 + 1000:      # 1000건이 넘는 초는 번호로 이어 받음
+            return max(prices), min(prices)
+        ask = f"fromId={got[-1]['a'] + 1}"
+
+
+def mirror(got, pos, now):
+    """초단타 모의의 거래를 같은 초에 롱↔숏만 뒤집은 (상태, 거래, 아직 계산 못 한 수). 가상 $1,000, 체결 계산은 scalp.fill 그대로.
+    원본 값을 그대로 뒤집으면 반대쪽이 그 초의 가장 좋은 값을 받으므로, 반대쪽에 불리한 값을 공개 시세에서 받아 씀. since 앞에 들어간 거래는 '채움'."""
+    f = BTCR / "seconds.json"
     try:
-        f, log = BTC / "state.json", BTC / "trades.jsonl"
-        st = json.loads(f.read_text(encoding="utf-8"))
-        got = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []      # 첫 거래 전에는 파일이 없다
-        day = lambda t: str(dt.datetime.fromtimestamp(t, dt.timezone.utc).date())
-        at = lambda t: f"{dt.datetime.fromtimestamp(t, KST):%Y-%m-%d %H:%M:%S}"
-        add = lambda rows, k: round(sum(t[k] for t in rows), 2)
-        share = lambda rows, k: round(sum(t[k] for t in rows) / BTC_CASH * 100, 2)
-        today, p = day(now.timestamp()), st["pos"]
-        mine, days = [t for t in got if day(t["close"]) == today], sorted({day(t["close"]) for t in got} - {today})[-5:][::-1]
-        of = lambda d: [t for t in got if day(t["close"]) == d]
-        public = dict(name="btcscalp", error=None, off=(BTC / "OFF").exists(), n=len(got), wins=sum(t["after_cost"] > 0 for t in got), pct=share(got, "after_cost"),
-                      hold=("롱" if p["s"] > 0 else "숏") if p else None, seen=dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),
-                      today=dict(date=today, n=len(mine), pct=share(mine, "after_cost"), before=share(mine, "before_cost"), halt=st["halt"] and st["day"] == today),
-                      days=[dict(date=d, n=len(of(d)), pct=share(of(d), "after_cost")) for d in days],
-                      deals=[dict(date=at(t["open"])[:10], side=t["side"], pct=round(t["after_cost"] / (t["qty"] * t["entry"]) * 100, 2)) for t in got[-5:][::-1]])
-        secret = dict(base=BTC_CASH, pnl=add(got, "after_cost"), today=add(mine, "after_cost"), before=add(mine, "before_cost"), cost=add(mine, "cost"),
-                      deals=[dict(at=at(t["open"]), out=at(t["close"]), qty=t["qty"], fill=t["entry"], sell=t["exit"], pnl=round(t["after_cost"], 2)) for t in got[-5:][::-1]])
-        return public, secret
+        memo, new = json.loads(f.read_text(encoding="utf-8")), False
+    except (OSError, ValueError):
+        memo, new = dict(since=int(now), sec={}), True
+    sec, had = memo["sec"], len(memo["sec"])
+    st, out, left = SC.fresh(), [], 0
+
+    def fill(t, want):
+        if str(t) not in sec:
+            sec[str(t)] = second(t)
+        st["want"] = want
+        return SC.fill(st, t, *sec[str(t)])
+
+    flip = lambda long: "숏" if long else "롱"
+    try:
+        for x in got:
+            fill(x["open"], flip(x["side"] == "롱"))
+            if st["pos"]:      # 잔고가 최소 주문보다 적으면 안 들어감
+                out.append(dict(fill(x["close"], x["why"]), filled=x["open"] < memo["since"]))
+        if pos:
+            fill(pos["t"], flip(pos["s"] > 0))
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):      # 시세를 못 받으면 거기까지만. 다음에 이어서
+        st.update(pos=None, eq=out[-1]["equity"] if out else SC.CASH)
+        left = len(got) - len(out)
+    if new or len(sec) > had:
+        try:
+            BTCR.mkdir(parents=True, exist_ok=True)
+            tmp = f.with_suffix(f".{os.getpid()}.tmp")
+            tmp.write_text(json.dumps(memo), encoding="utf-8")
+            os.replace(tmp, f)
+        except OSError:
+            pass      # 못 남겨도 다음에 다시 계산
+    return st, out, left
+
+
+def scalp_doc(name, got, pos, halt, now, off, seen):
+    """초단타 한 벌의 (공개, 잠금). 하루는 UTC 자정(한국 09:00)부터, % 는 시작 금액 기준."""
+    day = lambda t: str(dt.datetime.fromtimestamp(t, dt.timezone.utc).date())
+    at = lambda t: f"{dt.datetime.fromtimestamp(t, KST):%Y-%m-%d %H:%M:%S}"
+    add = lambda rows, k: round(sum(t[k] for t in rows), 2)
+    share = lambda rows, k: round(sum(t[k] for t in rows) / BTC_CASH * 100, 2)
+    mark = lambda t: dict(filled=True) if t.get("filled") else {}
+    today = day(now.timestamp())
+    mine, days = [t for t in got if day(t["close"]) == today], sorted({day(t["close"]) for t in got} - {today})[-5:][::-1]
+    of = lambda d: [t for t in got if day(t["close"]) == d]
+    public = dict(name=name, error=None, off=off, n=len(got), wins=sum(t["after_cost"] > 0 for t in got), pct=share(got, "after_cost"), before=share(got, "before_cost"),
+                  hold=("롱" if pos["s"] > 0 else "숏") if pos else None, seen=seen,
+                  today=dict(date=today, n=len(mine), pct=share(mine, "after_cost"), before=share(mine, "before_cost"), halt=halt),
+                  days=[dict(date=d, n=len(of(d)), pct=share(of(d), "after_cost")) for d in days],
+                  deals=[dict(date=at(t["open"])[:10], side=t["side"], pct=round(t["after_cost"] / (t["qty"] * t["entry"]) * 100, 2), **mark(t)) for t in got[-5:][::-1]])
+    secret = dict(base=BTC_CASH, pnl=add(got, "after_cost"), gross=add(got, "before_cost"), today=add(mine, "after_cost"), before=add(mine, "before_cost"), cost=add(mine, "cost"),
+                  deals=[dict(at=at(t["open"]), out=at(t["close"]), qty=t["qty"], fill=t["entry"], sell=t["exit"], pnl=round(t["after_cost"], 2)) for t in got[-5:][::-1]])
+    return public, secret
+
+
+def scalp_files():
+    """초단타 모의 봇의 (상태, 거래, 상태를 쓴 시각). 읽기만."""
+    f, log = BTC / "state.json", BTC / "trades.jsonl"
+    st = json.loads(f.read_text(encoding="utf-8"))
+    got = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()] if log.exists() else []      # 첫 거래 전에는 파일이 없다
+    return st, got, dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds")
+
+
+def btc(now):
+    """비트코인 초단타 모의 봇(docs/btc-scalp/scalp.py) 의 (공개, 잠금)."""
+    try:
+        st, got, seen = scalp_files()
+        halt = st["halt"] and st["day"] == str(now.astimezone(dt.timezone.utc).date())
+        return scalp_doc("btcscalp", got, st["pos"], halt, now, (BTC / "OFF").exists(), seen)
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name="btcscalp", error="모의 봇 상태를 못 읽음"), None
+
+
+def btcr(now):
+    """초단타를 전부 반대로 한 모의의 (공개, 잠금). 꺼짐·멈춤은 원본을 따름."""
+    try:
+        st, got, seen = scalp_files()
+        rev, rows, left = mirror(got, st["pos"], now.timestamp())
+        public, secret = scalp_doc("btcrev", rows, rev["pos"], False, now, (BTC / "OFF").exists(), seen)
+        return dict(public, waiting=left), secret
+    except (OSError, ValueError, KeyError, TypeError):
+        return dict(name="btcrev", error="반대 모의를 계산하지 못함"), None
 
 
 def btcm():
@@ -196,6 +278,9 @@ def pack(root, now, password, encrypt):
     doc["btc"], s = btc(now)
     if s:
         secret["btcscalp"] = s
+    doc["btcr"], s = btcr(now)
+    if s:
+        secret["btcrev"] = s
     doc["btcm"], s = btcm()
     if s:
         secret["btcm"] = s

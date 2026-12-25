@@ -264,6 +264,8 @@
   #bc-warn .notice { margin-bottom: 8px; } #bc-log .ord { display: flex; flex-wrap: wrap; gap: 0 10px; } #bc-log .num { text-align: right; margin-left: auto; } #bc-log .day { max-width: 560px; }
   @media (max-width: 600px) { #bc-log .num br { display: none; } #bc-log .ord .lg-o { white-space: normal; margin-right: 0; } }      /* 좁으면 값이 줄을 바꾸고, 손익이 아래 줄로 내려가면 한 줄로 */
   #bc-nochart:empty { display: none; }
+  .bc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; } .bc-two > div { min-width: 0; } .bc-two h4 { margin: 8px 0 4px; font-size: 0.9rem; }
+  @media (max-width: 720px) { .bc-two { grid-template-columns: 1fr; } }
   #bc-src { margin-top: 14px; }
   #dt-btc h3 { font-size: 0.95rem; margin: 14px 0 6px; }
   .bc-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -4876,7 +4878,7 @@
     const held = `<p class="muted">${p ? `${esc(p.side)} 보유 중: ${p.qty.toFixed(3)} BTC, ${usd(p.price)} 에 들어감 → 지금 ${price ? bcGain(open) : '–'}` : '지금 들고 있는 것 없음'}</p>`;
     const all = `지금까지${p ? '(들고 있는 것 포함)' : ''}`, after = known ? bcGain(d.eq - d.base + open) : '–';
     if (kind === 'flow') return `<p>${all} ${after} <span class="muted">· 비용 전</span> ${known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–'}</p>${held}`;
-    return `<p>${all} ${after} <span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${bcGain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${bcGain(d.today.after)}</p>${held}`;
+    return `<p>${all} ${after} <span class="muted">· 비용 전</span> ${known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–'} <span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${bcGain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${bcGain(d.today.after)}</p>${held}`;
   }
   // 10분 간격 자료는 차트와 어긋난다. 잠금 해제 중이면 차트가 받는 실시간 기록으로 건수·최근 거래를 덮어씀 (일봉은 하루 한 번이라 그대로)
   function bcLive(kind, x, q, d) {
@@ -4886,7 +4888,7 @@
     return [{ ...x, off: d.off, hold: d.pos ? d.pos.side : null, seen: new Date(d.seen * 1000).toISOString(),
       ...(all ? { n: d.trades.length, wins: d.trades.filter(t => t.pnl > 0).length, pct: pc(d.trades.reduce((a, t) => a + t.pnl, 0)) } : {}),
       ...(d.today ? { today: { ...x.today, date: d.today.day, n: d.today.n } } : {}),
-      deals: last.map(t => ({ date: at(kind === 'flow' ? t.c : t.o).slice(0, 10), side: t.side, pct: Math.round(t.pnl / (t.qty * t.buy) * 10000) / 100 })) },
+      deals: last.map(t => ({ date: at(kind === 'flow' ? t.c : t.o).slice(0, 10), side: t.side, pct: Math.round(t.pnl / (t.qty * t.buy) * 10000) / 100, filled: t.filled })) },
       { ...q, base: d.base, deals: last.map(t => ({ at: at(t.o), out: t.c ? at(t.c) : null, qty: t.qty, fill: t.buy, sell: t.sell, pnl: t.pnl })) }];
   }
   // 봇 하나의 [손익 줄(실시간 손익이 없을 때), 거래 기록, 설명]. x = 공개분, q = 잠금분(잠기면 없음). 하루는 한국 09:00(UTC 자정)부터
@@ -4896,7 +4898,7 @@
     // 나온 날이 들어간 날과 같으면 시각만. 옛 자료에 나온 시각이 없으면 값만
     const when = (t, day) => t ? `${t.slice(0, 10) === day ? '' : `${esc(md(t.slice(0, 10)))} `}${esc(t.slice(11))} · ` : '';
     return `<div class="day">${x.deals.map((d, i) => { const z = q && q.deals[i];
-      return `<div class="ord"><span><b>${esc(d.side)}</b>${z ? `${cell('들어감', when(z.at) + usd(z.fill))}${cell('나옴', when(z.out, z.at.slice(0, 10)) + usd(z.sell))}${cell('수량', `${z.qty.toFixed(3)} BTC`)}` : ` <small class="muted lg-o">${esc(md(d.date))}</small>`}</span>
+      return `<div class="ord"><span><b>${esc(d.side)}</b>${d.filled ? ' <small class="muted">채움</small>' : ''}${z ? `${cell('들어감', when(z.at) + usd(z.fill))}${cell('나옴', when(z.out, z.at.slice(0, 10)) + usd(z.sell))}${cell('수량', `${z.qty.toFixed(3)} BTC`)}` : ` <small class="muted lg-o">${esc(md(d.date))}</small>`}</span>
         <span class="num">${z ? `손익 ${bcGain(z.pnl)}<br> ` : ''}수익률 ${bcPc(d.pct)}</span></div>`; }).join('')}</div>`;
   }
   const bcCount = (x, q) => `끝난 거래 ${num(x.n)}건${x.n ? `${q ? ` (${pct(x.pct, 1)})` : ''} · ${num(x.wins)}승 ${num(x.n - x.wins)}패` : ''}`;
@@ -4904,7 +4906,7 @@
   const BC_BOTS = {
     scalp(x, q, now) {
       const t = x.today.date === new Date(now).toISOString().slice(0, 10) ? x.today : null;
-      return [`<p>지금까지 ${bcTotal(x, q && q.pnl)} <span class="muted">· ${t && t.n ? `오늘 ${num(t.n)}번, 비용 전</span> ${q ? bcGain(q.before) : bcPc(t.before)} <span class="muted">/ 비용 뒤</span> ${q ? bcGain(q.today) : bcPc(t.pct)}` : `${t ? '오늘 끝난 거래 없음' : '오늘 기록이 아직 없어요'}</span>`}</p>${bcLine(x.hold ? `${esc(x.hold)} 보유 중` : '지금 들고 있는 것 없음')}`,
+      return [`<p>지금까지 ${bcTotal(x, q && q.pnl)}${q || x.n ? ` <span class="muted">· 비용 전</span> ${q && q.gross != null ? bcGain(q.gross) : bcPc(x.before)}` : ''} <span class="muted">· ${t && t.n ? `오늘 ${num(t.n)}번, 비용 전</span> ${q ? bcGain(q.before) : bcPc(t.before)} <span class="muted">/ 비용 뒤</span> ${q ? bcGain(q.today) : bcPc(t.pct)}` : `${t ? '오늘 끝난 거래 없음' : '오늘 기록이 아직 없어요'}</span>`}</p>${bcLine(x.hold ? `${esc(x.hold)} 보유 중` : '지금 들고 있는 것 없음')}`,
         bcLine(x.off ? '꺼 둠' : t && t.halt ? '하루 3% 잃어서 쉬는 중' : '', bcCount(x, q), q && `시작 ${usd(q.base)}`) + bcDeals(x, q)
           + (x.days.length ? `<p class="muted">지난 하루: ${x.days.map(d => `<span class="lg-o">${esc(md(d.date))} ${num(d.n)}번 ${bcPc(d.pct)}</span>`).join(' ')}</p>` : ''),
         '과거 2주로 확인했을 때 35% 손해였던 규칙이라, 앞으로도 그런지 모의로 지켜보는 중이에요 · 롱은 오르면, 숏은 내리면 버는 거래예요 · 하루는 한국 09:00부터'];
@@ -4927,6 +4929,19 @@
     },
   };
   const BC_DOC = { scalp: ['btc', 'btcscalp'], flow: ['flow', 'btcflow'], daily: ['btcm', 'btcm'] };   // krlab.json 의 공개분·잠금분 이름
+  // 초단타 칸은 전부 반대로 한 모의를 바로 옆에. 반대쪽이 없거나 깨져도 원본은 그대로
+  function bcPair(out, m, s, live, price, now) {
+    const x = m.btcr, two = (a, b) => `<div class="bc-two"><div><h4>지금 초단타</h4>${a}</div><div><h4>반대로</h4>${b}</div></div>`;
+    if (!x) return out;
+    let num = '', log = '<p class="muted">반대 모의를 못 읽었어요</p>';
+    if (!x.error) {
+      const d = live && live.rev, [y, q] = bcLive('scalp', x, s && s.btcrev, d), [head, deals] = BC_BOTS.scalp(y, q, now);
+      num = d ? bcNumbers('scalp', d, price) : head;
+      log = deals + (x.waiting ? `<p class="muted">${num(x.waiting)}건은 아직 계산 전</p>` : '');
+    }
+    return { ...out, num: two(out.num, num), log: two(out.log, log),
+      src: `반대로: 같은 시각에 롱↔숏만 뒤집고 같이 정리, 가상 $1,000, 수수료·밀림 똑같이 · '채움'은 이 화면을 만들기 전 거래를 기록으로 계산한 것 · ${out.src}` };
+  }
   // 고르지 않은 봇이 멈춰도 보이게 경고는 세 봇 모두
   function bcWarn(m, live, fail, now) {
     const at = m ? Date.parse(m.at) : now, out = [m && fail ? `거래 기록 새로 받기 실패 (${fail})` : '', now - at > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : ''];
@@ -4951,7 +4966,8 @@
     if (!m[pub]) return none('아직 올라온 거래 기록이 없어요');
     if (m[pub].error) return none('거래 기록을 못 읽었어요');
     const [x, q] = bcLive(kind, m[pub], s && s[sec], d), [head, log, src] = BC_BOTS[kind](x, q, now), fresh = kind !== 'daily' && d && q;
-    return { ...out, num: out.num || head, log, src: `${src} · ${fresh ? `거래 기록은 매매 몇 초 뒤 반영` : `거래 기록은 ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요`} · 마지막 기록 ${esc(kst(x.seen))}` };
+    const one = { ...out, num: out.num || head, log, src: `${src} · ${fresh ? `거래 기록은 매매 몇 초 뒤 반영` : `거래 기록은 ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요`} · 마지막 기록 ${esc(kst(x.seen))}` };
+    return kind === 'scalp' ? bcPair(one, m, s, live, price, now) : one;
   }
   const bcPut = (id, html) => { const e = el(id); if (e.bcHtml !== html) { e.bcHtml = html; e.innerHTML = html; } };   // 1초마다 부르므로 바뀔 때만 다시 그림
   function bcDraw() {
@@ -5039,14 +5055,17 @@
       daily: { base: 1000, cash: 330, btc: 0.0135, fills: [{ day: bcTime('daily', now - 20 * 86400), side: '매수', price: 49600, qty: 0.0135 }] },
       flow: { base: 1000, eq: 1011.2, seen: now, off: false, before: 14.5, pos: { side: '롱', t: now - 18000, price: 49950, raw: 49940, qty: 0.02 },
         trades: [{ o: now - 260000, c: now - 140000, side: '숏', buy: 50400, sell: 49700, qty: 0.019, pnl: 12.1 }] } };
+    data.rev = { ...data.scalp, eq: 991.2, before: -1.9, today: { ...data.scalp.today, before: -1.9, after: -4.6 }, pos: { ...data.scalp.pos, side: '롱' },
+      trades: data.scalp.trades.map(t => ({ ...t, side: t.side === '롱' ? '숏' : '롱', pnl: -t.pnl - 2.6, filled: true })) };
+    data.scalp.before = 1.2; data.scalp.pos.raw = data.scalp.pos.price; data.rev.pos.raw = data.rev.pos.price;
     return { bars, data };
   }
   function demoBcDoc() {   // 지어낸 숫자. 초단타·수급 추세의 건수·거래는 demoBc 로 덮임
     const now = Date.now(), at = new Date(now).toISOString(), date = at.slice(0, 10), day = n => new Date(now - n * 864e5).toISOString().slice(0, 10);
-    return { open: { at, btc: { name: 'btcscalp', error: null, off: false, n: 2, wins: 1, pct: -0.15, hold: '숏', seen: at, today: { date, n: 2, pct: -0.15, before: 0.12, halt: false }, days: [{ date: day(1), n: 10, pct: -0.2 }], deals: [] },
+    return { open: { at, btcr: { name: 'btcrev', error: null, off: false, n: 2, wins: 0, pct: -0.88, before: -0.19, hold: '롱', seen: at, today: { date, n: 2, pct: -0.46, before: -0.19, halt: false }, days: [], deals: [] }, btc: { name: 'btcscalp', error: null, off: false, n: 2, wins: 1, pct: -0.15, hold: '숏', seen: at, today: { date, n: 2, pct: -0.15, before: 0.12, halt: false }, days: [{ date: day(1), n: 10, pct: -0.2 }], deals: [] },
         flow: { name: 'btcflow', error: null, off: false, n: 1, wins: 1, pct: 1.21, before: 1.4, hold: '롱', halt: false, seen: at, deals: [] },
         btcm: { name: 'btcm', error: null, day: date, n: 20, up: 2, target: 67, pct: 0.5, bad: 0.3, seen: at, deals: [{ date: day(20), side: '매수', target: 67 }] } },
-      money: { btcscalp: { base: 1000, deals: [] }, btcflow: { base: 1000, deals: [] },
+      money: { btcscalp: { base: 1000, deals: [] }, btcrev: { base: 1000, deals: [] }, btcflow: { base: 1000, deals: [] },
         btcm: { base: 1000, equity: 1005, bad: 1003, cash: 330, btc: 0.0135, price: 50000, deals: [{ qty: 0.0135, fill: 49600, fee: 0.33 }] } } };
   }
   async function bcFeed() {
