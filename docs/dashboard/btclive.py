@@ -9,9 +9,11 @@ import json
 import os
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from krlab import BTC, BTC_CASH, BTCF, BTCF_CASH, BTCM, BTCM_CASH, mirror
+from krlab import BTC, BTC_CASH, BTCF, BTCF_CASH, BTCM, BTCM_CASH, compute, rev_read
+import krlab
 from maxfee import ROOT       # ROOT 를 sys.path 에 넣어 laoer 를 읽을 수 있게 됨
 from laoer.config import load_config
 from laoer.dashboard import encrypt
@@ -45,8 +47,8 @@ def scalp(folder):
 def rev(folder):
     """초단타를 반대로 한 모의. 꺼짐·마지막 시각은 원본 것."""
     st, got = scalp_read(folder)
-    mine, rows, left = mirror(got, st["pos"], dt.datetime.now().timestamp())
-    return dict(scalp_view(folder, mine["eq"], st["t"], st["day"], rows, mine["pos"]), waiting=left)
+    mine, rows, left, skipped = rev_read(got, st["pos"], time.time())
+    return dict(scalp_view(folder, mine["eq"], st["t"], st["day"], rows, mine["pos"]), waiting=left, skipped=skipped)
 
 
 def daily(folder):
@@ -71,7 +73,7 @@ class Feed:
 
     def __init__(self, password, short=BTC, long=BTCM, trend=BTCF):
         self.password, self.short, self.long, self.trend = password, short, long, trend
-        self.files = (short / "state.json", short / "trades.jsonl", short / "OFF", long / "ledger.jsonl", trend / "state.json", trend / "trades.jsonl", trend / "OFF")
+        self.files = (short / "state.json", short / "trades.jsonl", short / "OFF", long / "ledger.jsonl", trend / "state.json", trend / "trades.jsonl", trend / "OFF", krlab.BTCR / "rev.json")
         self.salt, self.lock, self.key, self.body = os.urandom(16), threading.Lock(), None, None      # 솔트를 고정해야 브라우저가 열쇠를 다시 씀
 
     def get(self):
@@ -114,6 +116,19 @@ def serve(feed, port=PORT):
     return Server(("127.0.0.1", port), Handler)
 
 
+def follow(folder=BTC):
+    """반대 모의를 뒤에서 계속 계산. 시세·파일 오류가 나도 서버는 계속."""
+    while True:
+        wait = 5
+        try:
+            st, got = scalp_read(folder)
+            compute(got, st["pos"], time.time())
+        except Exception as e:
+            print(f"{dt.datetime.now():%m-%d %H:%M} 반대 모의 계산 실패: {type(e).__name__}: {e}", flush=True)
+            wait = 60
+        time.sleep(wait)
+
+
 def main():
     if sys.stdout is None:
         (ROOT / "state").mkdir(exist_ok=True)
@@ -127,6 +142,7 @@ def main():
     except OSError:
         return 0      # 이미 돌고 있음 (예약이 5분마다 부름)
     print(f"{dt.datetime.now():%Y-%m-%d %H:%M} 127.0.0.1:{PORT} 에서 시작")
+    threading.Thread(target=follow, daemon=True).start()
     httpd.serve_forever()
 
 

@@ -6,13 +6,13 @@ py -3 -B docs/dashboard/krlab.py     (예약 dashboard-cards: 10분마다. 등�
 미장은 종목도 암호문에만 (봇이 올리는 모의 실험실 공개분과 같은 기준).
 봇의 대시보드 코드(laoer/)를 안 고치는 이유: 고치면 서버 자동 배포가 봇 전부를 재시작한다."""
 import datetime as dt
-import http.client
 import json
 import os
 import re
 import sys
 import time
 import urllib.request
+from collections import deque
 from pathlib import Path
 
 from maxfee import KST, ROOT, publish
@@ -26,7 +26,7 @@ US_RULES = ("us", "gaporb", "gaptqqq", "lasthour", "regime", "retest")      # us
 SINCE = {b[0]: b[3] for b in BOTS}["kr"]            # 그 앞은 실제 돈·옛 규칙 거래가 섞여 있음
 BRANCH, FILE, BLOCK = "krlab-data", "krlab.json", 16384          # BLOCK: 암호문 길이로 거래 수가 안 보이게 채우는 크기
 BTC, BTC_CASH = Path(r"C:\mode\btc-scalp"), 1000.0      # 비트코인 초단타 모의 봇이 도는 폴더와 시작 금액
-BTCR = Path(r"C:\mode\btc-reverse")      # 반대 모의가 받아 둔 1초 시세
+BTCR = Path(r"C:\mode\btc-reverse")      # 반대 모의의 계산 결과
 BTCM, BTCM_CASH = Path(r"C:\mode\btc-paper"), 1000.0    # 비트코인 1·3·6개월 모의 기록 폴더(읽기만)와 시작 금액
 BTCF, BTCF_CASH = Path(r"C:\mode\btc-flow"), 1000.0      # 비트코인 수급 추세 롱·숏 모의 봇이 도는 폴더(읽기만)와 시작 금액
 # 안 산 이유 중 가격·금액이 섞일 수 있는 것은 정해 둔 말로만 내보낸다
@@ -126,58 +126,113 @@ def us_rule(root, name, now):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None
 
 
-def second(t):
-    """그 1초의 (최고, 최저): 바이낸스 선물 공개 체결. 주문·계정·키 없음."""
-    url, ask, prices = "https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1000&", f"startTime={t * 1000}&endTime={t * 1000 + 999}", []
+def agg(ask):
+    """바이낸스 선물 공개 체결 1000건까지. 주문·계정·키 없음."""
+    with urllib.request.urlopen("https://fapi.binance.com/fapi/v1/aggTrades?symbol=BTCUSDT&limit=1000&" + ask, timeout=10) as r:
+        return json.load(r)
+
+
+WALKS = {}      # 아직 안 끝난 따라가기 (들어간 초, 방향). 받은 데까지 이어서 함
+
+
+def walk(t, s):
+    """t 초에 s(1 롱, -1 숏)로 들어가 초단타 모의의 정리 규칙(scalp.step: 익절·손절·10분)을 그대로 따라감.
+    dict(s, hl=들어간 초의 [고, 저], out=[나온 초, 이유, 고, 저] 또는 아직 들고 있으면 None)."""
+    job = WALKS.get((t, s))
+    if not job:
+        job = WALKS[t, s] = dict(st=dict(SC.fresh(), want="롱" if s > 0 else "숏"), win=deque(), bars=SC.Bars(), ask=f"startTime={t * 1000}", hl=None)
     while True:
-        with urllib.request.urlopen(url + ask, timeout=3) as r:
-            got = json.load(r)
-        prices += [float(x["p"]) for x in got if x["T"] < t * 1000 + 1000]
-        if len(got) < 1000 or got[-1]["T"] >= t * 1000 + 1000:      # 1000건이 넘는 초는 번호로 이어 받음
-            return max(prices), min(prices)
-        ask = f"fromId={got[-1]['a'] + 1}"
-
-
-def mirror(got, pos, now):
-    """초단타 모의의 거래를 같은 초에 롱↔숏만 뒤집은 (상태, 거래, 아직 계산 못 한 수). 가상 $1,000, 체결 계산은 scalp.fill 그대로.
-    원본 값을 그대로 뒤집으면 반대쪽이 그 초의 가장 좋은 값을 받으므로, 반대쪽에 불리한 값을 공개 시세에서 받아 씀. since 앞에 들어간 거래는 '채움'."""
-    f = BTCR / "seconds.json"
-    try:
-        memo, new = json.loads(f.read_text(encoding="utf-8")), False
-    except (OSError, ValueError):
-        memo, new = dict(since=int(now), sec={}), True
-    sec, had = memo["sec"], len(memo["sec"])
-    st, out, left = SC.fresh(), [], 0
-
-    def fill(t, want):
-        hl = sec.get(str(t))
-        if not hl:
-            hl = second(t)
-            if time.time() - t > 5:      # 막 지난 초는 체결이 덜 올라왔을 수 있어 남기지 않음
-                sec[str(t)] = hl
-        st["want"] = want
-        return SC.fill(st, t, *hl)
-
-    flip = lambda long: "숏" if long else "롱"
-    try:
+        got = agg(job["ask"])
+        if got:
+            job["ask"] = f"fromId={got[-1]['a'] + 1}"
         for x in got:
-            fill(x["open"], flip(x["side"] == "롱"))
-            if st["pos"]:      # 잔고가 최소 주문보다 적으면 안 들어감
-                out.append(dict(fill(x["close"], x["why"]), filled=x["open"] < memo["since"]))
-        if pos:
-            fill(pos["t"], flip(pos["s"] > 0))
-    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError):      # 시세를 못 받으면 거기까지만. 다음에 이어서
-        st.update(pos=None, eq=out[-1]["equity"] if out else SC.CASH)
-        left = len(got) - len(out)
-    if new or len(sec) > had:
+            b = job["bars"].add(x["T"], float(x["p"]), float(x["q"]), x["m"])
+            if not b:
+                continue
+            if not job["hl"]:
+                if b[0] != t:
+                    del WALKS[t, s]
+                    raise ValueError("들어간 초의 시세가 없음")
+                job["hl"] = [b[1], b[2]]
+            trade, _ = SC.step(job["st"], job["win"], b)
+            if trade:
+                del WALKS[t, s]
+                return dict(s=s, hl=job["hl"], out=[trade["close"], trade["why"], b[1], b[2]])
+        if len(got) < 1000:
+            if not job["hl"]:
+                raise ValueError("시세가 아직 없음")
+            return dict(s=s, hl=job["hl"], out=None)
+        time.sleep(0.6)      # 바이낸스 요청 한도 (1분 2400, 한 번에 20)
+
+
+def mirror(got, pos, look, since):
+    """초단타가 들어간 순간마다 반대쪽으로 들어간 (상태, 거래, 아직 계산 못 한 수, 건너뛴 수). 가상 $1,000, 체결은 scalp.fill.
+    look(초, 방향) = walk 결과. 반대쪽이 아직 들고 있거나 쉬는 1분에 온 신호는 건너뜀. since 앞에 들어간 거래는 '채움'."""
+    st, out, left, skipped = SC.fresh(), [], 0, 0
+    signals = [(x["open"], 1 if x["side"] == "롱" else -1) for x in got] + ([(pos["t"], pos["s"])] if pos else [])
+    for i, (t, s) in enumerate(signals):
+        if st["pos"] or t < st["rest"]:
+            skipped += 1
+            continue
+        w = look(t, -s)
+        if not w:
+            left = len(signals) - i
+            break
+        st["want"] = "롱" if s < 0 else "숏"
+        SC.fill(st, t, *w["hl"])
+        if st["pos"] and w["out"]:
+            end, why, hi, lo = w["out"]
+            st["want"] = why
+            out.append(dict(SC.fill(st, end, hi, lo), filled=t < since))
+    return st, out, left, skipped
+
+
+def rev_memo():
+    f = BTCR / "rev.json"      # 없으면 처음. 있는데 못 읽으면 오류를 그대로 올림 (덮어쓰지 않게)
+    return json.loads(f.read_text(encoding="utf-8")) if f.exists() else dict(since=None, walk={})
+
+
+def rev_save(memo):
+    BTCR.mkdir(parents=True, exist_ok=True)
+    tmp = BTCR / f"rev.{os.getpid()}.tmp"
+    tmp.write_text(json.dumps(memo, ensure_ascii=False), encoding="utf-8")
+    for _ in range(20):
         try:
-            BTCR.mkdir(parents=True, exist_ok=True)
-            tmp = f.with_suffix(f".{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(memo), encoding="utf-8")
-            os.replace(tmp, f)
-        except OSError:
-            pass      # 못 남겨도 다음에 다시 계산
-    return st, out, left
+            return os.replace(tmp, BTCR / "rev.json")
+        except PermissionError:      # 읽는 순간과 겹침
+            time.sleep(0.05)
+    os.replace(tmp, BTCR / "rev.json")
+
+
+def compute(got, pos, now):
+    """아직 모르는 반대 거래를 공개 시세로 계산해 남김. btc-live 만 부름."""
+    memo = rev_memo()
+    if memo["since"] is None:
+        memo["since"] = int(now)
+        rev_save(memo)
+
+    def look(t, s):
+        w = memo["walk"].get(str(t))
+        if not (w and w["s"] == s and w["out"]):
+            new = walk(t, s)
+            if new != w:
+                memo["walk"][str(t)] = w = new
+                rev_save(memo)
+        return w
+
+    return mirror(got, pos, look, memo["since"])
+
+
+def rev_read(got, pos, now):
+    """계산해 둔 것만 읽음 (네트워크 없음)."""
+    memo = rev_memo()
+
+    def look(t, s):
+        w = memo["walk"].get(str(t))
+        if w and w["s"] == s and (w["out"] or now - t < SC.HOLD + 60):      # 10분이 지났는데 '보유 중'이면 계산이 멈춘 것
+            return w
+
+    return mirror(got, pos, look, memo["since"] or now)
 
 
 def scalp_doc(name, got, pos, halt, now, off, seen):
@@ -222,9 +277,9 @@ def btcr(now):
     """초단타를 전부 반대로 한 모의의 (공개, 잠금). 꺼짐·멈춤은 원본을 따름."""
     try:
         st, got, seen = scalp_files()
-        rev, rows, left = mirror(got, st["pos"], now.timestamp())
+        rev, rows, left, skipped = rev_read(got, st["pos"], now.timestamp())
         public, secret = scalp_doc("btcrev", rows, rev["pos"], False, now, (BTC / "OFF").exists(), seen)
-        return dict(public, waiting=left), secret
+        return dict(public, waiting=left, skipped=skipped), secret
     except (OSError, ValueError, KeyError, TypeError):
         return dict(name="btcrev", error="반대 모의를 계산하지 못함"), None
 
