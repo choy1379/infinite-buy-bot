@@ -245,6 +245,11 @@
   .gap .days { display: flex; gap: 6px; overflow-x: auto; margin-top: 14px; padding-bottom: 2px; }
   .gap .days button { flex: none; border: 0; background: var(--soft); color: var(--ink); border-radius: 10px; padding: 6px 10px; font: inherit; font-size: 0.78rem; line-height: 1.35; text-align: left; cursor: pointer; }
   .gap .days button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
+  #dt-btc { min-width: 0; }
+  #bc-chart { overflow: hidden; }      /* 차트가 그려 둔 너비가 화면을 밀지 않게 */
+  .bc-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .bc-tabs button { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; padding: 4px 10px; cursor: pointer; }
+  .bc-tabs button[aria-pressed="true"] { background: var(--ink); color: var(--surface); }
   .gap .days button[aria-pressed="true"] .up, .gap .days button[aria-pressed="true"] .down { color: inherit; }
 
   .acct .row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; }

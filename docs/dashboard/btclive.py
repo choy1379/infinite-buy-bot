@@ -1,0 +1,104 @@
+"""비트코인 모의 두 봇의 거래를 암호문으로만 내주는 작은 서버. 읽기만, 주문 기능 없음.
+
+py -3 -B docs\\dashboard\\btclive.py     (예약 btc-live: btclive-task.ps1, 기록은 state/btclive.log)
+
+127.0.0.1:8766 에서만 듣고 바깥에는 Tailscale Funnel 의 /btc 경로로 나간다.
+8765(실거래 봇 화면 서버)와 따로라 봇을 고치거나 다시 켤 일이 없다. 끄기: 예약 btc-live 를 끄고 `tailscale funnel --https=443 --set-path /btc off`."""
+import datetime as dt
+import json
+import os
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from krlab import BTC, BTC_CASH, BTCM, BTCM_CASH
+from maxfee import ROOT       # ROOT 를 sys.path 에 넣어 laoer 를 읽을 수 있게 됨
+from laoer.config import load_config
+from laoer.dashboard import encrypt
+
+PORT, PAD = 8766, 32768       # PAD: 암호문 길이로 거래 수가 안 보이게 채우는 크기
+
+
+def scalp(folder):
+    st = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+    log, p = folder / "trades.jsonl", st["pos"]
+    got = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()[-200:]] if log.exists() else []
+    return dict(base=BTC_CASH, eq=st["eq"], seen=st["t"], off=(folder / "OFF").exists(),
+                today=dict(day=st["day"], n=st["n"], before=round(st["gross"], 2), after=round(st["gross"] - st["fee"] - st["slip"], 2)),
+                pos=dict(side="롱" if p["s"] > 0 else "숏", t=p["t"], price=p["f"], qty=p["q"]) if p else None,
+                trades=[dict(o=t["open"], c=t["close"], side=t["side"], buy=t["entry"], sell=t["exit"], qty=t["qty"], pnl=round(t["after_cost"], 2)) for t in got])
+
+
+def daily(folder):
+    rows = [json.loads(x) for x in (folder / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
+    r = rows[-1]
+    return dict(base=BTCM_CASH, day=r["day"], cash=r["cash"], btc=r["btc"],
+                fills=[dict(day=x["day"], side="매수" if x["trade_btc"] > 0 else "매도", price=x["fill"], qty=abs(x["trade_btc"])) for x in rows if x["trade_btc"]])
+
+
+class Feed:
+    """파일이 바뀔 때만 다시 암호화한다 (열쇠 만들기가 느림)."""
+
+    def __init__(self, password, short=BTC, long=BTCM):
+        self.password, self.short, self.long = password, short, long
+        self.files = (short / "state.json", short / "trades.jsonl", short / "OFF", long / "ledger.jsonl")
+        self.salt, self.lock, self.key, self.body = os.urandom(16), threading.Lock(), None, None      # 솔트를 고정해야 브라우저가 열쇠를 다시 씀
+
+    def get(self):
+        with self.lock:
+            key = tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in self.files)
+            if key != self.key:
+                out = {}
+                for name, read, folder in (("scalp", scalp, self.short), ("daily", daily, self.long)):
+                    try:
+                        out[name] = read(folder)
+                    except (OSError, ValueError, KeyError, TypeError, IndexError):
+                        out[name] = None      # 쓰는 중에 읽었어도 초단타가 1분 안에 다시 저장해 고쳐짐
+                box = encrypt(self.password, json.dumps(out, ensure_ascii=False).encode("utf-8").ljust(PAD), salt=self.salt)
+                self.body, self.key = json.dumps({"secret": box}).encode("utf-8"), key
+            return self.body
+
+
+class Server(ThreadingHTTPServer):
+    allow_reuse_address = False      # Windows 에서 켜 두면 같은 포트에 두 개가 뜬다
+    daemon_threads = True
+
+
+def serve(feed, port=PORT):
+    class Handler(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def log_message(self, *a):      # pyw 는 stderr 가 없어 기본 기록이 오류를 낸다
+            pass
+
+        def do_GET(self):
+            if self.path.split("?", 1)[0] not in ("/", "/btc"):      # Funnel 이 /btc 를 떼고 넘긴다
+                return self.send_error(404)
+            body = feed.get()
+            self.send_response(200)
+            for k, v in (("Content-Type", "application/json"), ("Cache-Control", "no-store"), ("Access-Control-Allow-Origin", "*"), ("Content-Length", str(len(body)))):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+    return Server(("127.0.0.1", port), Handler)
+
+
+def main():
+    if sys.stdout is None:
+        (ROOT / "state").mkdir(exist_ok=True)
+        sys.stdout = sys.stderr = open(ROOT / "state" / "btclive.log", "a", encoding="utf-8", buffering=1)
+    c = load_config(ROOT / "config.toml", require_toss=False).dashboard
+    if not c or not c.password:
+        print("봇 설정에 대시보드 비밀번호가 없어 켜지 않음")
+        return 1
+    try:
+        httpd = serve(Feed(c.password))
+    except OSError:
+        return 0      # 이미 돌고 있음 (예약이 5분마다 부름)
+    print(f"{dt.datetime.now():%Y-%m-%d %H:%M} 127.0.0.1:{PORT} 에서 시작")
+    httpd.serve_forever()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

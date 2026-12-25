@@ -115,6 +115,35 @@ class KrLabTest(unittest.TestCase):
             for hidden in ("49199", "49209", "0.01354", "333.21", "1012.34", "0.33", "1000"):
                 self.assertNotIn(hidden, raw)
 
+    def test_btclive(self):
+        import base64, hashlib, hmac, threading, urllib.error, urllib.request
+        import btclive as L
+        from laoer.dashboard import decrypt
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            open_at = 1798160400
+            (d / "state.json").write_text(json.dumps(dict(eq=998.26, t=open_at + 9, day="2027-01-05", n=1, gross=-0.35, fee=0.99, slip=0.4, pos=dict(s=-1, q=0.019, f=66666.6, t=open_at))), encoding="utf-8")
+            feed = L.Feed("pw", d, d)
+            httpd = L.serve(feed, 0)
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            url = f"http://127.0.0.1:{httpd.server_address[1]}"
+            try:
+                read = lambda path="/": urllib.request.urlopen(url + path, timeout=30).read()
+                raw = read()
+                got = json.loads(decrypt("pw", json.loads(raw)["secret"]))
+                self.assertEqual((got["scalp"]["pos"]["side"], got["scalp"]["pos"]["price"], got["scalp"]["trades"], got["daily"]), ("숏", 66666.6, [], None))       # 진입 직후, 일봉 기록 없음
+                for hidden in (b"66666", b"0.019", b"998.26", str(open_at).encode()):
+                    self.assertNotIn(hidden, raw)
+                (d / "trades.jsonl").write_text(json.dumps(dict(open=open_at, close=open_at + 60, side="숏", entry=66666.6, exit=66600.0, qty=0.019, after_cost=0.5)) + "\n", encoding="utf-8")
+                (d / "ledger.jsonl").write_text(json.dumps(dict(day="2027-01-05", cash=333.2, btc=0.0135, trade_btc=0.0135, fill=49209.5)) + "\n", encoding="utf-8")
+                box = json.loads(read("/btc?t=1"))["secret"]
+                got = json.loads(decrypt("pw", box))
+                self.assertEqual((got["scalp"]["trades"][0]["pnl"], got["daily"]["fills"]), (0.5, [dict(day="2027-01-05", side="매수", price=49209.5, qty=0.0135)]))
+                self.assertEqual(json.loads(read())["secret"]["mac"], box["mac"])       # 안 바뀌면 그대로
+                self.assertRaises(urllib.error.HTTPError, read, "/config.toml")
+            finally:
+                httpd.shutdown(); httpd.server_close()
+
     def test_reason_hides_amounts(self):
         self.assertEqual(K.reason("갭 +0.55% < ±1.5%, 안 삼"), "갭 +0.55% < ±1.5%, 안 삼")
         for note in ("진입 전에 이미 손절선(11,865) 밖, 안 삼", "1회 손실 한도 100,000원으로는 1주도 못 삼", "모르는 말 12,345원"):

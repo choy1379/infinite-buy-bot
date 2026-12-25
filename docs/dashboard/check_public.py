@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
+btc_chart = re.search(r"\n  const BC_URL = .*?(?=\n  function bcShow)", page, re.S).group(0)
 block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
 
 JS = r"""
@@ -146,8 +147,20 @@ const first = mH({ day: '2026-12-25', target: 0, deals: [] }, null, '2026-12-25T
 assert(first.includes('12-26 09:01') && !first.includes('전부 현금') && !first.includes('판단 기록이 없어요'), '첫 판단 전: ' + first);
 assert(mH({ day: '2027-01-05' }).includes('판단 기록이 없어요') && !mH({ day: '2027-01-05' }, null, '2027-01-06T00:10:00Z').includes('판단 기록이 없어요') && mH({ target: 0 }).includes('전부 현금'), '1·3·6개월 멈춤');
 assert(btcmHtml({ at: mAt }, null, '', 0).includes('아직 올라온 기록이 없') && mH({ error: '못 읽음' }).includes('못 읽음'), '1·3·6개월 옛 자료·오류');
+// 비트코인 차트: 화살표는 봉 시각순, 봉보다 오래된 거래는 뺌, 기록이 없으면 0개
+const bcT = 1798160400, bcD = { scalp: { base: 1000, eq: 990, today: { n: 2, before: 1, after: -2 }, pos: { side: '숏', t: bcT + 600, price: 50000, qty: 0.019 },
+  trades: [{ o: bcT - 7200, c: bcT - 7100, side: '롱', buy: 1, sell: 2, qty: 1, pnl: 1 }, { o: bcT + 61, c: bcT + 300, side: '롱', buy: 49000, sell: 49100, qty: 0.019, pnl: 1.5 }] }, daily: { base: 1000, cash: 1000, btc: 0, fills: [] } };
+const bcM = bcMarkers('scalp', bcD, bcTime('scalp', bcT));
+assert(bcM.map(m => m.text).join() === '롱,정리,숏 보유' && bcM.map(m => m.shape).join() === 'arrowUp,arrowDown,arrowDown' && bcM[0].time === bcTime('scalp', bcT + 60), '차트 화살표: ' + JSON.stringify(bcM));
+assert(bcMarkers('scalp', null, 0).length === 0 && bcMarkers('daily', bcD, '2027-01-01').length === 0 && bcMarkers('scalp', bcD, undefined).length === 0, '빈 화살표');
+assert(['-$10.00', '2번', '숏 보유 중', '$49100.00'].every(t => bcNumbers('scalp', bcD, 0).includes(t)) && bcNumbers('daily', bcD, 49000).includes('아직 산 적이 없어') && bcNumbers('scalp', {}, 1).includes('못 읽었어요'), '차트 손익: ' + bcNumbers('scalp', bcD, 0));
+// 잠그면 화살표 0개·금액 없음
+{ const els = {}, seen = []; el = id => els[id] || (els[id] = { firstChild: 1 });
+  bcSeries = { setMarkers: m => seen.push(m.length) }; bcBars = [{ time: bcTime('scalp', bcT), close: 50000 }]; bcData = bcD;
+  password = 'x'; bcDraw(); password = null; bcDraw();
+  assert(seen.join() === '3,0' && !els['bc-num'].innerHTML.includes('$') && els['bc-num'].innerHTML.includes('잠금 해제'), '잠긴 차트: ' + seen + els['bc-num'].innerHTML); }
 console.log('ok');
-""".replace("__BLOCK__", block)
+""".replace("__BLOCK__", block + btc_chart)
 
 with tempfile.TemporaryDirectory() as d:
     f = Path(d) / "page.js"      # 조각끼리 이름이 겹치면 페이지 전체가 멈춘다
