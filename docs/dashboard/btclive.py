@@ -45,8 +45,8 @@ def scalp(folder):
 def rev(folder):
     """초단타를 반대로 한 모의. 꺼짐·마지막 시각은 원본 것."""
     st, got = scalp_read(folder)
-    mine, rows, _ = mirror(got, st["pos"], dt.datetime.now().timestamp())
-    return scalp_view(folder, mine["eq"], st["t"], st["day"], rows, mine["pos"])
+    mine, rows, left = mirror(got, st["pos"], dt.datetime.now().timestamp())
+    return dict(scalp_view(folder, mine["eq"], st["t"], st["day"], rows, mine["pos"]), waiting=left)
 
 
 def daily(folder):

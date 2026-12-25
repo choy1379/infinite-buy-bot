@@ -37,7 +37,7 @@
     const held = `<p class="muted">${p ? `${esc(p.side)} 보유 중: ${p.qty.toFixed(3)} BTC, ${usd(p.price)} 에 들어감 → 지금 ${price ? bcGain(open) : '–'}` : '지금 들고 있는 것 없음'}</p>`;
     const all = `지금까지${p ? '(들고 있는 것 포함)' : ''}`, after = known ? bcGain(d.eq - d.base + open) : '–';
     if (kind === 'flow') return `<p>${all} ${after} <span class="muted">· 비용 전</span> ${known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–'}</p>${held}`;
-    return `<p>${all} ${after} <span class="muted">· 비용 전</span> ${known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–'} <span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${bcGain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${bcGain(d.today.after)}</p>${held}`;
+    return `<p>${all} ${after} ${d.before == null ? '' : `<span class="muted">· 비용 전</span> ${known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–'} `}<span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${bcGain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${bcGain(d.today.after)}</p>${held}`;
   }
   // 10분 간격 자료는 차트와 어긋난다. 잠금 해제 중이면 차트가 받는 실시간 기록으로 건수·최근 거래를 덮어씀 (일봉은 하루 한 번이라 그대로)
   function bcLive(kind, x, q, d) {
@@ -65,7 +65,7 @@
   const BC_BOTS = {
     scalp(x, q, now) {
       const t = x.today.date === new Date(now).toISOString().slice(0, 10) ? x.today : null;
-      return [`<p>지금까지 ${bcTotal(x, q && q.pnl)}${q || x.n ? ` <span class="muted">· 비용 전</span> ${q && q.gross != null ? bcGain(q.gross) : bcPc(x.before)}` : ''} <span class="muted">· ${t && t.n ? `오늘 ${num(t.n)}번, 비용 전</span> ${q ? bcGain(q.before) : bcPc(t.before)} <span class="muted">/ 비용 뒤</span> ${q ? bcGain(q.today) : bcPc(t.pct)}` : `${t ? '오늘 끝난 거래 없음' : '오늘 기록이 아직 없어요'}</span>`}</p>${bcLine(x.hold ? `${esc(x.hold)} 보유 중` : '지금 들고 있는 것 없음')}`,
+      return [`<p>지금까지 ${bcTotal(x, q && q.pnl)}${q && q.gross != null ? ` <span class="muted">· 비용 전</span> ${bcGain(q.gross)}` : x.before != null && x.n ? ` <span class="muted">· 비용 전</span> ${bcPc(x.before)}` : ''} <span class="muted">· ${t && t.n ? `오늘 ${num(t.n)}번, 비용 전</span> ${q ? bcGain(q.before) : bcPc(t.before)} <span class="muted">/ 비용 뒤</span> ${q ? bcGain(q.today) : bcPc(t.pct)}` : `${t ? '오늘 끝난 거래 없음' : '오늘 기록이 아직 없어요'}</span>`}</p>${bcLine(x.hold ? `${esc(x.hold)} 보유 중` : '지금 들고 있는 것 없음')}`,
         bcLine(x.off ? '꺼 둠' : t && t.halt ? '하루 3% 잃어서 쉬는 중' : '', bcCount(x, q), q && `시작 ${usd(q.base)}`) + bcDeals(x, q)
           + (x.days.length ? `<p class="muted">지난 하루: ${x.days.map(d => `<span class="lg-o">${esc(md(d.date))} ${num(d.n)}번 ${bcPc(d.pct)}</span>`).join(' ')}</p>` : ''),
         '과거 2주로 확인했을 때 35% 손해였던 규칙이라, 앞으로도 그런지 모의로 지켜보는 중이에요 · 롱은 오르면, 숏은 내리면 버는 거래예요 · 하루는 한국 09:00부터'];
@@ -93,13 +93,14 @@
     const x = m.btcr, two = (a, b) => `<div class="bc-two"><div><h4>지금 초단타</h4>${a}</div><div><h4>반대로</h4>${b}</div></div>`;
     if (!x) return out;
     let num = '', log = '<p class="muted">반대 모의를 못 읽었어요</p>';
-    if (!x.error) {
+    if (!x.error) try {      // 반대쪽이 깨져도 원본 칸은 남김
       const d = live && live.rev, [y, q] = bcLive('scalp', x, s && s.btcrev, d), [head, deals] = BC_BOTS.scalp(y, q, now);
       num = d ? bcNumbers('scalp', d, price) : head;
-      log = deals + (x.waiting ? `<p class="muted">${num(x.waiting)}건은 아직 계산 전</p>` : '');
-    }
+      const left = d && d.waiting != null ? d.waiting : x.waiting;
+      log = deals + (left ? `<p class="muted">${num(left)}건은 아직 계산 전</p>` : '');
+    } catch (e) { num = ''; log = '<p class="muted">반대 모의를 못 읽었어요</p>'; }
     return { ...out, num: two(out.num, num), log: two(out.log, log),
-      src: `반대로: 같은 시각에 롱↔숏만 뒤집고 같이 정리, 가상 $1,000, 수수료·밀림 똑같이 · '채움'은 이 화면을 만들기 전 거래를 기록으로 계산한 것 · ${out.src}` };
+      src: `반대로: 같은 시각에 롱↔숏만 뒤집고 같이 정리, 수수료·밀림 똑같이 · '채움'은 이 화면을 만들기 전 거래를 기록으로 계산한 것 · ${out.src}` };
   }
   // 고르지 않은 봇이 멈춰도 보이게 경고는 세 봇 모두
   function bcWarn(m, live, fail, now) {

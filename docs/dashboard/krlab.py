@@ -11,6 +11,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -149,10 +150,13 @@ def mirror(got, pos, now):
     st, out, left = SC.fresh(), [], 0
 
     def fill(t, want):
-        if str(t) not in sec:
-            sec[str(t)] = second(t)
+        hl = sec.get(str(t))
+        if not hl:
+            hl = second(t)
+            if time.time() - t > 5:      # 막 지난 초는 체결이 덜 올라왔을 수 있어 남기지 않음
+                sec[str(t)] = hl
         st["want"] = want
-        return SC.fill(st, t, *sec[str(t)])
+        return SC.fill(st, t, *hl)
 
     flip = lambda long: "숏" if long else "롱"
     try:
