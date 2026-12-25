@@ -1,6 +1,7 @@
 """하루 한 번: 단타 거래 기록을 비공개 저장소 market-data 의 trade-logs/ 에 올린다 (작업 스케줄러가 부름).
 
-올리는 것: state/daytrade·krtrade 의 journal.jsonl · book.jsonl · proposals.jsonl, 날짜별로 닫힌 daytrade.log.* · krtrade.log.*.
+올리는 것: state/daytrade·krtrade 의 journal.jsonl · book.jsonl · proposals.jsonl, 날짜별로 닫힌 daytrade.log.* · krtrade.log.*,
+비트코인 모의(../btc-scalp 의 trades·daily·scalp.log, ../btc-paper 의 ledger) → trade-logs/btc/.
 날짜 로그는 gzip 으로 줄여 .gz 로 올린다 (이미 올린 안 줄인 파일은 그대로 둠). jsonl 은 날마다 덧붙는 파일이라 git 이 차이만 저장하도록 그대로.
 비밀 검사에 걸린 파일은 올리지 않고 건너뛴다 (파일 이름만 출력, 내용은 출력 안 함).
 실패하거나 건너뛴 게 있으면 봇 알림 채널(디스코드/카톡, `py -m laoer notify`)로 한 번 알린다.
@@ -21,6 +22,9 @@ STATE = Path(os.environ.get("BOT_STATE") or ROOT / "state")
 FILES = {  # 올릴 원본(state 기준) → trade-logs/ 아래 위치
     "daytrade/journal.jsonl": "us/journal.jsonl", "daytrade/book.jsonl": "us/book.jsonl", "daytrade/proposals.jsonl": "us/proposals.jsonl",
     "krtrade/journal.jsonl": "kr/journal.jsonl", "krtrade/proposals.jsonl": "kr/proposals.jsonl",
+    # 비트코인 모의는 저장소 옆 폴더. scalp.log 는 market-data .gitignore 의 *.log 에 걸려 조용히 빠지므로 .txt 를 붙인다
+    "../../btc-scalp/trades.jsonl": "btc/scalp/trades.jsonl", "../../btc-scalp/daily.jsonl": "btc/scalp/daily.jsonl",
+    "../../btc-scalp/scalp.log": "btc/scalp/scalp.log.txt", "../../btc-paper/ledger.jsonl": "btc/paper/ledger.jsonl",
 }
 LOGS = (("daytrade.log.", "us"), ("krtrade.log.", "kr"))  # 날짜가 붙은 것 = 이미 닫힌 날
 SECRET = re.compile(r"(?i)bearer\s+\S|authorization|api[_-]?key|secret|password|passwd|webhook|access[_-]?token|refresh[_-]?token"

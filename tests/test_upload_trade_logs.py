@@ -49,10 +49,13 @@ class UploadTradeLogs(unittest.TestCase):
             old = md / "trade-logs/us/logs/daytrade.log.2026-12-19"
             old.parent.mkdir(parents=True)
             old.write_text("old\n", encoding="utf-8")
+            (md / ".gitignore").write_text("*.log\n", encoding="utf-8")
             g("add", ".", cwd=md)
             g("commit", "-qm", "init", cwd=md)
             g("push", "-q", "origin", "HEAD:main", cwd=md)
-            st = d / "state"
+            st = d / "bot/state"  # 비트코인 원본은 state/../../ 에서 찾음
+            (d / "btc-scalp").mkdir()
+            (d / "btc-scalp/scalp.log").write_text("btc\n", encoding="utf-8")
             (st / "daytrade").mkdir(parents=True)
             (st / "daytrade/journal.jsonl").write_text('{"a":1}\n', encoding="utf-8")
             (st / "daytrade.log.2026-12-19").write_text("old changed\n", encoding="utf-8")
@@ -73,6 +76,8 @@ class UploadTradeLogs(unittest.TestCase):
             self.assertEqual(gzip.decompress((logs / "daytrade.log.2026-12-20.gz").read_bytes()), (st / "daytrade.log.2026-12-20").read_bytes())
             self.assertTrue((md / "trade-logs/us/journal.jsonl").exists())  # jsonl 은 압축 안 함
             self.assertFalse((md / "trade-logs/kr/logs/krtrade.log.2026-12-20.gz").exists())
+            tree = orig(["git", "-C", str(md), "ls-tree", "-r", "--name-only", "origin/main"], capture_output=True, text=True).stdout
+            self.assertIn("trade-logs/btc/scalp/scalp.log.txt", tree)  # *.log 무시 규칙에 안 걸림
             self.assertEqual(len(sent), 1)
             self.assertIn("krtrade.log.2026-12-20", sent[0][-1])
             self.assertNotIn("password", sent[0][-1])
