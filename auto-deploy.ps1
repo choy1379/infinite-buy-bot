@@ -1,4 +1,4 @@
-﻿﻿# 서버 PC 자동 배포: GitHub main 에 새 커밋이 있고 그 커밋의 "tests" 검사가 성공했으면 가져와서 봇을 다시 켠다.
+﻿# 서버 PC 자동 배포: GitHub main 에 새 커밋이 있고 그 커밋의 "tests" 검사가 성공했으면 가져와서 봇을 다시 켠다.
 # 작업 스케줄러가 5분마다 부른다 (auto-deploy-on.cmd 로 등록, auto-deploy-off.cmd 로 해제). 기록: state\deploy.log
 #
 # 가져오지 않거나 미루는 경우:
@@ -11,6 +11,7 @@
 # 화면(index.html)·문서·.github 만 바뀌면 가져오기만 하고 봇은 그대로 둔다.
 # 가져온 뒤 점검(가져오기·설정 읽기, 네트워크 없이)이 실패하면 이전 커밋으로 되돌리고 알린다.
 # 가져온 뒤 재시작 전에 멈췄으면 (절전 등) 다음 번에 재시작부터 한다.
+# GitHub 와 30분 넘게 못 맞추고 있으면 알림 (안 풀리면 24시간마다 한 번). 매매 시간대·단타 포지션으로 미루는 건 막힘이 아님.
 
 $ErrorActionPreference = 'Continue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8   # git·python 출력(한글)을 UTF-8 로 읽기
@@ -24,6 +25,18 @@ $rolled = Join-Path $state 'deploy-rolledback.txt'  # 점검 실패로 되돌린
 function Write-Log($m) { Add-Content -Path $log -Value ("{0} {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m) -Encoding UTF8 }
 function Send-Note($m, $level = 'info') { & py -3 -m laoer notify $m --level $level *> $null }
 function Read-Text($f) { if (Test-Path $f) { (Get-Content $f -Raw).Trim() } else { '' } }
+$stuck = Join-Path $state 'deploy-stuck.txt'        # 처음 막힌 시각|마지막 알림 시각
+function Set-Stuck($why, $now = (Get-Date)) {
+    $since, $told = (Read-Text $stuck) -split '\|'
+    if (-not $since) { $since = $now.ToString('s') }
+    $min = [int]($now - [datetime]$since).TotalMinutes
+    if ($min -ge 30 -and (-not $told -or ($now - [datetime]$told).TotalHours -ge 24)) {
+        Send-Note "[배포] 자동 배포가 ${min}분째 막힘: $why`n새 코드가 서버에 안 들어옵니다. state\deploy.log 를 확인해 주세요" 'warn'
+        $told = $now.ToString('s')
+    }
+    Set-Content -Path $stuck -Value "$since|$told"
+}
+function Clear-Stuck { Remove-Item $stuck -ErrorAction SilentlyContinue }
 
 function Test-BotAlive {
     $f = Join-Path $state 'bot.pid'
@@ -117,14 +130,14 @@ try {
                 $s = $doc.$k
                 if ($s -and ($s.position -or @($s.positions).Count -gt 0 -or $s.pending_entry -or $s.entry_watch)) { exit 0 }  # 단타 포지션 중: 끝난 뒤에
             }
-        } catch { Write-Log "단타 상태를 못 읽어 미룸: $_"; exit 0 }
+        } catch { Write-Log "단타 상태를 못 읽어 미룸: $_"; Set-Stuck '단타 상태 파일을 못 읽음'; exit 0 }
     }
     $kr = Join-Path $state 'krtrade\engine.json'
     & py -3 -m laoer krtrade --enabled-check *> $null
     if ($LASTEXITCODE -eq 0 -and (Test-Path $kr)) {   # 꺼 둔 국장 단타의 남은 모의 포지션은 배포를 막지 않는다
         try {
             if (Test-KrBusy (Get-Content $kr -Raw -Encoding UTF8 | ConvertFrom-Json)) { exit 0 }  # 국장 단타 포지션·매수 확인 중: 끝난 뒤에
-        } catch { Write-Log "국장 단타 상태를 못 읽어 미룸: $_"; exit 0 }
+        } catch { Write-Log "국장 단타 상태를 못 읽어 미룸: $_"; Set-Stuck '국장 단타 상태 파일을 못 읽음'; exit 0 }
     }
 
     $head = (git rev-parse HEAD).Trim()
@@ -147,22 +160,23 @@ try {
     }
 
     git fetch -q origin main 2>$null
-    if ($LASTEXITCODE -ne 0) { Write-Log 'git fetch 실패'; exit 0 }
+    if ($LASTEXITCODE -ne 0) { Write-Log 'git fetch 실패'; Set-Stuck 'GitHub 에서 가져오기 실패'; exit 0 }
     $old = $head
     $new = (git rev-parse origin/main).Trim()
-    if ($old -eq $new -or (Read-Text $rolled) -eq $new) { exit 0 }
+    if ($old -eq $new) { Clear-Stuck; exit 0 }
+    if ((Read-Text $rolled) -eq $new) { Set-Stuck '점검에 실패해 되돌린 커밋이 그대로'; exit 0 }
 
-    if (git status --porcelain --untracked-files=no) { Write-Log "로컬 수정이 있어 건너뜀 ($new)"; exit 0 }
+    if (git status --porcelain --untracked-files=no) { Write-Log "로컬 수정이 있어 건너뜀 ($new)"; Set-Stuck '서버 폴더에 커밋 안 한 수정이 있음'; exit 0 }
     git merge-base --is-ancestor HEAD origin/main
-    if ($LASTEXITCODE -ne 0) { Write-Log "main 이 fast-forward 가 아님, 건너뜀 ($new)"; exit 0 }
+    if ($LASTEXITCODE -ne 0) { Write-Log "main 이 fast-forward 가 아님, 건너뜀 ($new)"; Set-Stuck '서버에만 있는 커밋 때문에 GitHub 와 갈라짐'; exit 0 }
 
     $repo = ((git config --get remote.origin.url) -replace '^.*github\.com[:/]', '' -replace '\.git$', '').Trim()
     try {
         $runs = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/commits/$new/check-runs" -TimeoutSec 20 `
             -Headers @{ 'User-Agent' = 'auto-deploy'; 'Accept' = 'application/vnd.github+json' }
-    } catch { Write-Log "GitHub 검사 조회 실패: $($_.Exception.Message)"; exit 0 }
+    } catch { Write-Log "GitHub 검사 조회 실패: $($_.Exception.Message)"; Set-Stuck 'GitHub 검사 결과를 못 읽음'; exit 0 }
     $t = @($runs.check_runs | Where-Object { $_.name -eq 'tests' }) | Select-Object -First 1
-    if (-not $t -or $t.status -ne 'completed') { exit 0 }
+    if (-not $t -or $t.status -ne 'completed') { Set-Stuck 'GitHub 검사가 안 끝남'; exit 0 }
     if ($t.conclusion -ne 'success') {
         $seen = Join-Path $state 'deploy-failed.txt'
         if ((Read-Text $seen) -ne $new) {
@@ -170,6 +184,7 @@ try {
             Write-Log "테스트 실패라 배포 안 함 ($new, $($t.conclusion))"
             Send-Note "[배포] 테스트 실패라 서버에 안 가져옴 ($($new.Substring(0,7)))`n$($t.html_url)" 'warn'
         }
+        Set-Stuck 'GitHub 테스트 실패'
         exit 0
     }
 
@@ -178,7 +193,8 @@ try {
     $short = "$($old.Substring(0,7))..$($new.Substring(0,7))"
     if ($code.Count -gt 0) { Set-Content -Path $pending -Value $new }   # 가져온 뒤 재시작 전에 멈춰도 다음 번에 재시작
     git merge -q --ff-only origin/main
-    if ($LASTEXITCODE -ne 0) { Remove-Item $pending -ErrorAction SilentlyContinue; Write-Log "가져오기 실패 ($new)"; exit 0 }
+    if ($LASTEXITCODE -ne 0) { Remove-Item $pending -ErrorAction SilentlyContinue; Write-Log "가져오기 실패 ($new)"; Set-Stuck '가져오기(merge) 실패'; exit 0 }
+    Clear-Stuck
     if ($code.Count -eq 0) {
         Write-Log "화면·문서만 바뀜, 봇은 그대로 ($short)"
         Send-Note "[배포] 화면·문서만 반영, 봇은 그대로 ($short)" 'info'

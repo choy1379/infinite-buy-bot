@@ -709,6 +709,18 @@ class DeployGateTest(unittest.TestCase):
         out = self.run_ps("Test-KrBusy", body="".join(f"Test-KrBusy ('{d}' | ConvertFrom-Json)\n" for d in docs))
         self.assertEqual(out, ["False", "False", "True", "True"])
 
+    def test_11_stuck_alert_after_30_minutes_then_daily(self):
+        body = """$stuck = Join-Path $PSScriptRoot 'stuck.txt'
+function Send-Note($m, $level) { $script:sent++ }
+$script:sent = 0
+$t = [datetime]'2026-12-25T00:00:00'
+foreach ($m in 0, 29, 30, 31, 600, 1469, 1470) { Set-Stuck 'why' $t.AddMinutes($m); $script:sent }
+Clear-Stuck
+Set-Stuck 'why' $t.AddMinutes(2000); $script:sent
+"""
+        out = self.run_ps("Read-Text", "Set-Stuck", "Clear-Stuck", body=body)
+        self.assertEqual(out, ["0", "0", "1", "1", "1", "1", "2", "2"])
+
     def test_11_gates_come_before_fetch_and_restart(self):
         src = (ROOT / "auto-deploy.ps1").read_text(encoding="utf-8-sig")
         body = src[src.index("$lock = Join-Path"):]
