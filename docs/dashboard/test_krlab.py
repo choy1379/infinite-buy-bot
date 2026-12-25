@@ -77,7 +77,7 @@ class KrLabTest(unittest.TestCase):
             self.assertTrue(K.btcm()[0]["error"])                        # 파일 없음
             (K.BTCM / "ledger.jsonl").write_text("", encoding="utf-8")
             self.assertTrue(K.btcm()[0]["error"])                        # 빈 파일
-            (K.BTCM / "ledger.jsonl").write_text("".join(json.dumps(x) + "\n" for x in (row("2027-01-05", 0.01354, 999.5), row("2027-01-06", 0.0, 1012.34))), encoding="utf-8")
+            (K.BTCM / "ledger.jsonl").write_text("".join(json.dumps(x) + "\n" for x in (row("2026-12-25", 0.0, 1000.5), row("2027-01-05", 0.01354, 999.5), row("2027-01-06", 0.0, 1012.34))), encoding="utf-8")
             seen = {}
             raw = K.pack(Path(tmp) / "none", dt.datetime(2027, 1, 6, 1, tzinfo=dt.timezone.utc), "pw", lambda pw, plain: seen.update(plain=plain) or {}).decode("utf-8")
             pub, sec = json.loads(raw)["btcm"], json.loads(seen["plain"])["btcm"]

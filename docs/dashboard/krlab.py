@@ -102,7 +102,7 @@ def btcm():
         rows = sorted((json.loads(x) for x in (BTCM / "ledger.jsonl").read_text(encoding="utf-8").splitlines()), key=lambda r: r["day"])
         r, deals = rows[-1], [x for x in rows if x["trade_btc"]][-5:][::-1]
         pct = lambda v: round((v / BTCM_CASH - 1) * 100, 2)
-        public = dict(name="btcm", error=None, day=r["day"], n=len(rows), up=sum(map(bool, r["up"])), target=round(r["target"] * 100), pct=pct(r["equity"]), bad=pct(r["equity_bad"]),
+        public = dict(name="btcm", error=None, day=r["day"], n=sum(x["day"] >= "2026-12-26" for x in rows), up=sum(map(bool, r["up"])), target=round(r["target"] * 100), pct=pct(r["equity"]), bad=pct(r["equity_bad"]),
                       seen=dt.datetime.fromisoformat(r["written"]).replace(tzinfo=KST).isoformat(),
                       deals=[dict(date=x["day"], side="매수" if x["trade_btc"] > 0 else "매도", target=round(x["target"] * 100)) for x in deals])
         secret = dict(base=BTCM_CASH, equity=r["equity"], bad=r["equity_bad"], cash=r["cash"], btc=r["btc"], price=r["price"],

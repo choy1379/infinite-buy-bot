@@ -81,7 +81,7 @@
     return card(`${warn}<div class="table-wrap"><table class="lg-r kr-t"><thead><tr><th>봇</th><th>오늘</th><th class="num">지금까지</th></tr></thead><tbody>
         <tr class="lg-row" data-p="btcm"><th scope="row"><button type="button" aria-expanded="${open}">1·3·6개월 <i aria-hidden="true">▾</i></button></th><td>${did}</td><td class="num mono">${total}</td></tr>
         <tr class="lg-hold" data-p="btcm"${open ? '' : ' hidden'}><td colspan="3">${box}</td></tr></tbody></table></div>
-      <p class="src">30·90·180일 전보다 오른 개수만큼(3분의 1씩) 사 두고, 내리면 현금이에요 (사기만 함) · 과거 확인에서 가장 잘된 거래 3번을 빼면 손해라 모의로만 봐요 · 평가금액은 그날 09:00 값 기준 · 가상 돈이라 실제 주문은 없어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
+      <p class="src">30·90·180일 전보다 오른 개수만큼(3분의 1씩) 사 두고, 내리면 팔아 현금으로 둬요 (내리는 쪽에 걸지는 않음) · 과거 확인에서 가장 잘된 거래 3번을 빼면 손해라 모의로만 봐요 · 평가금액은 그날 09:00 값 기준 · 가상 돈이라 실제 주문은 없어요${s ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p>`);
   }
   function demoBtcm() {   // 지어낸 숫자
     const at = new Date().toISOString(), date = at.slice(0, 10);
