@@ -127,6 +127,9 @@ assert(['1,234주', '$56.78', '$70,066.52', '1.23%', '자료 없음', '실시간
 const gainOf = (ret, f) => holdHtml({ date: '2000-01-03', players: { p: [{ symbol: 'AAA', ret }] } }, 'p', '2000-01-03', { p: { AAA: f } });
 assert(/>[+][$]159[.]00</.test(gainOf(.0159, { qty: 100, price: 101.59 })) && />-[$]200[.]00</.test(gainOf(-.02, { qty: 100, price: 98 })) && gainOf(.01, { qty: 1, price: 1 }).includes('아직 안 판'), '달러 손익');
 assert([[.01, { qty: 5, price: null }], [.01, { qty: null, price: 9 }], [.01, undefined], [null, { qty: 5, price: 9 }]].every(([r, f]) => gainOf(r, f).includes('자료 없음') && !/[$]0[.]00|NaN|[+-][$]/.test(gainOf(r, f))), '달러 손익 자료 없음');
+// 누적 칸: 총액 $7,296, +1.3333% 면 시작 $7,200 -> +$96. 잠겨 있으면 달러가 없고, 값이 없으면 0 달러가 아니라 '자료 없음'
+assert(lgTotal(.013333, { equity: 7296 }) === '<small>+$96</small><small>$7,296</small>' && lgTotal(-.05, { equity: 6840 }).includes('>-$360<') && lgTotal(.01, null) === '', '누적 달러 손익');
+assert([lgTotal(null, { equity: 7296 }), lgTotal(.01, {}), lgTotal(.01, { equity: null })].every(t => t.includes('자료 없음') && !/[$]0|NaN|[+-][$]/.test(t)), '누적 달러 손익 자료 없음');
 // 잠금 풀기 -> 다시 잠그기: 주수·금액이 안 남고, 실제 반반 보유는 어느 쪽에도 안 나옴
 renderCombo = renderOffice = renderMonth = renderMinutes = lgPlay = () => {}; leaguePage = () => holdHtml(lgHold, 'p', '2000-01-03', lgHoldFull);
 comboFull = mine; leagueFull = null; leagueFail = ''; league = { at: at(0) }; lgHold = { ...held, secret: { mac: 'h' } }; password = 'x'; lgHoldMac = 'h'; lgHoldFull = heldFull; renderLeague();

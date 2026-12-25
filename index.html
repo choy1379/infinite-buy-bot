@@ -2342,6 +2342,13 @@
     const d = (m.scores[a] - m.prev[a]) * 100, up = Object.keys(m.prev).sort((x, y) => m.prev[y] - m.prev[x]).indexOf(a) - m.rank.indexOf(a), t = d.toFixed(1);
     return { rank: up ? `<small class="${sign(up)}">${up > 0 ? '▲' : '▼'}${Math.abs(up)}</small>` : '', score: `<small class="${Number(t) ? sign(d) : 'muted'}">${Number(t) ? `${d > 0 ? '+' : ''}${t}%p` : '그대로'}</small>` };
   }
+  // 순위표 누적 칸의 달러 두 줄: 시작 대비 손익, 총액. x = 잠금 해제한 순위 줄 (잠겨 있으면 null). ret = 총액 ÷ 시작 금액 - 1
+  function lgTotal(ret, x) {
+    if (!x) return '';
+    if (x.equity == null) return '<small>자료 없음</small>';
+    const gain = ret == null ? null : x.equity * ret / (1 + ret), cash = v => `$${Math.round(Math.abs(v)).toLocaleString('en-US')}`;
+    return `<small>${gain === null ? '자료 없음' : `${gain < 0 ? '-' : '+'}${cash(gain)}`}</small><small>${cash(x.equity)}</small>`;
+  }
   function leagueHtml(j, F, now) {   // F = 잠금 해제한 원본 브리핑 (잠겨 있으면 null)
     const g = j.gauge, t = g.trend, m = g.macro, u = g.uup, q = g.quarter;
     const p1 = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(1)}%`, pp = v => `${v >= 0 ? '+' : ''}${(v * 100).toFixed(2)}%p`, bp = v => `${v >= 0 ? '+' : ''}${v.toFixed(1)}bp`;
@@ -2387,7 +2394,7 @@
       <section class="card"><h2>모의 리그 순위 <small class="muted">${esc(j.startDay)} 종가부터</small></h2>
         <div class="table-wrap"><table class="lg-r"><thead><tr><th>선수</th><th class="num">누적</th><th class="num">하루<small>어제 대비</small></th><th class="num">낙폭<small>지금/최대</small></th><th class="num">BM 대비<small>BM1/BM2</small></th><th class="num">체결<small>SGOV 빼면</small></th></tr></thead><tbody>
         ${j.ranking.map((r, i) => `<tr class="lg-row${mine(r) ? ' lg-mine' : ''}" data-p="${esc(r.player || r.name)}"><th scope="row"><button type="button" aria-expanded="${lgOpen.has(r.player || r.name)}">${1 + j.ranking.filter(x => x.ret > r.ret + 1e-12).length}. ${esc(r.name)} <i aria-hidden="true">▾</i></button>${mine(r) ? ' <span class="pill ok">내 방식</span>' : ''}<small>${mix(r.cash >= .005 ? { ...r.weight, 현금: r.cash } : r.weight)}</small></th>
-          <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${F ? `<small>$${Math.round(F.ranking[i].equity).toLocaleString('en-US')}</small>` : ''}</td>
+          <td class="num mono"><span class="${sign(r.ret)}">${pct(r.ret)}</span>${lgTotal(r.ret, F && F.ranking[i])}</td>
           <td class="num mono">${r.dayRet == null ? '–' : `<span class="${sign(r.dayRet)}">${pct(r.dayRet)}</span>`}${F && F.ranking[i].dayPnl != null ? `<small>${F.ranking[i].dayPnl < 0 ? '-' : '+'}$${Math.round(Math.abs(F.ranking[i].dayPnl)).toLocaleString('en-US')}</small>` : ''}</td>
           <td class="num mono">${(r.dd * 100).toFixed(1)}%<small>${(r.mdd * 100).toFixed(1)}%</small></td>
           <td class="num mono">${pp(r.vsBm1)}<small>${pp(r.vsBm2)}</small></td><td class="num mono">${num(r.fills)}<small>${num(r.riskFills)}</small></td></tr><tr class="lg-hold"${lgOpen.has(r.player || r.name) ? '' : ' hidden'}><td colspan="6">${holdHtml(lgHold, r.player || r.name, j.signalDay, DEMO ? lgHold && lgHold.full : password ? lgHoldFull : null)}</td></tr>`).join('')}</tbody></table></div>
