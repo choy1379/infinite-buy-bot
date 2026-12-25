@@ -17,6 +17,7 @@ RULES = ("kr", "krlev", "krgap1", "krsurge")          # kr = 실전 봇의 모�
 SINCE = {b[0]: b[3] for b in BOTS}["kr"]            # 그 앞은 실제 돈·옛 규칙 거래가 섞여 있음
 BRANCH, FILE = "krlab-data", "krlab.json"
 BTC, BTC_CASH = Path(r"C:\mode\btc-scalp"), 1000.0      # 비트코인 초단타 모의 봇이 도는 폴더와 시작 금액
+BTCM, BTCM_CASH = Path(r"C:\mode\btc-paper"), 1000.0    # 비트코인 1·3·6개월 모의 기록 폴더(읽기만)와 시작 금액
 # 안 산 이유 중 가격·금액이 섞일 수 있는 것은 정해 둔 말로만 내보낸다
 REASONS = (("늦음", "늦게 켜졌거나 시세가 없어 안 삼"), ("손절선", "살 때 이미 손절선 밖이라 안 삼"), ("손실 한도", "1회 손실 한도 때문에 안 삼"), ("현금", "현금이 모자라 안 삼"))
 
@@ -95,6 +96,22 @@ def btc(now):
         return dict(name="btcscalp", error="모의 봇 상태를 못 읽음"), None
 
 
+def btcm():
+    """비트코인 1·3·6개월 모의 기록(btc_paper/paper.py 의 ledger.jsonl, 하루 한 줄) 의 (공개, 잠금)."""
+    try:
+        rows = sorted((json.loads(x) for x in (BTCM / "ledger.jsonl").read_text(encoding="utf-8").splitlines()), key=lambda r: r["day"])
+        r, deals = rows[-1], [x for x in rows if x["trade_btc"]][-5:][::-1]
+        pct = lambda v: round((v / BTCM_CASH - 1) * 100, 2)
+        public = dict(name="btcm", error=None, day=r["day"], n=len(rows), up=sum(map(bool, r["up"])), target=round(r["target"] * 100), pct=pct(r["equity"]), bad=pct(r["equity_bad"]),
+                      seen=dt.datetime.fromisoformat(r["written"]).replace(tzinfo=KST).isoformat(),
+                      deals=[dict(date=x["day"], side="매수" if x["trade_btc"] > 0 else "매도", target=round(x["target"] * 100)) for x in deals])
+        secret = dict(base=BTCM_CASH, equity=r["equity"], bad=r["equity_bad"], cash=r["cash"], btc=r["btc"], price=r["price"],
+                      deals=[dict(qty=abs(x["trade_btc"]), fill=x["fill"], fee=x["fee"]) for x in deals])
+        return public, secret
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return dict(name="btcm", error="모의 기록을 못 읽음"), None
+
+
 def pack(root, now, password, encrypt):
     got = [rule(root, n, now) for n in RULES]
     secret = {p["name"]: s for p, s in got if s}
@@ -102,6 +119,9 @@ def pack(root, now, password, encrypt):
     doc["btc"], s = btc(now)
     if s:
         secret["btcscalp"] = s
+    doc["btcm"], s = btcm()
+    if s:
+        secret["btcm"] = s
     doc["secret"] = encrypt(password, json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(4096))
     return json.dumps(doc, ensure_ascii=False, allow_nan=False).encode("utf-8")
 

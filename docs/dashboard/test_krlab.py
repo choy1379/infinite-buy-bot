@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import krlab as K  # noqa: E402
 
 K.BTC = Path("no-such-folder")      # 이 PC 에서 진짜로 도는 봇 기록을 읽지 않게
+K.BTCM = Path("no-such-folder")
 
 
 class KrLabTest(unittest.TestCase):
@@ -68,6 +69,22 @@ class KrLabTest(unittest.TestCase):
             (K.BTC / "OFF").touch()
             self.assertTrue(K.btc(now)[0]["off"])
         self.assertTrue(K.btc(now)[0]["error"])
+
+    def test_btcm(self):
+        row = lambda day, trade, eq: dict(written=f"{day}T09:01:05", late=False, day=day, price=49199.68, up=[True, False, True], target=0.6667, trade_btc=trade,
+                                          fill=49209.52 if trade else 0.0, fee=0.33 if trade else 0.0, btc=0.01354, cash=333.21, equity=eq, equity_bad=eq - 0.2)
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(K, "BTCM", Path(tmp)):
+            self.assertTrue(K.btcm()[0]["error"])                        # 파일 없음
+            (K.BTCM / "ledger.jsonl").write_text("", encoding="utf-8")
+            self.assertTrue(K.btcm()[0]["error"])                        # 빈 파일
+            (K.BTCM / "ledger.jsonl").write_text("".join(json.dumps(x) + "\n" for x in (row("2027-01-05", 0.01354, 999.5), row("2027-01-06", 0.0, 1012.34))), encoding="utf-8")
+            seen = {}
+            raw = K.pack(Path(tmp) / "none", dt.datetime(2027, 1, 6, 1, tzinfo=dt.timezone.utc), "pw", lambda pw, plain: seen.update(plain=plain) or {}).decode("utf-8")
+            pub, sec = json.loads(raw)["btcm"], json.loads(seen["plain"])["btcm"]
+            self.assertEqual((pub["day"], pub["n"], pub["up"], pub["target"], pub["pct"], pub["seen"]), ("2027-01-06", 2, 2, 67, 1.23, "2027-01-06T09:01:05+09:00"))
+            self.assertEqual((pub["deals"], sec["equity"], sec["deals"]), ([dict(date="2027-01-05", side="매수", target=67)], 1012.34, [dict(qty=0.01354, fill=49209.52, fee=0.33)]))
+            for hidden in ("49199", "49209", "0.01354", "333.21", "1012.34", "0.33", "1000"):
+                self.assertNotIn(hidden, raw)
 
     def test_reason_hides_amounts(self):
         self.assertEqual(K.reason("갭 +0.55% < ±1.5%, 안 삼"), "갭 +0.55% < ±1.5%, 안 삼")

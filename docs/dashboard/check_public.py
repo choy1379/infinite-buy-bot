@@ -125,6 +125,15 @@ assert(['-$7.77', '-$5.55', '-$2.22', '$3.33', '$66666.00', '$66888.00', '0.019 
 assert(!/[$]|66666|0\.019|18:30/.test(bH({})) && ['2번 거래', '-0.70%', '-0.34%', '2000-01-03 1번', '0.28%', '잠금 해제하면'].every(t => bH({}).includes(t)), '잠긴 비트코인 카드: ' + bH({}));
 assert(bH({ off: true, seen: '2000-01-01T00:00:00Z' }).includes('꺼 둠') && !bH({ off: true, seen: '2000-01-01T00:00:00Z' }).includes('꺼졌는지') && bH({ seen: '2000-01-04T09:00:00Z' }).includes('꺼졌는지 확인'), '비트코인 봇 꺼짐 표시');
 assert(bH({ today: { date: '2000-01-04', n: 2, pct: -3.1, before: 0, halt: true } }).includes('쉬는 중') && bH({ today: { date: '2000-01-03', n: 2 } }).includes('오늘 기록이 아직') && btcHtml({ at: bAt }, null, '', 0).includes('아직 올라온 기록이 없') && bH({ error: '못 읽음' }).includes('못 읽음'), '비트코인 오늘 칸');
+// 비트코인 1·3·6개월: 잠그면 금액·가격·수량이 없고, 첫 판단 전·멈춤을 구별
+const mAt = '2027-01-06T01:00:00Z', mX = x => ({ name: 'btcm', error: null, day: '2027-01-06', n: 13, up: 2, target: 67, pct: 1.23, bad: 1.21, seen: mAt, deals: [{ date: '2027-01-05', side: '매수', target: 67 }], ...x });
+const mS = { btcm: { base: 1000, equity: 1012.34, bad: 1012.14, cash: 333.21, btc: 0.01354, price: 49199.68, deals: [{ qty: 0.01354, fill: 49209.52, fee: 0.33 }] } }, mH = (x, s = null, at = mAt) => btcmHtml({ at, btcm: mX(x) }, s, '', Date.parse(at));
+assert(['+$12.34', '$1000.00', '$1012.34', '$333.21', '$49209.52', '0.01354 BTC', '67% 들고 있음', '2/3', '거래 없음', '13일 기록'].every(t => mH({}, mS).includes(t)), '1·3·6개월 펼친 칸: ' + mH({}, mS));
+assert(!/[$]|49209|0\.01354|1012|333/.test(mH({})) && ['1.23%', '1.21%', '잠금 해제하면'].every(t => mH({}).includes(t)) && !mH({}).includes('판단 기록이 없어요'), '잠긴 1·3·6개월 카드: ' + mH({}));
+const first = mH({ day: '2026-12-25', target: 0, deals: [] }, null, '2026-12-25T05:00:00Z');
+assert(first.includes('12-26 09:01') && !first.includes('전부 현금') && !first.includes('판단 기록이 없어요'), '첫 판단 전: ' + first);
+assert(mH({ day: '2027-01-05' }).includes('판단 기록이 없어요') && !mH({ day: '2027-01-05' }, null, '2027-01-06T00:10:00Z').includes('판단 기록이 없어요') && mH({ target: 0 }).includes('전부 현금'), '1·3·6개월 멈춤');
+assert(btcmHtml({ at: mAt }, null, '', 0).includes('아직 올라온 기록이 없') && mH({ error: '못 읽음' }).includes('못 읽음'), '1·3·6개월 옛 자료·오류');
 console.log('ok');
 """.replace("__BLOCK__", block)
 
