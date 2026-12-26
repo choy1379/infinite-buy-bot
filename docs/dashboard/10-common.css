@@ -253,6 +253,8 @@
   .bc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; } .bc-two > div { min-width: 0; } .bc-two h4 { margin: 8px 0 4px; font-size: 0.9rem; }
   @media (max-width: 720px) { .bc-two { grid-template-columns: 1fr; } }
   #bc-src { margin-top: 14px; }
+  .bc-net { margin: 6px 0 10px; line-height: 1.5; } .bc-net > b { font-size: 1.35rem; line-height: 1.3; } .bc-nets { display: flex; flex-wrap: wrap; gap: 0 28px; }
+  .bc-why { padding-left: 18px; } .bc-why li { margin-top: 3px; }
   #dt-btc h3 { font-size: 0.95rem; margin: 14px 0 6px; }
   .bc-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .bc-tabs button { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; padding: 4px 10px; cursor: pointer; }

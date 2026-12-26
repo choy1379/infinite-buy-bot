@@ -163,8 +163,17 @@ assert(bView('scalp', null, null, null, 0, bAt, 'HTTP 500').log.includes('HTTP 5
 { const set = (n, b, a) => ({ n, before: b, after: a }), x = { error: null, n: 45, old: 40, first: 41, last: 60, rule: '숏만 / 익절 0.6%', waiting: 2, stuck: 0, sets: { all: [set(45, -1.11, -2.22), set(20, 3.33, 4.44)], live: [set(0, 0, 0), set(0, 0, 0)] } };
   const q = { btclearn: { sets: { all: [set(0, -11.1, -22.5), set(0, 33.3, 44.4)], live: [set(0, 0, 0), set(0, 0, 0)] } } }, view = (y, z) => bAll(bView('scalp', { ...bM({}), btcl: y }, z));
   assert(['실시간만', '아직 없음', '앞 40건은 소급', '41~60번째', '숏만 / 익절 0.6%', '-1.11%', '-2.22%', '4.44%', '2건은 아직 계산 전', '원래 규칙 45번', '학습 20번'].every(t => view(x).includes(t)) && !/[$]|⚠/.test(view(x)), '잠긴 학습: ' + view(x));
-  assert(['-$11.1', '-$22.5', '>-$0.50</b>)', '+$33.3', '+$44.4'].every(t => view(x, { ...bS, ...q }).includes(t)), '학습 기록: ' + view(x, { ...bS, ...q }));
+  assert(['-$11.1', '-$22.5', '1번당 평균 <b class="mono ">-$0.50</b>', '+$33.3', '+$44.4'].every(t => view(x, { ...bS, ...q }).includes(t)), '학습 기록: ' + view(x, { ...bS, ...q }));
   assert(view({ ...x, stuck: 3 }).includes('거래 3건이 1시간') && [{ error: '못 읽음' }, { ...x, sets: null }].every(y => view(y).includes('못 읽었어요') && view(y).includes('-0.70%')) && !bH({}).includes('학습'), '학습 멈춤·깨짐·없음'); }
+// 손익 표기: 모든 비트코인 칸이 '실제 손익'을 크게, '수수료 빼기 전'을 그 아래 작게. 옛 표현은 안 남음
+{ const g = v => `<b class="mono ">${v}</b>`, big = (t, a, b) => `<p class="bc-net"><span class="muted">${t}</span><br>${g(a)}<br><small class="muted">수수료 빼기 전 ${g(b)}</small>`;
+  const live = { base: 1000, eq: 1011, before: 22.5, today: { n: 2, before: 3.5, after: -4.5 }, pos: null }, held = { ...live, pos: { side: '롱', t: 1, price: 50000, raw: 50000, qty: 0.02 } };
+  const f = { error: null, off: false, n: 1, wins: 1, pct: 0.1, before: 0.2, hold: null, halt: false, seen: bAt, deals: [] };
+  const shown = [bcNumbers('scalp', live, 0), bcNumbers('flow', live, 0), bcNumbers('scalp', held, 0), bAll(bView('scalp', { ...bM({}), btcr: bM({}).btc })), bAll(bView('scalp', bM({}), bS)), bAll(bView('flow', { at: bAt, flow: f }))];
+  assert(shown[0].includes(big('지금까지 실제 손익', '+$11.00', '+$22.50')) && shown[0].includes(big('오늘 2번 실제 손익', '-$4.50', '+$3.50')) && shown[1] === big('지금까지 실제 손익', '+$11.00', '+$22.50') + '</p>', '실시간 손익 표기: ' + shown[0]);
+  assert(shown[2].includes('(들고 있는 것 포함)</span><br>–<br><small class="muted">수수료 빼기 전 –'), '시세가 없을 때: ' + shown[2]);
+  assert(shown[3].split('오늘 2번 실제 손익').length === 3 && shown[4].includes(big('오늘 2번 실제 손익', '-$5.55', '-$2.22')) && shown[5].includes(big('지금까지 실제 손익', '0.10%', '0.20%')), '손익 표기: ' + shown.slice(3).join('\n'));
+  assert(!shown.some(t => /비용 전|비용 뒤|한 번에/.test(t)), '옛 표현이 남음'); }
 const mAt = '2027-01-06T01:00:00Z', mX = x => ({ name: 'btcm', error: null, day: '2027-01-06', n: 13, up: 2, target: 67, pct: 1.23, bad: 1.21, seen: mAt, deals: [{ date: '2027-01-05', side: '매수', target: 67 }], ...x });
 const mS = { btcm: { base: 1000, equity: 1012.34, bad: 1012.14, cash: 333.21, btc: 0.01354, price: 49199.68, deals: [{ qty: 0.01354, fill: 49209.52, fee: 0.33 }] } }, mH = (x, s, at = mAt) => bAll(bView('daily', { at, btcm: mX(x) }, s));
 assert(['+$12.34', '$1000.00', '$1012.14', '$333.21', '$49209.52', '0.014 BTC', '67% 들고 있음', '2/3', '거래 없음', '13일 기록'].every(t => mH({}, mS).includes(t)), '1·3·6개월 기록: ' + mH({}, mS));

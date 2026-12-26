@@ -267,6 +267,8 @@
   .bc-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; } .bc-two > div { min-width: 0; } .bc-two h4 { margin: 8px 0 4px; font-size: 0.9rem; }
   @media (max-width: 720px) { .bc-two { grid-template-columns: 1fr; } }
   #bc-src { margin-top: 14px; }
+  .bc-net { margin: 6px 0 10px; line-height: 1.5; } .bc-net > b { font-size: 1.35rem; line-height: 1.3; } .bc-nets { display: flex; flex-wrap: wrap; gap: 0 28px; }
+  .bc-why { padding-left: 18px; } .bc-why li { margin-top: 3px; }
   #dt-btc h3 { font-size: 0.95rem; margin: 14px 0 6px; }
   .bc-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
   .bc-tabs button { border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); font: inherit; padding: 4px 10px; cursor: pointer; }
@@ -4868,6 +4870,10 @@
   }
   const bcGain = v => `<b class="mono ${sign(v)}">${v > 0 ? '+' : ''}${usd(v)}</b>`, bcPc = v => `<b class="mono ${sign(v)}">${pct(v, 1)}</b>`;
   const bcLine = (...a) => `<p class="muted">${a.filter(Boolean).join(' · ')}</p>`;
+  // 손익 한 칸: 수수료·밀림까지 뺀 실제 손익을 크게, 그 아래 작게 수수료 빼기 전(before)과 덧붙일 말
+  const bcNet = (label, net, before, more) => `<p class="bc-net"><span class="muted">${label}</span><br>${net}${[before && `수수료 빼기 전 ${before}`, more].filter(Boolean).map(t => `<br><small class="muted">${t}</small>`).join('')}</p>`;
+  const bcWhy = t => t.split('\n').filter(Boolean).map(l => `<li>${l}</li>`).join('');      // 설명 글: 줄마다 한 항목
+  const BC_COST = '실제 손익은 수수료와 밀림(조금 불리한 값에 사고팔리는 것)까지 뺀 값이에요';
   // 들고 있는 것의 지금 손익 (나갈 때 수수료·밀림 0.07% 포함). 위 손익 칸과 기록 맨 위 줄이 같이 씀
   const bcOpen = (p, price) => (p.side === '롱' ? 1 : -1) * p.qty * (price - p.price) - p.qty * price * 0.0007;
   // 거래 기록 맨 위 '보유 중' 줄. d = 실시간 기록(잠금 해제), x = 공개분(방향만), q = 잠금분
@@ -4891,9 +4897,9 @@
       return `<p>지금까지 ${eq === null ? '–' : `${bcGain(eq - d.base)} <span class="muted">· 지금 평가 ${usd(eq)}</span>`} <span class="muted">· ${d.btc} BTC + 현금 ${usd(d.cash)}</span></p>`;
     }
     const p = d.pos, s = p && p.side === '롱' ? 1 : -1, open = p && price ? bcOpen(p, price) : 0, known = !p || price;
-    const all = `지금까지${p ? '(들고 있는 것 포함)' : ''}`, after = known ? bcGain(d.eq - d.base + open) : '–';
-    if (kind === 'flow') return `<p>${all} ${after} <span class="muted">· 비용 전</span> ${known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–'}</p>`;
-    return `<p>${all} ${after} ${d.before == null ? '' : `<span class="muted">· 비용 전</span> ${known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–'} `}<span class="muted">· 오늘 ${num(d.today.n)}번, 비용 전</span> ${bcGain(d.today.before)} <span class="muted">/ 비용 뒤</span> ${bcGain(d.today.after)}</p>`;
+    const after = known ? bcGain(d.eq - d.base + open) : '–', before = d.before == null ? '' : known ? bcGain(d.before + (p ? s * p.qty * (price - p.raw) : 0)) : '–';
+    const all = bcNet(`지금까지 실제 손익${p ? ' (들고 있는 것 포함)' : ''}`, after, before);
+    return kind === 'flow' ? all : `<div class="bc-nets">${all}${bcNet(`오늘 ${num(d.today.n)}번 실제 손익`, bcGain(d.today.after), bcGain(d.today.before))}</div>`;
   }
   // 10분 간격 자료는 차트와 어긋난다. 잠금 해제 중이면 차트가 받는 실시간 기록으로 건수·최근 거래를 덮어씀 (일봉은 하루 한 번이라 그대로)
   function bcLive(kind, x, q, d) {
@@ -4921,15 +4927,22 @@
   const BC_BOTS = {
     scalp(x, q, now) {
       const t = x.today.date === new Date(now).toISOString().slice(0, 10) ? x.today : null;
-      return [`<p>지금까지 ${bcTotal(x, q && q.pnl)}${q && q.gross != null ? ` <span class="muted">· 비용 전</span> ${bcGain(q.gross)}` : x.before != null && x.n ? ` <span class="muted">· 비용 전</span> ${bcPc(x.before)}` : ''} <span class="muted">· ${t && t.n ? `오늘 ${num(t.n)}번, 비용 전</span> ${q ? bcGain(q.before) : bcPc(t.before)} <span class="muted">/ 비용 뒤</span> ${q ? bcGain(q.today) : bcPc(t.pct)}` : `${t ? '오늘 끝난 거래 없음' : '오늘 기록이 아직 없어요'}</span>`}</p>`,
+      const today = t && t.n ? bcNet(`오늘 ${num(t.n)}번 실제 손익`, q ? bcGain(q.today) : bcPc(t.pct), q ? bcGain(q.before) : bcPc(t.before)) : `<p class="muted">${t ? '오늘 끝난 거래 없음' : '오늘 기록이 아직 없어요'}</p>`;
+      return [`<div class="bc-nets">${bcNet('지금까지 실제 손익', bcTotal(x, q && q.pnl), q && q.gross != null ? bcGain(q.gross) : x.before != null && x.n ? bcPc(x.before) : '')}${today}</div>`,
         bcLine(x.off ? '꺼 둠' : t && t.halt ? '하루 3% 잃어서 쉬는 중' : '', bcCount(x, q), q && `시작 ${usd(q.base)}`) + bcDeals(x, q)
           + (x.days.length ? `<p class="muted">지난 하루: ${x.days.map(d => `<span class="lg-o">${esc(md(d.date))} ${num(d.n)}번 ${bcPc(d.pct)}</span>`).join(' ')}</p>` : ''),
-        '과거 2주로 확인했을 때 35% 손해였던 규칙이라, 앞으로도 그런지 모의로 지켜보는 중이에요 · 롱은 오르면, 숏은 내리면 버는 거래예요 · 하루는 한국 09:00부터'];
+        `${BC_COST}
+과거 2주로 확인했을 때 35% 손해였던 규칙이라, 앞으로도 그런지 모의로 지켜보는 중이에요
+롱은 오르면, 숏은 내리면 버는 거래예요
+하루는 한국 09:00부터예요`];
     },
     flow(x, q) {   // 공개 %는 끝난 거래만
-      return [`<p>지금까지 ${bcTotal(x, q && q.after)}${q || x.n ? ` <span class="muted">· 비용 전</span> ${q ? bcGain(q.before) : bcPc(x.before)}` : ''}</p>`,
+      return [bcNet('지금까지 실제 손익', bcTotal(x, q && q.after), q ? bcGain(q.before) : x.n ? bcPc(x.before) : ''),
         bcLine(x.off ? '꺼 둠' : x.halt ? '하루 5% 잃어서 쉬는 중' : '', bcCount(x, q), q && `시작 ${usd(q.base)}`) + bcDeals(x, q),
-        `거래량이 늘며 사자(또는 팔자)가 쏠리고 값도 같은 쪽이면 따라 타요 · 2020~2026년 과거 확인에서 64% 손해였던 규칙이라 모의로만 봐요 · 롱은 오르면, 숏은 내리면 버는 거래예요${q ? '' : ' · %는 끝난 거래만'}`];
+        `${BC_COST}
+거래량이 늘며 사자(또는 팔자)가 쏠리고 값도 같은 쪽이면 따라 타요
+2020~2026년 과거 확인에서 64% 손해였던 규칙이라 모의로만 봐요
+롱은 오르면, 숏은 내리면 버는 거래예요${q ? '' : '\n%는 끝난 거래만 센 거예요'}`];
     },
     daily(x, q) {   // 하루 한 번(09:01) 판단. 12-25 줄은 설치하며 남긴 것이라 첫 판단은 12-26
       const last = x.deals[0] && x.deals[0].date === x.day ? x.deals[0].side : '';
@@ -4939,7 +4952,9 @@
         bcLine(x.day < '2026-12-26' ? '첫 판단 전, 12-26 09:01에 시작' : `${esc(md(x.day))} 판단: ${x.target ? `${num(x.target)}% 들고 있음` : '전부 현금'} · 오른 것 ${num(x.up)}/3 · ${last ? `${esc(last)}함` : '거래 없음'}`)
           + bcLine(`${num(x.n)}일 기록`, q && `시작 ${usd(q.base)}`, q && `09:00 값 ${usd(q.price)} 기준 ${pct(x.pct, 1)}`, `더 불리하게 체결됐다면 ${q ? usd(q.bad) : bcPc(x.bad)}`)
           + (x.deals.length ? `<div class="day">${x.deals.map(line).join('')}</div>` : '<p class="muted">아직 산 적이 없어요</p>'),
-        '30·90·180일 전보다 오른 개수만큼(3분의 1씩) 사 두고, 내리면 팔아 현금으로 둬요 (내리는 쪽에 걸지는 않음) · 과거 확인에서 가장 잘된 거래 3번을 빼면 손해라 모의로만 봐요'];
+        `30·90·180일 전보다 오른 개수만큼(3분의 1씩) 사 두고, 내리면 팔아 현금으로 둬요
+내리는 쪽에 걸지는 않아요
+과거 확인에서 가장 잘된 거래 3번을 빼면 손해라 모의로만 봐요`];
     },
   };
   const BC_DOC = { scalp: ['btc', 'btcscalp'], flow: ['flow', 'btcflow'], daily: ['btcm', 'btcm'] };   // krlab.json 의 공개분·잠금분 이름
@@ -4957,7 +4972,11 @@
       log = '<div id="bc-hold-rev"></div>' + deals + (left ? `<p class="muted">${num(left)}건은 아직 계산 전</p>` : '') + (skipped ? `<p class="muted">들고 있는 중에 온 신호 ${num(skipped)}번은 건너뜀</p>` : '');
     } catch (e) { top = ''; log = '<p class="muted">반대 모의를 못 읽었어요</p>'; }
     return { ...out, num: two(out.num, top), log: two(out.log, log),
-      src: `반대로: 지금 초단타가 팔고 나오는 순간 반대쪽으로 들어가고 (롱을 팔면 숏, 숏을 정리하면 롱), +0.4% 익절 · -0.2% 손절 · 10분 정리는 자기 자리에서 따로 해요. 들고 있거나 쉬는 1분에 온 신호는 건너뜀 · 수수료·밀림 똑같이 · '채움'은 이 규칙을 만들기 전 거래를 지난 시세로 계산한 것 · ${out.src}` };
+      src: `${out.src}
+반대로: 지금 초단타가 팔고 나오는 순간 반대쪽으로 들어가요 (롱을 팔면 숏, 숏을 정리하면 롱)
+반대로의 정리는 자기 자리에서 따로 해요 (+0.4% 익절 · -0.2% 손절 · 10분)
+반대로는 들고 있거나 쉬는 1분에 온 신호를 건너뛰고, 수수료·밀림은 똑같이 빼요
+'채움'은 이 규칙을 만들기 전 거래를 지난 시세로 계산한 거예요` };
   }
   // 초단타 학습 모의: 원래 규칙과 같은 거래끼리 나란히. x = 공개분(%), q = 잠금분(금액). 10분마다 올린 것만 씀
   function bcLearn(x, q) {
@@ -4965,13 +4984,17 @@
     const title = '<h3>학습 모의 <small class="muted">초단타 조건을 20건마다 다시 고름</small></h3>';
     if (x.error) return `${title}<p class="muted">학습 모의 기록을 못 읽었어요</p>`;
     const show = q ? bcGain : bcPc;
-    const side = (name, v, z) => `<div><h4>${name} ${num(v.n)}번</h4>${v.n ? `<p><span class="muted">비용 전</span> ${show(z.before)} <span class="muted">/ 비용 뒤</span> ${show(z.after)} <span class="muted lg-o">(한 번에 ${show(z.after / v.n)})</span></p>` : '<p class="muted">들어간 거래 없음</p>'}</div>`;
+    const side = (name, v, z) => `<div><h4>${name} ${num(v.n)}번</h4>${v.n ? bcNet('실제 손익', show(z.after), show(z.before), `1번당 평균 ${show(z.after / v.n)}`) : '<p class="muted">들어간 거래 없음</p>'}</div>`;
     const part = (head, k) => { const v = x.sets[k], z = q ? q.sets[k] : v;
       return `<p><b>${head}</b></p>${v[0].n ? `<div class="bc-two">${side('원래 규칙', v[0], z[0])}${side('학습', v[1], z[1])}</div>` : '<p class="muted">아직 없음</p>'}`; };
     return `${title}${x.stuck ? `<div class="notice bad" role="alert">⚠ 거래 ${num(x.stuck)}건이 1시간 넘게 계산되지 않았어요. 예약 작업 btc-learn 을 확인하세요</div>` : ''}
       <p><span class="muted">지금 쓰는 조건 (${num(x.first)}~${num(x.last)}번째 거래):</span> ${esc(x.rule)}</p>
       ${part('실시간만 (소급 제외)', 'live')}${part(`전체 ${num(x.n)}건${x.old ? ` (앞 ${num(x.old)}건은 소급: 지난 거래로 거꾸로 계산)` : ''}`, 'all')}
-      <p class="src">${x.waiting ? `${num(x.waiting)}건은 아직 계산 전 · ` : ''}거래가 20건 쌓일 때마다 처음부터의 거래로 비용 뺀 손익이 가장 나은 조건을 골라 다음 20건에 써요 · 두 칸은 같은 거래를 놓고 비교한 것이고, 학습은 조건에 안 맞는 거래를 건너뛰어요 · 거래가 끝나고 30분쯤 뒤 반영</p>`;
+      <ul class="src bc-why">${bcWhy(`${x.waiting ? `${num(x.waiting)}건은 아직 계산 전이에요` : ''}
+거래가 20건 쌓일 때마다 조건을 다시 골라 다음 20건에 써요
+처음부터의 거래에서 실제 손익이 가장 나은 조건을 골라요
+두 칸은 같은 거래를 놓고 비교한 거예요. 학습은 조건에 안 맞는 거래를 건너뛰어요
+거래가 끝나고 30분쯤 뒤에 들어와요`)}</ul>`;
   }
   // 고르지 않은 봇이 멈춰도 보이게 경고는 세 봇 모두
   function bcWarn(m, live, fail, now) {
@@ -4998,7 +5021,7 @@
     if (!m[pub]) return none('아직 올라온 거래 기록이 없어요');
     if (m[pub].error) return none('거래 기록을 못 읽었어요');
     const [x, q] = bcLive(kind, m[pub], s && s[sec], d), [head, log, src] = BC_BOTS[kind](x, q, now), fresh = kind !== 'daily' && d && q;
-    const one = { ...out, num: out.num || head, log: slot + log, src: `${src} · ${fresh ? `거래 기록은 매매 몇 초 뒤 반영` : `거래 기록은 ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요`} · 마지막 기록 ${esc(kst(x.seen))}` };
+    const one = { ...out, num: out.num || head, log: slot + log, src: `${src}\n${fresh ? `거래 기록은 매매 몇 초 뒤 반영` : `거래 기록은 ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요`} · 마지막 기록 ${esc(kst(x.seen))}` };
     if (kind !== 'scalp') return one;
     const pair = bcPair(one, m, s, live, price, now, stale);
     let learn;      // 학습 칸이 깨져도 원본 칸은 남김
@@ -5019,7 +5042,7 @@
     bcPut('bc-warn', warn.map(t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`).join(''));
     bcPut('bc-num', v.num); bcPut('bc-log', v.log);
     for (const [k, html] of Object.entries(v.hold)) if (el(`bc-hold-${k}`)) bcPut(`bc-hold-${k}`, html);      // 시세마다 끝난 거래 목록은 다시 안 그림
-    bcPut('bc-src', `${v.src ? `${v.src} · ` : ''}가상 돈이라 실제 주문은 없어요${open ? '' : ' · 매수·매도 화살표와 금액은 무한매수 탭에서 잠금 해제하면 보여요'}`);
+    bcPut('bc-src', bcWhy(`${v.src}\n가상 돈이라 실제 주문은 없어요${open ? '' : '\n매수·매도 화살표와 금액은 무한매수 탭에서 잠금 해제하면 보여요'}`));
     const notes = [!price ? '시세를 받는 중…' : !DEMO && now - bcPriceAt > 30000 ? '⚠ 시세 연결이 끊겼어요. 다시 접속하는 중' : `지금 ${usd(price)}`];
     if (open && !DEMO && now - bcFeedAt > 20000) notes.push(bcFeedAt ? '⚠ 실시간 기록을 못 받고 있어요 (PC 의 btc-live)' : '실시간 기록을 받는 중…');
     else if (live && !live[bcKind]) notes.push('⚠ 실시간 기록을 못 읽었어요');
@@ -5065,7 +5088,7 @@
       <p class="muted" id="bc-stat"></p><p class="muted" id="bc-nochart"></p><div id="bc-chart"></div>
       <p class="src">↑ 빨강 = 산 것, ↓ 파랑 = 판 것 · 초단타·수급 추세는 바이낸스 선물, 일봉은 비트스탬프 값 · 차트: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts</a></p>
       <div id="bc-num"></div>
-      <h3>거래 기록</h3><div id="bc-log"></div><p class="src" id="bc-src"></p></section>`;
+      <h3>거래 기록</h3><div id="bc-log"></div><ul class="src bc-why" id="bc-src"></ul></section>`;
     for (const b of box.querySelectorAll('button[data-k]')) b.onclick = () => bcSelect(b.dataset.k);
     bcSelect(bcKind);
   }
