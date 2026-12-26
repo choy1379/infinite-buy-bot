@@ -156,9 +156,9 @@ def report(rows, picks, since):
     def pair(ok):
         a, b = [r for i, r in enumerate(rows) if ok(i)], [t for i, t in got if ok(i)]
         x, y = sum(r["after"] for r in a), sum(t["after_cost"] for t in b)
-        each = lambda v, n: f" (한 번에 {usd(v / n)})" if n else ""      # 덜 거래해서 덜 잃은 것인지 보이게
-        return (f"원래 {len(a)}번: 비용 전 {usd(sum(r['before'] for r in a))}, 비용 뒤 {usd(x)}{each(x, len(a))}",
-                f"학습 {len(b)}번: 비용 전 {usd(sum(t['before_cost'] for t in b))}, 비용 뒤 {usd(y)}{each(y, len(b))}", y - x)
+        each = lambda v, n: f", 1번당 평균 {usd(v / n)}" if n else ""      # 덜 거래해서 덜 잃은 것인지 보이게
+        return (f"원래 {len(a)}번: 실제 손익 {usd(x)}{each(x, len(a))} (수수료 빼기 전 {usd(sum(r['before'] for r in a))})",
+                f"학습 {len(b)}번: 실제 손익 {usd(y)}{each(y, len(b))} (수수료 빼기 전 {usd(sum(t['before_cost'] for t in b))})", y - x)
     out, live = [f"누적 {len(rows)}건, 학습 모의 잔고 ${eq:,.2f} (시작 $1,000, 가상)"], lambda i: rows[i]["open"] >= since
     def part(head, ok):
         a, b, d = pair(ok)
@@ -171,7 +171,7 @@ def report(rows, picks, since):
         if n > STEP:
             part(f"직전 {STEP}건 ({n - STEP + 1}~{n}번{', 소급' if not live(n - STEP) else ''})", lambda i: n - STEP <= i < n)
         out += [f"**{n + 1}~{n + STEP}번에 쓸 조건** ({'그대로' if len(picks) > 1 and words(picks[-2]) == words(p) else '바뀜'})", words(p),
-                f"학습 {n}건 중 {p['fit']}건 해당. 고르는 데 쓴 그 {n}건의 점수(거래마다 $1,000 기준, 비용 뒤): 원래 {usd(p['base'])} → 고른 조건 {usd(p['score'])}" + (" (가장 나은 조건도 아직 손해)" if p["score"] <= 0 else "")]
+                f"학습 {n}건 중 {p['fit']}건 해당. 고르는 데 쓴 그 {n}건의 점수(거래마다 $1,000 기준, 실제 손익): 원래 {usd(p['base'])} → 고른 조건 {usd(p['score'])}" + (" (가장 나은 조건도 아직 손해)" if p["score"] <= 0 else "")]
     return out
 
 
