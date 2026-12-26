@@ -27,6 +27,7 @@ SINCE = {b[0]: b[3] for b in BOTS}["kr"]            # 그 앞은 실제 돈·옛
 BRANCH, FILE, BLOCK = "krlab-data", "krlab.json", 16384          # BLOCK: 암호문 길이로 거래 수가 안 보이게 채우는 크기
 BTC, BTC_CASH = Path(r"C:\mode\btc-scalp"), 1000.0      # 비트코인 초단타 모의 봇이 도는 폴더와 시작 금액
 BTCR = Path(r"C:\mode\btc-reverse")      # 반대 모의의 계산 결과
+BTCL = Path(r"C:\mode\btc-learn")        # 초단타 학습 모의가 도는 폴더(읽기만)
 BTCM, BTCM_CASH = Path(r"C:\mode\btc-paper"), 1000.0    # 비트코인 1·3·6개월 모의 기록 폴더(읽기만)와 시작 금액
 BTCF, BTCF_CASH = Path(r"C:\mode\btc-flow"), 1000.0      # 비트코인 수급 추세 롱·숏 모의 봇이 도는 폴더(읽기만)와 시작 금액
 # 안 산 이유 중 가격·금액이 섞일 수 있는 것은 정해 둔 말로만 내보낸다
@@ -284,6 +285,29 @@ def btcr(now):
         return dict(name="btcrev", error="반대 모의를 계산하지 못함"), None
 
 
+def btcl(now):
+    """초단타 학습 모의(docs/btc-scalp/learn.py, 10분마다) 의 (공개, 잠금). 원래 규칙과 같은 거래끼리: 전체(소급 포함)와 실시간만."""
+    try:
+        import learn as L      # 맨 위에서 부르면 이게 깨질 때 다른 카드와 btc-live 까지 멈춤
+        read = lambda f: [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines()]
+        rows, picks, since = read(BTCL / "rows.jsonl"), read(BTCL / "picks.jsonl"), int((BTCL / "since.txt").read_text())
+        rows = rows[:(len(picks) + 1) * L.STEP]      # 거래는 적었고 조건은 고르는 중일 때 읽었으면 그다음 20건은 아직 못 셈
+        got, wait = L.mock(rows, picks)[0], read(BTC / "trades.jsonl")[len(rows):]
+        old, n = sum(r["open"] < since for r in rows), len(picks) * L.STEP
+
+        def both(first):      # first 번째 뒤의 [원래 규칙, 학습] = (건수, 비용 전, 비용 뒤)
+            a, b = rows[first:], [t for i, t in got if i >= first]
+            return [(len(a), sum(r["before"] for r in a), sum(r["after"] for r in a)), (len(b), sum(t["before_cost"] for t in b), sum(t["after_cost"] for t in b))]
+
+        sets, share = dict(all=both(0), live=both(old)), lambda v: round(v / BTC_CASH * 100, 2)
+        public = dict(name="btclearn", error=None, n=len(rows), old=old, first=n + 1, last=n + L.STEP, rule=L.words(picks[-1]), waiting=len(wait),
+                      stuck=sum(now.timestamp() - t["open"] > 3600 for t in wait),      # 파는 기준이 가장 긴 20분 + 예약 10분을 넉넉히 넘김
+                      sets={k: [dict(n=c, before=share(x), after=share(y)) for c, x, y in v] for k, v in sets.items()})
+        return public, dict(sets={k: [dict(before=round(x, 2), after=round(y, 2)) for _, x, y in v] for k, v in sets.items()})
+    except (OSError, ValueError, KeyError, TypeError, IndexError, ImportError, AssertionError):
+        return dict(name="btclearn", error="학습 모의 기록을 못 읽음"), None
+
+
 def btcm():
     """비트코인 1·3·6개월 모의 기록(btc_paper/paper.py 의 ledger.jsonl, 하루 한 줄) 의 (공개, 잠금)."""
     try:
@@ -340,6 +364,9 @@ def pack(root, now, password, encrypt):
     doc["btcr"], s = btcr(now)
     if s:
         secret["btcrev"] = s
+    doc["btcl"], s = btcl(now)
+    if s:
+        secret["btclearn"] = s
     doc["btcm"], s = btcm()
     if s:
         secret["btcm"] = s

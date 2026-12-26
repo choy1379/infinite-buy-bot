@@ -13,6 +13,7 @@ import krlab as K  # noqa: E402
 K.BTC = Path("no-such-folder")      # 이 PC 에서 진짜로 도는 봇 기록을 읽지 않게
 K.BTCM = Path("no-such-folder")
 K.BTCF = Path("no-such-folder")
+K.BTCL = Path("no-such-folder")
 K.BTCR = Path(tempfile.mkdtemp())      # 반대 모의의 시세 저장도 임시 폴더에
 def flat_tape(ask):      # 네트워크를 타지 않게: 값이 그대로인 1초 시세
     k, v = ask.split("=")
@@ -143,6 +144,33 @@ class KrLabTest(unittest.TestCase):
             self.assertEqual(K.rev_read([sig], 1100)[0]["pos"]["s"], -1)
             self.assertEqual(K.rev_read([sig], 9999)[2], 1)      # 오래 '보유 중'이면 계산 전으로
         K.WALKS.clear()
+
+    def test_btcl(self):
+        import learn as L
+        start, step = 1798160400, 2000
+        row = lambda i: dict(open=start + i * step, close=start + i * step + 600, s=1, px=50000.0, hour=1, usd=2.0, buy=.75, move=.21, m5=.1, h1=.1, before=-1.5, after=-3.25,
+                             outs=[[start + i * step + 600, 50000.0 * (1.01 if e else .99), "시간"] for e in range(len(L.EXITS))])
+        save = lambda f, rows: f.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in rows), encoding="utf-8")
+        now = dt.datetime.fromtimestamp(start + 60 * step, dt.timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(K, "BTCL", Path(tmp)), unittest.mock.patch.object(K, "BTC", Path(tmp)):
+            d, rows = Path(tmp), [row(i) for i in range(41)]
+            pick = lambda *names: dict(upto=20, names=list(names), exit=list(L.EXITS[1]), fit=9, score=77.77, base=-88.88)
+            self.assertTrue(K.btcl(now)[0]["error"])                        # 기록 없음
+            save(d / "rows.jsonl", rows[:22]), save(d / "picks.jsonl", [pick("롱만")]), save(d / "trades.jsonl", [dict(open=r["open"]) for r in rows[:23]])
+            (d / "since.txt").write_text(str(rows[21]["open"]))
+            seen = {}
+            raw = K.pack(d / "none", now, "pw", lambda pw, plain: seen.update(plain=plain) or {}).decode("utf-8")
+            pub, sec = json.loads(raw)["btcl"], json.loads(seen["plain"])["btclearn"]
+            self.assertEqual((pub["n"], pub["old"], pub["first"], pub["last"], pub["waiting"], pub["stuck"], pub["rule"]), (22, 21, 21, 40, 1, 1, "롱만 / 익절 0.4% · 손절 0.2% · 최대 5분"))
+            self.assertEqual([[s["n"] for s in pub["sets"][k]] for k in ("all", "live")], [[22, 22], [1, 1]])
+            self.assertEqual((pub["sets"]["all"][0], sec["sets"]["all"][0], sec["sets"]["live"][0]), (dict(n=22, before=-3.3, after=-7.15), dict(before=-33.0, after=-71.5), dict(before=-1.5, after=-3.25)))
+            self.assertGreater(sec["sets"]["live"][1]["after"], 0)          # 고른 파는 기준(+1%)으로 나온 것
+            for hidden in ("50000", "-33.0", "-71.5", "77.77", "88.88", str(start), str(rows[21]["open"]), "1000"):
+                self.assertNotIn(hidden, raw)
+            (d / "since.txt").write_text(str(rows[40]["open"] + 1))
+            save(d / "rows.jsonl", rows)                                    # 41건째를 적었는데 조건은 아직 1번만 고름
+            pub = K.btcl(now)[0]
+            self.assertEqual((pub["error"], pub["n"], [s["n"] for s in pub["sets"]["live"]]), (None, 40, [0, 0]))
 
     def test_btcm(self):
         row = lambda day, trade, eq: dict(written=f"{day}T09:01:05", late=False, day=day, price=49199.68, up=[True, False, True], target=0.6667, trade_btc=trade,

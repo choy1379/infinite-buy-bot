@@ -159,6 +159,12 @@ assert(bView('scalp', null, null, null, 0, bAt, 'HTTP 500').log.includes('HTTP 5
   const old = { base: 1000, eq: 990, today: { n: 2, before: 1, after: -2 }, pos: { side: '숏', t: 1798161000, price: 50000, qty: 0.019 } }, om = bM({}); delete om.btc.before;      // 옛 코드가 올린 자료
   assert(![bAll(bView('scalp', om)), bAll(bView('scalp', om, bS)), bcNumbers('scalp', old, 50000)].some(t => /NaN|undefined/.test(t)), '옛 자료'); }
 // 1·3·6개월: 첫 판단 전·멈춤을 구별
+// 초단타 학습 모의: 소급과 실시간을 따로, 잠그면 금액 없음, 깨져도 원본은 남음
+{ const set = (n, b, a) => ({ n, before: b, after: a }), x = { error: null, n: 45, old: 40, first: 41, last: 60, rule: '숏만 / 익절 0.6%', waiting: 2, stuck: 0, sets: { all: [set(45, -1.11, -2.22), set(20, 3.33, 4.44)], live: [set(0, 0, 0), set(0, 0, 0)] } };
+  const q = { btclearn: { sets: { all: [set(0, -11.1, -22.5), set(0, 33.3, 44.4)], live: [set(0, 0, 0), set(0, 0, 0)] } } }, view = (y, z) => bAll(bView('scalp', { ...bM({}), btcl: y }, z));
+  assert(['실시간만', '아직 없음', '앞 40건은 소급', '41~60번째', '숏만 / 익절 0.6%', '-1.11%', '-2.22%', '4.44%', '2건은 아직 계산 전', '원래 규칙 45번', '학습 20번'].every(t => view(x).includes(t)) && !/[$]|⚠/.test(view(x)), '잠긴 학습: ' + view(x));
+  assert(['-$11.1', '-$22.5', '>-$0.50</b>)', '+$33.3', '+$44.4'].every(t => view(x, { ...bS, ...q }).includes(t)), '학습 기록: ' + view(x, { ...bS, ...q }));
+  assert(view({ ...x, stuck: 3 }).includes('거래 3건이 1시간') && [{ error: '못 읽음' }, { ...x, sets: null }].every(y => view(y).includes('못 읽었어요') && view(y).includes('-0.70%')) && !bH({}).includes('학습'), '학습 멈춤·깨짐·없음'); }
 const mAt = '2027-01-06T01:00:00Z', mX = x => ({ name: 'btcm', error: null, day: '2027-01-06', n: 13, up: 2, target: 67, pct: 1.23, bad: 1.21, seen: mAt, deals: [{ date: '2027-01-05', side: '매수', target: 67 }], ...x });
 const mS = { btcm: { base: 1000, equity: 1012.34, bad: 1012.14, cash: 333.21, btc: 0.01354, price: 49199.68, deals: [{ qty: 0.01354, fill: 49209.52, fee: 0.33 }] } }, mH = (x, s, at = mAt) => bAll(bView('daily', { at, btcm: mX(x) }, s));
 assert(['+$12.34', '$1000.00', '$1012.14', '$333.21', '$49209.52', '0.014 BTC', '67% 들고 있음', '2/3', '거래 없음', '13일 기록'].every(t => mH({}, mS).includes(t)), '1·3·6개월 기록: ' + mH({}, mS));

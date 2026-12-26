@@ -4959,6 +4959,20 @@
     return { ...out, num: two(out.num, top), log: two(out.log, log),
       src: `반대로: 지금 초단타가 팔고 나오는 순간 반대쪽으로 들어가고 (롱을 팔면 숏, 숏을 정리하면 롱), +0.4% 익절 · -0.2% 손절 · 10분 정리는 자기 자리에서 따로 해요. 들고 있거나 쉬는 1분에 온 신호는 건너뜀 · 수수료·밀림 똑같이 · '채움'은 이 규칙을 만들기 전 거래를 지난 시세로 계산한 것 · ${out.src}` };
   }
+  // 초단타 학습 모의: 원래 규칙과 같은 거래끼리 나란히. x = 공개분(%), q = 잠금분(금액). 10분마다 올린 것만 씀
+  function bcLearn(x, q) {
+    if (!x) return '';
+    const title = '<h3>학습 모의 <small class="muted">초단타 조건을 20건마다 다시 고름</small></h3>';
+    if (x.error) return `${title}<p class="muted">학습 모의 기록을 못 읽었어요</p>`;
+    const show = q ? bcGain : bcPc;
+    const side = (name, v, z) => `<div><h4>${name} ${num(v.n)}번</h4>${v.n ? `<p><span class="muted">비용 전</span> ${show(z.before)} <span class="muted">/ 비용 뒤</span> ${show(z.after)} <span class="muted lg-o">(한 번에 ${show(z.after / v.n)})</span></p>` : '<p class="muted">들어간 거래 없음</p>'}</div>`;
+    const part = (head, k) => { const v = x.sets[k], z = q ? q.sets[k] : v;
+      return `<p><b>${head}</b></p>${v[0].n ? `<div class="bc-two">${side('원래 규칙', v[0], z[0])}${side('학습', v[1], z[1])}</div>` : '<p class="muted">아직 없음</p>'}`; };
+    return `${title}${x.stuck ? `<div class="notice bad" role="alert">⚠ 거래 ${num(x.stuck)}건이 1시간 넘게 계산되지 않았어요. 예약 작업 btc-learn 을 확인하세요</div>` : ''}
+      <p><span class="muted">지금 쓰는 조건 (${num(x.first)}~${num(x.last)}번째 거래):</span> ${esc(x.rule)}</p>
+      ${part('실시간만 (소급 제외)', 'live')}${part(`전체 ${num(x.n)}건${x.old ? ` (앞 ${num(x.old)}건은 소급: 지난 거래로 거꾸로 계산)` : ''}`, 'all')}
+      <p class="src">${x.waiting ? `${num(x.waiting)}건은 아직 계산 전 · ` : ''}거래가 20건 쌓일 때마다 처음부터의 거래로 비용 뺀 손익이 가장 나은 조건을 골라 다음 20건에 써요 · 두 칸은 같은 거래를 놓고 비교한 것이고, 학습은 조건에 안 맞는 거래를 건너뛰어요 · 거래가 끝나고 30분쯤 뒤 반영</p>`;
+  }
   // 고르지 않은 봇이 멈춰도 보이게 경고는 세 봇 모두
   function bcWarn(m, live, fail, now) {
     const at = m ? Date.parse(m.at) : now, out = [m && fail ? `거래 기록 새로 받기 실패 (${fail})` : '', now - at > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : ''];
@@ -4985,7 +4999,11 @@
     if (m[pub].error) return none('거래 기록을 못 읽었어요');
     const [x, q] = bcLive(kind, m[pub], s && s[sec], d), [head, log, src] = BC_BOTS[kind](x, q, now), fresh = kind !== 'daily' && d && q;
     const one = { ...out, num: out.num || head, log: slot + log, src: `${src} · ${fresh ? `거래 기록은 매매 몇 초 뒤 반영` : `거래 기록은 ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요`} · 마지막 기록 ${esc(kst(x.seen))}` };
-    return kind === 'scalp' ? bcPair(one, m, s, live, price, now, stale) : one;
+    if (kind !== 'scalp') return one;
+    const pair = bcPair(one, m, s, live, price, now, stale);
+    let learn;      // 학습 칸이 깨져도 원본 칸은 남김
+    try { learn = bcLearn(m.btcl, s && s.btclearn); } catch (e) { learn = '<p class="muted">학습 모의를 못 읽었어요</p>'; }
+    return { ...pair, log: pair.log + learn };
   }
   const bcPut = (id, html) => { const e = el(id); if (e.bcHtml !== html) { e.bcHtml = html; e.innerHTML = html; } };   // 1초마다 부르므로 바뀔 때만 다시 그림
   function bcDraw() {
@@ -5082,10 +5100,11 @@
   }
   function demoBcDoc() {   // 지어낸 숫자. 초단타·수급 추세의 건수·거래는 demoBc 로 덮임
     const now = Date.now(), at = new Date(now).toISOString(), date = at.slice(0, 10), day = n => new Date(now - n * 864e5).toISOString().slice(0, 10);
-    return { open: { at, btcr: { name: 'btcrev', error: null, off: false, n: 2, wins: 0, pct: -0.88, before: -0.19, hold: null, seen: at, today: { date, n: 2, pct: -0.46, before: -0.19, halt: false }, days: [], deals: [] }, btc: { name: 'btcscalp', error: null, off: false, n: 2, wins: 1, pct: -0.15, hold: '숏', seen: at, today: { date, n: 2, pct: -0.15, before: 0.12, halt: false }, days: [{ date: day(1), n: 10, pct: -0.2 }], deals: [] },
+    const learn = (a, b, c, d) => [{ n: 45, before: a, after: b }, { n: 21, before: c, after: d }], few = (a, b, c, d) => [{ n: 5, before: a, after: b }, { n: 2, before: c, after: d }];
+    return { open: { at, btcl: { name: 'btclearn', error: null, n: 45, old: 40, first: 41, last: 60, rule: '숏만 + 5분 흐름 0.3% 미만 / 익절 0.6% · 손절 0.3% · 최대 15분', waiting: 1, stuck: 0, sets: { all: learn(-1.1, -7.2, 0.4, -2.5), live: few(0.3, -0.4, 0.5, 0.2) } }, btcr: { name: 'btcrev', error: null, off: false, n: 2, wins: 0, pct: -0.88, before: -0.19, hold: null, seen: at, today: { date, n: 2, pct: -0.46, before: -0.19, halt: false }, days: [], deals: [] }, btc: { name: 'btcscalp', error: null, off: false, n: 2, wins: 1, pct: -0.15, hold: '숏', seen: at, today: { date, n: 2, pct: -0.15, before: 0.12, halt: false }, days: [{ date: day(1), n: 10, pct: -0.2 }], deals: [] },
         flow: { name: 'btcflow', error: null, off: false, n: 1, wins: 1, pct: 1.21, before: 1.4, hold: '롱', halt: false, seen: at, deals: [] },
         btcm: { name: 'btcm', error: null, day: date, n: 20, up: 2, target: 67, pct: 0.5, bad: 0.3, seen: at, deals: [{ date: day(20), side: '매수', target: 67 }] } },
-      money: { btcscalp: { base: 1000, deals: [] }, btcrev: { base: 1000, deals: [] }, btcflow: { base: 1000, deals: [] },
+      money: { btclearn: { sets: { all: learn(-11, -72, 4, -25), live: few(3, -4, 5, 2) } }, btcscalp: { base: 1000, deals: [] }, btcrev: { base: 1000, deals: [] }, btcflow: { base: 1000, deals: [] },
         btcm: { base: 1000, equity: 1005, bad: 1003, cash: 330, btc: 0.0135, price: 50000, deals: [{ qty: 0.0135, fill: 49600, fee: 0.33 }] } } };
   }
   async function bcFeed() {
