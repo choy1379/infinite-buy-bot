@@ -162,9 +162,12 @@ assert(bView('scalp', null, null, null, 0, bAt, 'HTTP 500').log.includes('HTTP 5
 // 초단타 학습 모의: 소급과 실시간을 따로, 잠그면 금액 없음, 깨져도 원본은 남음
 { const set = (n, b, a) => ({ n, before: b, after: a }), x = { error: null, n: 45, old: 40, first: 41, last: 60, rule: '숏만 / 익절 0.6%', waiting: 2, stuck: 0, sets: { all: [set(45, -1.11, -2.22), set(20, 3.33, 4.44)], live: [set(0, 0, 0), set(0, 0, 0)] } };
   const q = { btclearn: { sets: { all: [set(0, -11.1, -22.5), set(0, 33.3, 44.4)], live: [set(0, 0, 0), set(0, 0, 0)] } } }, view = (y, z) => bAll(bView('scalp', { ...bM({}), btcl: y }, z));
-  assert(['실시간만', '아직 없음', '앞 40건은 소급', '41~60번째', '숏만 / 익절 0.6%', '-1.11%', '-2.22%', '4.44%', '2건은 아직 계산 전', '원래 규칙 45번', '학습 20번'].every(t => view(x).includes(t)) && !/[$]|⚠/.test(view(x)), '잠긴 학습: ' + view(x));
-  assert(['-$11.1', '-$22.5', '1번당 평균 <b class="mono ">-$0.50</b>', '+$33.3', '+$44.4'].every(t => view(x, { ...bS, ...q }).includes(t)), '학습 기록: ' + view(x, { ...bS, ...q }));
+  assert(['실시간만', '아직 없음', '앞 40건은 소급', '41~60번째', '숏만 / 익절 0.6%', '시작한 돈의 1.11% 잃었음', '시작한 돈의 4.44%', '2건은 아직 계산 전', '원래 규칙: 45번 사고팔았어요', '학습: 20번만 사고팔았어요', '학습은 덜 사고팔아서 벌었고, 한 번 할 때는 벌었어요', '(소급 계산 포함)', '지금까지 잃은 돈', '지금까지 번 돈', '시작한 돈의 2.22%'].every(t => view(x).includes(t)) && !/[$]|⚠/.test(view(x)), '잠긴 학습: ' + view(x));
+  assert(['$11.10 잃었음', '>$22.50</b>', '평균 $0.50 잃었음', '$33.30 벌었음', '>$44.40</b>', 'width:50.6'].every(t => view(x, { ...bS, ...q }).includes(t)), '학습 기록: ' + view(x, { ...bS, ...q }));
   assert(view({ ...x, stuck: 3 }).includes('거래 3건이 1시간') && [{ error: '못 읽음' }, { ...x, sets: null }].every(y => view(y).includes('못 읽었어요') && view(y).includes('-0.70%')) && !bH({}).includes('학습'), '학습 멈춤·깨짐·없음'); }
+{ const line = (a, na, b, nb) => bcLearnLine([{ n: na }, { n: nb }], [{ after: a }, { after: b }]);
+  for (const [got, want] of [[line(-80, 40, -50, 20), '학습은 덜 사고팔아서 덜 잃었지만, 한 번 할 때는 더 잃었어요'], [line(-10, 10, -12, 5), '학습은 덜 사고팔았는데 더 잃었고, 한 번 할 때는 더 잃었어요'],
+    [line(10, 10, 8, 4), '학습은 덜 사고팔았는데 덜 벌었지만, 한 번 할 때는 더 벌었어요'], [line(-5, 4, -5, 4), '학습은 똑같이 잃었고, 한 번 할 때는 똑같이 잃었어요'], [line(-5, 4, 0, 0), '학습은 아직 사고판 게 없어요']]) assert(got === want, '학습 한 줄: ' + got); }
 // 손익 표기: 모든 비트코인 칸이 '실제 손익'을 크게, '수수료 빼기 전'을 그 아래 작게. 옛 표현은 안 남음
 { const g = v => `<b class="mono ">${v}</b>`, big = (t, a, b) => `<p class="bc-net"><span class="muted">${t}</span><br>${g(a)}<br><small class="muted">수수료 빼기 전 ${g(b)}</small>`;
   const live = { base: 1000, eq: 1011, before: 22.5, today: { n: 2, before: 3.5, after: -4.5 }, pos: null }, held = { ...live, pos: { side: '롱', t: 1, price: 50000, raw: 50000, qty: 0.02 } };

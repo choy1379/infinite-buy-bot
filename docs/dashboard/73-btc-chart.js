@@ -136,21 +136,32 @@
 '채움'은 이 규칙을 만들기 전 거래를 지난 시세로 계산한 거예요` };
   }
   // 초단타 학습 모의: 원래 규칙과 같은 거래끼리 나란히. x = 공개분(%), q = 잠금분(금액). 10분마다 올린 것만 씀
+  // 초등학생도 읽게: 번 돈·잃은 돈은 말로 하고 값은 부호 없이. 잠긴 화면은 시작한 돈의 %
+  const bcVerb = (a, b) => a < 0 && b < 0 ? (b > a ? '덜 잃었' : b < a ? '더 잃었' : '똑같이 잃었') : a > 0 && b > 0 ? (b > a ? '더 벌었' : b < a ? '덜 벌었' : '똑같이 벌었') : b > 0 ? '벌었' : b < 0 ? '잃었' : '본전이었';
+  function bcLearnLine(v, z) {      // v·z 는 [원래 규칙, 학습]
+    if (!v[1].n) return '학습은 아직 사고판 게 없어요';
+    const [a, b] = [z[0].after, z[1].after], [pa, pb] = [0, 1].map(i => Math.round(z[i].after / v[i].n * 100) / 100), better = Math.sign(b - a);
+    const fewer = v[1].n < v[0].n ? (better > 0 ? '덜 사고팔아서 ' : '덜 사고팔았는데 ') : '';
+    return `학습은 ${fewer}${bcVerb(a, b)}${better * Math.sign(pb - pa) < 0 ? '지만' : '고'}, 한 번 할 때는 ${bcVerb(pa, pb)}어요`;
+  }
   function bcLearn(x, q) {
     if (!x) return '';
     const title = '<h3>학습 모의 <small class="muted">초단타 조건을 20건마다 다시 고름</small></h3>';
     if (x.error) return `${title}<p class="muted">학습 모의 기록을 못 읽었어요</p>`;
-    const show = q ? bcGain : bcPc;
-    const side = (name, v, z) => `<div><h4>${name} ${num(v.n)}번</h4>${v.n ? bcNet('실제 손익', show(z.after), show(z.before), `1번당 평균 ${show(z.after / v.n)}`) : '<p class="muted">들어간 거래 없음</p>'}</div>`;
-    const part = (head, k) => { const v = x.sets[k], z = q ? q.sets[k] : v;
-      return `<p><b>${head}</b></p>${v[0].n ? `<div class="bc-two">${side('원래 규칙', v[0], z[0])}${side('학습', v[1], z[1])}</div>` : '<p class="muted">아직 없음</p>'}`; };
-    return `${title}${x.stuck ? `<div class="notice bad" role="alert">⚠ 거래 ${num(x.stuck)}건이 1시간 넘게 계산되지 않았어요. 예약 작업 btc-learn 을 확인하세요</div>` : ''}
+    const size = v => q ? usd(Math.abs(v)) : `시작한 돈의 ${Math.abs(v).toFixed(2)}%`;
+    const did = v => v > 0 ? '벌었음' : v < 0 ? '잃었음' : '본전';
+    const side = (name, v, z, only, max) => `<div class="bc-cmp"><h4>${name}: ${num(v.n)}번${only} 사고팔았어요</h4>${v.n ? `<div class="bc-bar" aria-hidden="true"><i class="${sign(z.after)}" style="width:${max ? Math.abs(z.after) / max * 100 : 0}%"></i></div>
+      <p class="bc-net"><span class="muted">지금까지 ${z.after > 0 ? '번' : '잃은'} 돈</span> <b class="mono ${sign(z.after)}">${size(z.after)}</b><br>한 번 할 때마다 평균 ${size(z.after / v.n)} ${did(z.after / v.n)}<br><small class="muted">수수료를 내기 전에는 ${size(z.before)} ${did(z.before)}</small></p>` : ''}</div>`;
+    const part = (head, k) => { const v = x.sets[k], z = q ? q.sets[k] : v, max = Math.max(Math.abs(z[0].after), Math.abs(z[1].after));
+      return `<p><b>${head}</b></p>${v[0].n ? side('원래 규칙', v[0], z[0], '', max) + side('학습', v[1], z[1], v[1].n < v[0].n ? '만' : '', max) : '<p class="muted">아직 없음</p>'}`; };
+    const top = x.sets.all[0].n ? `<p class="bc-top"><b>${bcLearnLine(x.sets.all, (q || x).sets.all)}</b>${x.old ? ' <small class="muted">(소급 계산 포함)</small>' : ''}</p>` : '';
+    return `${title}${top}${x.stuck ? `<div class="notice bad" role="alert">⚠ 거래 ${num(x.stuck)}건이 1시간 넘게 계산되지 않았어요. 예약 작업 btc-learn 을 확인하세요</div>` : ''}
       <p><span class="muted">지금 쓰는 조건 (${num(x.first)}~${num(x.last)}번째 거래):</span> ${esc(x.rule)}</p>
       ${part('실시간만 (소급 제외)', 'live')}${part(`전체 ${num(x.n)}건${x.old ? ` (앞 ${num(x.old)}건은 소급: 지난 거래로 거꾸로 계산)` : ''}`, 'all')}
       <ul class="src bc-why">${bcWhy(`${x.waiting ? `${num(x.waiting)}건은 아직 계산 전이에요` : ''}
 거래가 20건 쌓일 때마다 조건을 다시 골라 다음 20건에 써요
 처음부터의 거래에서 실제 손익이 가장 나은 조건을 골라요
-두 칸은 같은 거래를 놓고 비교한 거예요. 학습은 조건에 안 맞는 거래를 건너뛰어요
+원래 규칙과 학습은 같은 거래를 놓고 비교한 거예요. 학습은 조건에 안 맞는 거래를 건너뛰어요
 거래가 끝나고 30분쯤 뒤에 들어와요`)}</ul>`;
   }
   // 고르지 않은 봇이 멈춰도 보이게 경고는 세 봇 모두
