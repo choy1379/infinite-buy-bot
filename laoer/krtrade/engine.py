@@ -603,6 +603,8 @@ class KrTrader:
         self.broker.lack = 0
         if pos.get("exit_order_id"):
             return False  # 걸어 둔 매도의 체결분이 아직 장부에 없다: flatten 이 그 주문부터 정산한다
+        if int(pos["exit_qty"]) >= int(pos["qty"]):
+            return False  # 다 팔았는데 기록 전(저장 실패): '직접 판 것'으로 빼지 말고 _live_exit 이 기록하게
         sym, before, left, sure = pos["symbol"], int(pos.get("before") or 0), int(pos["qty"]) - int(pos["exit_qty"]), True
         try:
             try:
@@ -678,7 +680,7 @@ class KrTrader:
         pos["exit_reason"] = pos.get("exit_reason") or reason
         reason = pos["exit_reason"]
         is_open = lambda t: t.weekday() < 5 and _at(t, OPEN) <= t < _at(t, CLOSE)  # noqa: E731
-        if not is_open(now) and not pos.get("exit_order_id"):
+        if not is_open(now) and not pos.get("exit_order_id") and int(pos["qty"]) > int(pos["exit_qty"]):
             if not pos.get("exit_wait"):  # 한 번만 알린다 (다음 정규장에 풀림)
                 pos["exit_wait"] = True
                 self._send(Message(f"{self.tag} ⚠️ {pos['symbol']} 매도 대기", [

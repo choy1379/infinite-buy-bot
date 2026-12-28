@@ -917,6 +917,33 @@ class KrLiveFaultTest(unittest.TestCase):
         self.assertEqual(self.sells(), [("MARKET", 49)])
         self.assertEqual(self.eng.st["closed"][0]["reason"], "stop")
 
+    def sold_then_save_fails(self, later=None):
+        self.eng.tick()
+        save = self.eng.save
+
+        def locked():
+            p = self.eng.st["positions"]
+            if p and p[0].get("exit_qty") and not p[0].get("exit_order_id"):  # 체결 반영 직후의 저장
+                raise PermissionError(5, "locked")
+            save()
+        self.eng.save = locked
+        self.skill.prices["229200"] = D(10100)
+        with self.assertRaises(PermissionError):
+            self.eng.tick()
+        self.eng.save = save
+        if later:
+            self.clock.t = later
+        self.run_for(300)
+        self.assertEqual(self.sells(), [("MARKET", 49)])
+        self.assertEqual([c["reason"] for c in self.eng.st["closed"]], ["stop"])
+        self.assertEqual((len(self.eng.st["trades"]), self.eng.st["positions"], self.eng.st.get("orphans")), (1, [], None))
+
+    def test_sold_then_save_fails_is_still_recorded(self):
+        self.sold_then_save_fails()
+
+    def test_sold_then_save_fails_is_recorded_after_close(self):
+        self.sold_then_save_fails(datetime(2026, 12, 16, 15, 31))
+
     # 2. 응답이 끊긴 매수를 다시 보냈더니 거절
     def lost_then_rejected(self, **errs):
         self.toss.errs = {"place": [TossError(0, "network-error", "timeout"), TossError(400, "x", "매수가능 부족")], **errs}
