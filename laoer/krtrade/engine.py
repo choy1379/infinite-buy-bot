@@ -706,7 +706,8 @@ class KrTrader:
                 # 15:20 전엔 5초 안에 안 차면 취소하고 새 시장가로, 그 뒤엔 종가 단일가(15:30) 체결까지 기다린다 (취소하면 그 체결을 놓친다)
                 self.broker.sell_wait_sec = 5 if t < _at(t, AUCTION) else max(5, (_at(t, CLOSE) - t).total_seconds() + 20)
                 if not is_open(t):
-                    self.broker._settle_exit(p, reason)  # 걸어 둔 매도의 체결분만 반영
+                    if p.exit_order_id:  # 다 판 뒤 기록만 남았으면 없다
+                        self.broker._settle_exit(p, reason)  # 걸어 둔 매도의 체결분만 반영
                     if p.exit_qty < p.qty:
                         return keep(p)  # 남은 수량은 다음 바퀴에 '매도 대기' 로 알리고 다음 정규장에 판다
                 avg = self.broker.flatten(p, reason)
