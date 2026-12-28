@@ -218,7 +218,13 @@ class KrTrader:
             self._maybe_scan(now)
         self._maybe_close_day(now)
         self._maybe_week(now)
-        self.save()
+        try:
+            self.save()
+            self._down("저장", now, True)
+        except OSError as e:  # 바퀴 끝 저장만: 다음 바퀴에 다시. 주문 앞뒤의 저장은 실패하면 그대로 멈춰야 한다
+            log.warning("상태 저장 실패, 다음 바퀴에 다시: %s", e)
+            if self._down("저장", now, False)[0] >= 60:
+                self._warn("저장 실패", f"1분 넘게 상태를 저장하지 못함: {e}")
         return self.kt.watch_sec
 
     def _new_day(self, now: datetime) -> None:

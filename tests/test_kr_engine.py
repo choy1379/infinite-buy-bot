@@ -124,6 +124,20 @@ class KrEngineTest(unittest.TestCase):
             if th.name == "ai-005930":
                 th.join(10)
 
+    def test_locked_state_file_does_not_break_tick(self):
+        def locked():
+            raise PermissionError(5, "액세스가 거부되었습니다")
+
+        real, self.eng.save = self.eng.save, locked
+        self.assertEqual(self.eng.tick(), self.eng.kt.watch_sec)
+        self.assertFalse(any("저장 실패" in m.title for m in self.notes.sent))  # 잠깐 막힌 것은 조용히
+        self.now += timedelta(seconds=61)
+        self.eng.tick()
+        self.assertTrue(any("저장 실패" in m.title for m in self.notes.sent))
+        self.eng.save = real
+        self.eng.tick()
+        self.assertNotIn("저장", self.eng._fails)
+
     def test_pass_enters_paper_then_stop_exit_counts_costs(self):
         self.skill.prices["005930"] = D("72310")   # 호가 사이 → 위 호가 72,400 으로 체결
         self.run_scan(cand())
