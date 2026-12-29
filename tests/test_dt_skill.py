@@ -154,7 +154,7 @@ class TestAdapterWithFakeRunner(Base):
         self.assertIn("opening range", str(cm.exception))
 
     def test_news_never_uses_sec(self):
-        out = {"checked": "x", "moves": [], "items": [{"ticker": "TSLA", "title": "t", "tags": ["earnings"]}], "notes": []}
+        out = {"checked": "x", "moves": [], "items": [{"ticker": "TSLA", "title": "Tesla earnings beat", "tags": ["earnings"]}], "notes": []}
         run = FakeRunner(json.dumps(out), 0)
         self.assertEqual(Skill(self.wd, runner=run).news("tsla"), out["items"])
         args = run.calls[0]["args"]
@@ -162,6 +162,13 @@ class TestAdapterWithFakeRunner(Base):
         self.assertNotIn("--user-agent", args)
         self.assertEqual(args[args.index("--tickers") + 1], "TSLA")
         self.assertEqual(run.calls[0]["timeout"], 8)  # 짧은 타임아웃
+
+    def test_news_earnings_only_in_summary_is_untagged(self):
+        out = {"checked": "x", "moves": [], "notes": [], "items": [
+            {"ticker": "TSLA", "title": "Tesla opens a plant", "summary": "Earnings are due.", "tags": ["earnings", "halt"]},
+            {"ticker": "TSLA", "title": "Q3 Results are in", "tags": ["earnings"]}]}
+        items = Skill(self.wd, runner=FakeRunner(json.dumps(out), 0)).news("TSLA")
+        self.assertEqual([it["tags"] for it in items], [["halt"], ["earnings"]])
 
     def test_news_yahoo_failure_raises(self):
         out = {"checked": "x", "moves": [], "items": [], "notes": ["headlines for TSLA: could not reach ..."]}

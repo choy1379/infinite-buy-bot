@@ -37,6 +37,7 @@ import datetime as _dt
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -94,6 +95,10 @@ def _exit_why(stderr: str) -> str:
     detail = " ".join(stderr.strip().removeprefix("exit.py:").split())
     label = next((ko for en, ko in EXIT_WHY if en in detail), "기타")
     return "%s · 계획 거부 · %s: %s" % (SKIP_HEAD, label, detail[:150])
+
+
+# 스킬 trader-news KEYWORDS 의 earnings 와 같은 단어
+EARNINGS_TITLE = re.compile(r"\b(?:earnings|results|EPS|guidance|forecast)\b", re.I)
 
 
 class SkillError(Exception):
@@ -777,14 +782,19 @@ class Skill:
     # -------------------------------------------------- news
 
     def news(self, symbol: str, timeout: float = NEWS_TIMEOUT) -> list[dict]:
-        """최근 24시간 야후 헤드라인 (꼬리표 tags 포함). 야후 조회가 안 되면 SkillError."""
+        """최근 24시간 야후 헤드라인 (꼬리표 tags 포함). 야후 조회가 안 되면 SkillError.
+        스킬은 설명문까지 보고 꼬리표를 달아서, 제목에 실적 단어가 없으면 earnings 는 뺀다 (halt 등은 그대로)."""
         sym = symbol.upper()
         doc = self._answer("news", ["--tickers", sym, "--no-sec", "--no-moves", "--all", "--hours", "24", "--dry-run",
                                     "--json", *self._now_args(), *self._offline_args("news")], timeout)
         bad = [str(n) for n in doc.get("notes") or [] if str(n).startswith("headlines for")]
         if bad:
             raise SkillError("news: " + "; ".join(bad))
-        return [it for it in doc.get("items") or [] if isinstance(it, dict)]
+        items = [it for it in doc.get("items") or [] if isinstance(it, dict)]
+        for it in items:
+            if "earnings" in (it.get("tags") or []) and not EARNINGS_TITLE.search(str(it.get("title") or "")):
+                it["tags"] = [t for t in it["tags"] if t != "earnings"]
+        return items
 
     # -------------------------------------------------- state for check.py
 
