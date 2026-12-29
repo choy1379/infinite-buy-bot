@@ -38,6 +38,13 @@
     if (live.cash != null) secret.cash = live.cash;
     if (live.fx != null) secret.fx = live.fx;
   }
+  // 서버 PC 메모리 칸: 잠금 해제 뒤 /api/account 암호문에 실려 오는 값만 (올려둔 파일에는 없음)
+  function renderPc(pc, at) {
+    const gb = b => (b / 2 ** 30).toFixed(1);
+    const row = (name, v) => v ? `${name} <b>${gb(v[0])} / ${gb(v[1])} GB</b> (${Math.round(v[0] / v[1] * 100)}%)` : `${name} 못 읽음`;
+    el('pcmem').hidden = !pc;
+    if (pc) el('pcmem').innerHTML = `서버 PC · ${row('메모리', pc.ram)} · ${row('그래픽 메모리', pc.vram)} <small class="muted">${new Date(at).toLocaleTimeString('ko-KR')} 기준</small>`;
+  }
   async function pollAccount() {
     clearTimeout(acctTimer);
     if (!password || !secret || DEMO) return;
@@ -49,11 +56,13 @@
         if (!res.ok) throw new Error(box.error || res.status);
         const live = await decrypt(password, box);
         if (password && secret) {
-          applyLive(live); acctData = live; acctWait = false;
+          applyLive(live); acctData = live; acctWait = false; renderPc(live.pc, live.at);
           acctLive = live.at; acctOk = true; acctFlash = true;
           renderStats(); renderAccount(); renderCombo(); renderSecret(); renderTax();
         }
       } catch (e) {
+        const stamp = el('pcmem').querySelector('small');
+        if (stamp && acctOk) stamp.textContent += ' · 연결 끊김';
         if (acctLive && acctOk) { acctOk = false; renderAccount(); renderCombo(); }   // 끊기면 마지막 실시간 데이터라고 표시
         if (acctWait) { acctWait = false; renderStats(); }   // 못 받으면 스냅샷 숫자를 그대로 보여 줌
       }

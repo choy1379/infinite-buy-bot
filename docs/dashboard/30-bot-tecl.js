@@ -130,6 +130,7 @@
     try { localStorage.removeItem(PW_KEY); } catch (e) {}
     el('pw').value = '';
     el('lock').hidden = false;
+    el('pcmem').hidden = true; el('pcmem').textContent = '';
     render();
   }
 

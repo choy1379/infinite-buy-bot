@@ -160,6 +160,10 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(got["cash"], "3270.55")
         self.assertEqual(got["account"][0]["symbol"], "KO")
         self.assertEqual(got["account"][0]["qty"], "434")
+        self.assertNotIn(b"vram", body)  # PC 메모리 값도 암호문 안에만
+        self.assertEqual(set(got["pc"]), {"ram", "vram"})
+        for used_total in filter(None, got["pc"].values()):
+            self.assertTrue(0 <= used_total[0] <= used_total[1])
         with self.assertRaises(ValueError):
             decrypt("wrong-password", json.loads(body))
         self.assertEqual(self.acct.calls, 1)  # 30초 캐시: 여러 기기가 봐도 토스 호출은 한 번

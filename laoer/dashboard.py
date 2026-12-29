@@ -13,12 +13,14 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import hmac
 import json
 import logging
 import os
 import re
+import subprocess
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -75,6 +77,29 @@ def decrypt(password: str, box: dict) -> bytes:
     return bytes(a ^ b for a, b in zip(ct, _keystream(enc_key, nonce, len(ct))))
 
 
+def pc_memory() -> dict:
+    """이 PC의 메모리(ram)·그래픽 메모리(vram) [사용, 전체] 바이트. 못 읽으면 None. 암호화되는 /api/account 에만 싣는다."""
+    out = {"ram": None, "vram": None}
+    try:
+        class Status(ctypes.Structure):  # Windows MEMORYSTATUSEX
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [
+                (n, ctypes.c_ulonglong) for n in ("total", "avail", "tp", "ap", "tv", "av", "ae")]
+
+        s = Status(length=ctypes.sizeof(Status))
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s)):
+            out["ram"] = [s.total - s.avail, s.total]
+    except (AttributeError, OSError):
+        pass
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=5, check=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # 30초마다 콘솔 창이 깜빡이지 않게
+        out["vram"] = [int(v) * 1024 * 1024 for v in r.stdout.splitlines()[0].split(",")]  # 첫 번째 GPU (MiB)
+    except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+        pass
+    return out
+
+
 def live_account_fetcher(toss, password: str):
     """/api/account 용: 계좌 전체 + 매수가능 현금을 조회해 대시보드 비밀번호로 암호화해 돌려준다.
     금액이라 터널 주소를 아는 사람이 봐도 안 보이게 암호문만 내보낸다. 솔트는 실행마다 하나라 브라우저가 키를 재사용한다."""
@@ -85,6 +110,7 @@ def live_account_fetcher(toss, password: str):
             "account": account_items(toss.holdings_all()) or [],
             "cash": _s(toss.buying_power("USD")),
             "fx": _s(_fx_now(toss)),
+            "pc": pc_memory(),
             "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         return encrypt(password, json.dumps(body, ensure_ascii=False).encode("utf-8"), salt=salt)
