@@ -4789,10 +4789,12 @@
   //      금액·가격·수량(미장은 종목도)은 암호문이라 잠금 해제했을 때만
   let krMac = null, krFail = '', krAlive = null;
   // 국장 모의 봇이 지금 돌고 있는지 (btclive.py /live, 10초마다). 못 받으면 아무 표시도 안 함: 아래 '마지막 기록'이 남는다
-  function krAliveMark(name) {
+  // shortcut: 국장 시간은 평일 09:00~15:30 고정. 휴장일 낮에는 '작동 중'으로 보인다
+  function krAliveMark(name, now = Date.now()) {
     const a = krAlive && krAlive[name];
     if (a == null) return '';
-    return a <= 60 ? `<span class="pill ok">작동 중 · ${a}초 전</span>` : `<span class="pill bad">멈춤 · ${a < 3600 ? `${Math.floor(a / 60)}분` : `${Math.floor(a / 3600)}시간`} 전</span>`;
+    const k = new Date(now + 324e5), min = k.getUTCHours() * 60 + k.getUTCMinutes(), open = k.getUTCDay() % 6 > 0 && min >= 540 && min < 930;
+    return a <= 60 ? open ? `<span class="pill ok">작동 중 · ${a}초 전</span>` : '<span class="pill idle">장 마감 · 대기 중</span>' : `<span class="pill bad">멈춤 · ${a < 3600 ? `${Math.floor(a / 60)}분` : `${Math.floor(a / 3600)}시간`} 전</span>`;
   }
   async function loadKrAlive() {
     if (DEMO || document.hidden) return;

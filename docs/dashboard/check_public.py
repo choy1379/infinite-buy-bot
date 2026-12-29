@@ -108,6 +108,11 @@ const usS = { lasthour: { base: 7200, pnl: 6.99, deals: [{ symbol: 'USMARK', fil
 assert(['미장 모의 봇', 'USMARK', '$27.14', '$27.40', '34주', '05:00에 삼', '+$6.99', '1/30건', '1번 삼', '0/30건', '안 샀어요', '손익은 수수료 뺀 뒤', '시작 $7200.00', '지금 $7206.99'].every(t => usH(usS).includes(t)), '미장 펼친 칸: ' + usH(usS));
 assert(!/USMARK|[$]|34주|05:00|시작 /.test(usH(null)) && usH(null).includes('0.76%') && usH(null).includes('잠금 해제하면'), '잠긴 미장 카드: ' + usH(null));
 assert((usH(null).match(/꺼졌는지 확인/g) || []).length === 1 && usH(null).includes('장 상태 따라: '), '멈춘 미장 봇만 표시');
+krAlive = { kr: 3, krlev: 600 };
+const mark = (t, n = 'kr') => krAliveMark(n, Date.parse(t + '+09:00'));
+assert(['2027-01-04T09:00:00', '2027-01-04T15:29:00'].every(t => mark(t).includes('작동 중 · 3초 전')), '장중 표시');
+assert(['2027-01-04T08:59:00', '2027-01-04T15:30:00', '2027-01-09T11:00:00', '2027-01-10T11:00:00'].every(t => mark(t).includes('장 마감 · 대기 중')), '장 밖 표시');
+assert(mark('2027-01-09T11:00:00', 'krlev').includes('멈춤 · 10분 전'), '장 밖에도 멈춘 봇은 멈춤'); krAlive = null;
 const upd = a => krlabHtml({ ...usM, us: usM.us.map(x => ({ ...x, alive: x.name !== a })) }, null, '', Date.parse(usAt), true);
 assert(!upd('').includes('꺼졌는지 확인') && (upd('lasthour').match(/꺼졌는지 확인/g) || []).length === 1 && upd('lasthour').includes('마지막 1시간: '), '켜져 있으면 오래 조용해도 안 띄우고, 꺼진 봇만 띄움');
 data = { daytradeLog: { paper: false } }; assert(!usH(null).includes('data-p="us"'), '실전인데 모의 줄이 남음'); data = null;
