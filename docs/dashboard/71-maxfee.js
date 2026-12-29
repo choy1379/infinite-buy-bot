@@ -1,5 +1,5 @@
   // ---- MAX 구독료 벌기 (SOXL·SOXS 당일매매 + SOXL 급락 5일, 실제 돈, 자동 주문): docs/dashboard/maxfee.py 가 maxfee-data 브랜치에 올림.
-  //      공개분은 횟수·승패·SOXX 등락률만. 금액·보유는 암호문(secret)이라 무한매수 탭에서 잠금 해제했을 때만
+  //      공개분은 횟수·승패·SOXX 등락률·급락 5일 켜짐/꺼짐만. 금액·보유는 암호문(secret)이라 무한매수 탭에서 잠금 해제했을 때만
   let maxfee = null, maxFull = null, maxMac = null, maxFail = '';
   function maxfeeHtml(m, s, fail, now) {
     const head = '<h2>MAX 구독료 벌기 <span class="pill warn">실전</span> <small class="muted">규칙 2개: 당일매매 · 급락 5일</small></h2>';
@@ -21,11 +21,15 @@
     const q = m.dip, h = s && s.dip;
     const lots = !s ? locked : !h ? '지금은 확인 못 함' : !h.held.length ? '산 것 없음'
       : h.held.map(l => `SOXL ${num(l.qty)}주 <small class="muted">${esc(l.day.slice(5).replace('-', '/'))} 매수 · ${l.left ? '덜 팔림, 토스 앱 확인' : l.due ? `${esc(l.due.slice(5).replace('-', '/'))}에 팜` : '파는 날 확인 못 함'}</small>`).join('<br>');
+    const k = m.dipSoxx;
+    const onoff = m.dipLive == null ? '확인 못 함' : m.dipLive ? '<span class="pill warn">켜짐</span>' : '꺼짐 <small class="muted">새로 안 사요</small>';
+    const soxx = !k ? '기록 없음' : `${k.fail ? '확인 못 함' : `<b class="${sign(k.pct)}">${k.pct > 0 ? '+' : ''}${num(k.pct).toFixed(2)}%</b>`} <small class="muted">${esc(k.at.slice(5).replace('-', '/'))} 확인</small>`;
     const day = d && `${d.past ? '지난 장' : '오늘'} <small class="muted">${esc(d.day.slice(5).replace('-', '/'))}</small>`;
     return `<section class="card">${head}${warn.map(t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`).join('')}
       <dl class="kv" style="grid-template-columns:minmax(0,1fr)">${cell(d ? `${day} 판단` : '판단', plan)}${cell(d ? `${day} 매매` : '매매', now1)}
         ${cell('SOXL 성적', score(m, s && s.pnl))}${cell('SOXS 성적', score(x, s && s.soxsPnl))}
         ${cell('굴리는 돈', s ? (s.pot == null ? '확인 못 함' : `$${s.pot.toLocaleString('en-US', { minimumFractionDigits: 2 })}`) : locked)}${cell('SOXL 보유 중 최대 손실', s ? (s.worst == null ? '기록 없음' : usd(s.worst)) + (s.noWorst && s.worst != null ? ` <small class="muted">${num(s.noWorst)}번 기록 없음</small>` : '') : locked)}
+        ${cell('급락 5일 상태', onoff)}${cell('급락 5일 마지막 SOXX (전날 종가 대비)', soxx)}
         ${cell('급락 5일 보유 (뉴욕 날짜)', lots)}${cell('급락 5일 성적', !q ? '지금은 확인 못 함' : `${num(q.n)}번 끝남 · ${num(q.win)}승 ${num(q.loss)}패${h ? ` · ${usd(h.pnl)}` : ''}`)}</dl>
       <p class="src">① 당일매매: 개장 전 SOXX가 4% 이상 오르면 SOXS${d && !d.skip ? ` (${esc(d.soxs)})` : ''}, 4~7% 내리면 SOXL${d && !d.skip ? ` (${esc(d.soxl)})` : ''} 매수, 그날 팔아요.<br>② 급락 5일: 마감 5분 전(한국 05:55, 여름 04:55) SOXX가 전날 종가보다 4% 이상 낮으면 SOXL 매수, 5거래일 뒤 같은 시각에 팔아요. 손절 없음, 동시에 최대 3건.<br>주문은 자동 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요</p></section>`;
   }
@@ -51,6 +55,6 @@
   }
   function demoMaxfee() {   // 지어낸 숫자 (실제 계좌와 무관)
     return { open: { at: new Date().toISOString(), error: null, n: 4, win: 3, loss: 1, bad: 0, soxs: { n: 1, win: 0, loss: 1, bad: 0 },
-        today: { day: '2027-03-01', skip: false, slot: 'buy', drop: -4.56, fail: false, check: '23:29', soxs: '23:31', again: '00:50', soxl: '01:00', past: false, late: true }, dip: { n: 2, win: 1, loss: 1 } },
+        today: { day: '2027-03-01', skip: false, slot: 'buy', drop: -4.56, fail: false, check: '23:29', soxs: '23:31', again: '00:50', soxl: '01:00', past: false, late: true }, dip: { n: 2, win: 1, loss: 1 }, dipLive: true, dipSoxx: { at: '2027-03-02 05:55', pct: -2.22, fail: false } },
       money: { pnl: 12.34, worst: -45.67, noWorst: 1, soxsPnl: -7.89, pot: 504.45, today: { deal: { sym: 'SOXL', state: 'held', qty: 12, buy: '$34.56', at: '01:00' } }, dip: { pnl: 23.45, held: [{ day: '2027-02-26', qty: 7, due: '2027-03-05', left: false }] } } };
   }

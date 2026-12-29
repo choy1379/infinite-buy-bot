@@ -38,7 +38,7 @@ class MaxFeeTest(unittest.TestCase):
         body = HEAD + row("2027-01-04", "+$1,111.11", "-$222.22 (-2.3%)") + row("2027-01-05", "-$333.33", "기록 없음") + row("2027-01-06", "$0.00", "+$5.00") \
             + row("2027-01-07", "기록 없음", "-$999.99") + row("2027-13-07", "+$444.44", "-$1") + "| 2027-01-08 | 칸 모자람 |\n\n뒤의 글\n"
         raw, pub, sec = self.read(body)
-        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "dip", "secret"})
+        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "dip", "dipLive", "dipSoxx", "secret"})
         self.assertEqual((pub["n"], pub["win"], pub["loss"], pub["bad"], pub["error"]), (3, 1, 1, 3, None))
         self.assertEqual({k: sec[k] for k in ("pnl", "worst", "noWorst")}, dict(pnl=777.78, worst=-222.22, noWorst=1))
         for money in ("$", "1111", "1,111", "222.22", "333.33", "777.78"):
@@ -100,6 +100,17 @@ class MaxFeeTest(unittest.TestCase):
             (lots / "2027-01-01.json").write_text("{", encoding="utf-8")
             self.assertEqual(M.dip(Path(d), now), (None, None))
         self.assertEqual(M.dip(Path("no-such-dir"), now), (None, None))
+
+    def test_switch(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(M.switch(Path(d)), (False, None))
+            (Path(d) / "LIVE").touch()
+            log = "2027-01-04 05:55:00,591 INFO SOXX 139.45 -2.22%\n2027-01-04 05:55:01,000 INFO SOXL 급락 5일 · 신호 | SOXX -4.5% ($1.00)\n"
+            (Path(d) / "dip.log").write_text(log, encoding="utf-8")
+            self.assertEqual(M.switch(Path(d)), (True, dict(at="2027-01-04 05:55", pct=-2.22, fail=False)))
+            (Path(d) / "dip.log").write_text(log + "2027-01-05 05:55:00,000 INFO SOXL 급락 5일 · 신호를 확인 못 함: 오늘은 안 삼 | x\n", encoding="utf-8")
+            self.assertEqual(M.switch(Path(d))[1], dict(at="2027-01-05 05:55", pct=None, fail=True))
+        self.assertEqual(M.switch(Path("no-such-dir")), (None, None))
 
     def test_empty(self):
         _, pub, sec = self.read(HEAD)

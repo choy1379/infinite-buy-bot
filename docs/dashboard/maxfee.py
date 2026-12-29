@@ -2,7 +2,7 @@
 
 py -3 -B docs/dashboard/maxfee.py     (예약 dashboard-cards: 10분마다. 등록은 cards-task.ps1, 기록은 state/cards.log)
 
-공개분은 횟수·승패와 SOXX 등락률(시세)만. 금액·보유·매매 진행은 암호문(secret)에만 들어간다. 매매 %도 금액이 역산돼 안 올린다.
+공개분은 횟수·승패, SOXX 등락률(시세), 급락 5일 켜짐/꺼짐만. 금액·보유·매매 진행은 암호문(secret)에만 들어간다. 매매 %도 금액이 역산돼 안 올린다.
 오늘 상황은 alert.log 에서만 읽는다: state.json·trades/*.json 은 매매 프로그램이 재시도 없이 바꿔치기해서, 여기서 열고 있으면 주문 도중 저장이 실패한다.
 tools/ 가 아니라 여기 두는 이유: docs/ 밖이 바뀌면 서버 자동 배포가 봇을 재시작한다."""
 import datetime as dt
@@ -161,6 +161,22 @@ def dip(folder, now):
     return public, dict(pnl=round(sum(gain), 2), held=held[-4:])
 
 
+def switch(folder):
+    """급락 5일: (LIVE 파일 있음?, 마지막 SOXX 확인). 둘 다 공개. 폴더·기록을 못 읽으면 None."""
+    if not folder.is_dir():
+        return None, None
+    last = None
+    try:
+        for line in (folder / "dip.log").read_text(encoding="utf-8", errors="replace").splitlines():
+            if x := re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d):\S+ INFO SOXX [\d.]+ ([+-][\d.]+)%$", line):
+                last = dict(at=x[1], pct=float(x[2]), fail=False)     # at: 한국 시각
+            elif x := re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d):\S+ INFO SOXL 급락 5일 · 신호를 확인 못 함", line):
+                last = dict(at=x[1], pct=None, fail=True)
+    except OSError:
+        pass
+    return (folder / "LIVE").exists(), last
+
+
 def pack(path, now, password, encrypt, log=LOG, folder=DIP):
     with tempfile.TemporaryDirectory() as d:        # 원본은 한 번만 잠깐 연다 (매매 프로그램이 바꿔치기하는 파일)
         snap = Path(d) / path.name
@@ -172,7 +188,8 @@ def pack(path, now, password, encrypt, log=LOG, folder=DIP):
         soxs, soxs_pnl, pot = both(snap)
     day, deal = today(log, now)
     dips, dip_secret = dip(folder, now)
-    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day, dip=dips)
+    live, soxx = switch(folder)
+    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day, dip=dips, dipLive=live, dipSoxx=soxx)
     if secret is not None:      # 길이를 맞춰 암호문 길이로 자릿수·보유 여부가 안 드러나게
         secret |= dict(soxsPnl=soxs_pnl, pot=pot, today=deal, dip=dip_secret)
         plain = json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(1024)
