@@ -75,7 +75,7 @@ password = 'x'; maxMac = 'm'; maxFull = { pnl: 777, worst: -555, noWorst: 0, sox
 renderMaxfee();
 assert(box.innerHTML.includes('+$777.00') && box.innerHTML.includes('-$555.00') && box.innerHTML.includes('$999') && box.innerHTML.includes('-$333.00') && box.innerHTML.includes('88주') && box.innerHTML.includes('2/30번') && box.innerHTML.includes('SOXL 66주') && box.innerHTML.includes('+$444.00') && box.innerHTML.includes('01/10에 팜'), '잠금을 풀어도 금액이 안 나옴: ' + box.innerHTML);
 password = null; renderMaxfee();
-assert(maxFull === null && !/[$](?!1,000 매수)|777|555|999|333|88|444|66주|보유 중 ·/.test(box.innerHTML) && box.innerHTML.includes('1번 끝남') && box.innerHTML.includes('1승 1패') && box.innerHTML.includes('SOXL 사는 날'), '잠긴 화면에 금액: ' + box.innerHTML);
+assert(maxFull === null && !/[$]|777|555|999|333|88|444|66주|보유 중 ·/.test(box.innerHTML) && box.innerHTML.includes('1번 끝남') && box.innerHTML.includes('1승 1패') && box.innerHTML.includes('SOXL 사는 날'), '잠긴 화면에 금액: ' + box.innerHTML);
 const broken = maxfeeHtml({ at: at(0), error: '기록 파일이 없음', n: null, win: null, loss: null, bad: null }, null, '', Date.now());
 assert(broken.includes('기록 파일이 없음') && !broken.includes('0/30') && maxfeeHtml({ ...maxfee, bad: 2 }, null, '', Date.now()).includes('못 읽은 줄 2개'), '못 읽음 표시');
 password = 'x'; maxMac = 'm'; maxFull = { pnl: 777, worst: -555 }; maxfee = { at: at(0), error: '기록 파일이 없음', n: null, win: null, loss: null, bad: null };

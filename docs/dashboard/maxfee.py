@@ -133,7 +133,8 @@ def today(path, now):
 def dip(folder, now):
     """급락 5일: (공개: 끝난 횟수·승패, 잠글 것: 손익·보유). 못 읽으면 (None, None).
     매수분 파일은 매매 프로그램이 재시도 없이 바꿔치기해서, 그 프로그램이 쓰는 시간(마감 12분 전~1시간 뒤)에는 열지 않는다."""
-    t = now.astimezone(NY).time()
+    ny = now.astimezone(NY)
+    t = ny.time()
     if not folder.is_dir() or any(a <= t <= b for a, b in ((dt.time(12, 45), dt.time(14, 5)), (dt.time(15, 45), dt.time(17, 5)))):     # 조기 폐장일, 보통 날
         return None, None
     gain, held = [], []
@@ -149,7 +150,9 @@ def dip(folder, now):
                 n = {s: sum(o["filled"] for o in st["orders"].values() if o["side"] == s) for s in ("BUY", "SELL")}
                 qty = int(n["BUY"] - n["SELL"])
             if qty > 0:
-                held.append(dict(day=p.stem, qty=qty, due=st.get("due"), left=st["done"]))
+                due = st.get("due")
+                late = bool(due) and (due < f"{ny:%Y-%m-%d}" or due == f"{ny:%Y-%m-%d}" and t > dt.time(17, 5))
+                held.append(dict(day=p.stem, qty=qty, due=due, left=st["done"] or late))
     except (OSError, ValueError, KeyError, TypeError):
         return None, None
     public = dict(n=len(gain), win=sum(x > 0 for x in gain), loss=sum(x < 0 for x in gain))

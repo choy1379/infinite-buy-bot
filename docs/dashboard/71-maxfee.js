@@ -27,7 +27,7 @@
         ${cell('SOXL 성적', score(m, s && s.pnl))}${cell('SOXS 성적', score(x, s && s.soxsPnl))}
         ${cell('굴리는 돈', s ? (s.pot == null ? '확인 못 함' : `$${s.pot.toLocaleString('en-US', { minimumFractionDigits: 2 })}`) : locked)}${cell('SOXL 보유 중 최대 손실', s ? (s.worst == null ? '기록 없음' : usd(s.worst)) + (s.noWorst && s.worst != null ? ` <small class="muted">${num(s.noWorst)}번 기록 없음</small>` : '') : locked)}
         ${cell('급락 5일 보유 (뉴욕 날짜)', lots)}${cell('급락 5일 성적', !q ? '지금은 확인 못 함' : `${num(q.n)}번 끝남 · ${num(q.win)}승 ${num(q.loss)}패${h ? ` · ${usd(h.pnl)}` : ''}`)}</dl>
-      <p class="src">① 당일매매: 개장 전 SOXX가 4% 이상 오르면 SOXS${d && !d.skip ? ` (${esc(d.soxs)})` : ''}, 4~7% 내리면 SOXL${d && !d.skip ? ` (${esc(d.soxl)})` : ''} 매수, 그날 팔아요.<br>② 급락 5일: 마감 5분 전(한국 05:55, 여름 04:55) SOXX가 전날 종가보다 4% 이상 낮으면 SOXL $1,000 매수, 5거래일 뒤 같은 시각에 팔아요. 손절 없음, 최대 3번.<br>주문은 자동 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요</p></section>`;
+      <p class="src">① 당일매매: 개장 전 SOXX가 4% 이상 오르면 SOXS${d && !d.skip ? ` (${esc(d.soxs)})` : ''}, 4~7% 내리면 SOXL${d && !d.skip ? ` (${esc(d.soxl)})` : ''} 매수, 그날 팔아요.<br>② 급락 5일: 마감 5분 전(한국 05:55, 여름 04:55) SOXX가 전날 종가보다 4% 이상 낮으면 SOXL 매수, 5거래일 뒤 같은 시각에 팔아요. 손절 없음, 동시에 최대 3건.<br>주문은 자동 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요</p></section>`;
   }
   function renderMaxfee() {
     const box = el('dt-max');

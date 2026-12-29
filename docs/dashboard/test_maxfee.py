@@ -85,12 +85,14 @@ class MaxFeeTest(unittest.TestCase):
             lots.mkdir()
             order = lambda side, n: dict(side=side, filled=n)
             done = lambda gain, left: dict(done=True, orders={}, result=dict(gain=gain, left=left), due="2027-01-08")
-            for day, st in (("2026-12-28", done(11.11, 0)), ("2026-12-29", done(-22.22, 3)), ("2026-12-30", dict(done=True, orders={}, result=None)),
+            for day, st in (("2026-12-28", done(11.11, 0)), ("2026-12-29", done(-22.22, 0)), ("2026-12-30", dict(done=True, orders={}, result=None)),
                             ("2026-12-31", dict(done=False, orders={"a": order("BUY", 9), "b": order("SELL", 2)}, result=None, due="2027-01-08"))):
                 (lots / f"{day}.json").write_text(json.dumps(st), encoding="utf-8")
             pub, sec = M.dip(Path(d), now)
             self.assertEqual((pub, sec["pnl"]), (dict(n=2, win=1, loss=1), -11.11))
-            self.assertEqual([(x["qty"], x["left"]) for x in sec["held"]], [(3, True), (7, False)])
+            self.assertEqual([(x["qty"], x["left"]) for x in sec["held"]], [(7, False)])
+            late = M.dip(Path(d), dt.datetime(2027, 1, 11, 14, tzinfo=dt.timezone.utc))[1]["held"]     # 파는 날(01-08)이 지났는데 남음
+            self.assertEqual([(x["qty"], x["left"]) for x in late], [(7, True)])
             self.assertEqual(M.dip(Path(d), now.replace(hour=20, minute=55)), (None, None))     # 뉴욕 15:55: 매매 프로그램이 쓰는 시간
             (lots / "2027-01-01.json").write_text("{", encoding="utf-8")
             self.assertEqual(M.dip(Path(d), now), (None, None))
