@@ -1591,7 +1591,7 @@
     const gb = b => (b / 2 ** 30).toFixed(1);
     const row = (name, v) => v ? `${name} <b>${gb(v[0])} / ${gb(v[1])} GB</b> (${Math.round(v[0] / v[1] * 100)}%)` : `${name} 못 읽음`;
     el('pcmem').hidden = !pc;
-    if (pc) el('pcmem').innerHTML = `서버 PC · ${row('메모리', pc.ram)} · ${row('그래픽 메모리', pc.vram)} <small class="muted">${new Date(at).toLocaleTimeString('ko-KR')} 기준</small>`;
+    if (pc) el('pcmem').innerHTML = `서버 PC · ${row('RAM', pc.ram)} · ${row('VRAM(그래픽)', pc.vram)} <small class="muted">${new Date(at).toLocaleTimeString('ko-KR')} 기준</small>`;
   }
   async function pollAccount() {
     clearTimeout(acctTimer);
