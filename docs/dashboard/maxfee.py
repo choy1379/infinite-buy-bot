@@ -147,6 +147,8 @@ def dip(folder, now):
                     gain.append(r["gain"])
                 qty = r["left"] if r else 0
             else:
+                if not all(o["closed"] for o in st["orders"].values()):     # 체결을 아직 모르는 주문
+                    return None, None
                 n = {s: sum(o["filled"] for o in st["orders"].values() if o["side"] == s) for s in ("BUY", "SELL")}
                 qty = int(n["BUY"] - n["SELL"])
             if qty > 0:
