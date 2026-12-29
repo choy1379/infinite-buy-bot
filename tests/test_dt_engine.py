@@ -1344,6 +1344,11 @@ class FinalFixTest(unittest.TestCase):
         eng.sleep = slept.append
         eng._beat_sleep(150.0)
         self.assertEqual(slept, [60.0, 60.0, 30.0])
+        slept.clear()
+        from unittest import mock
+        with mock.patch("laoer.daytrade.engine.time.time", side_effect=[1000.0, 9000.0]):  # 자는 동안 PC 가 절전
+            eng._beat_sleep(1800.0)
+        self.assertEqual(slept, [60.0])
         self.assertTrue((Path(eng.cfg.run.state_dir) / "daytrade.beat").exists())
 
     # ------------------------------------------------------------------ #7 주간 조정은 세션 밖에서만

@@ -2207,13 +2207,14 @@ class DayTrader:
 
     def _beat_sleep(self, wait: float) -> None:
         """1분씩 나눠 자며 살아 있음을 남긴다 (대시보드가 켜진 채 멈춘 봇을 알아보게). 주 루프에서만 부른다."""
+        end = time.time() + wait  # PC 절전에서 깨면 남은 조각을 마저 자지 않는다
         while True:
             try:
                 (Path(self.cfg.run.state_dir) / "daytrade.beat").touch()
             except OSError:  # 표시를 못 남겨도 매매는 계속
                 pass
             self.sleep(min(wait, 60.0))
-            wait -= 60.0
+            wait = min(wait - 60.0, end - time.time())
             if wait <= 0:
                 return
 
