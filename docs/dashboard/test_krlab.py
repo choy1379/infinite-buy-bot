@@ -219,7 +219,9 @@ class KrLabTest(unittest.TestCase):
             (d / "flow").mkdir()
             (d / "flow" / "state.json").write_text(json.dumps(dict(seen=open_at, price=55000.0, base=dict(eq=999.5, pos=dict(s=1, q=0.018, px=55555.5, f=55566.6, t=open_at)))), encoding="utf-8")
             feed = L.Feed("pw", d, d, d / "flow")
-            httpd = L.serve(feed, 0)
+            (d / "state-paper" / "krsurge" / "krtrade").mkdir(parents=True)
+            (d / "state-paper" / "krsurge" / "krtrade" / "engine.json").write_text("{}", encoding="utf-8")
+            httpd = L.serve(feed, 0, d)
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             url = f"http://127.0.0.1:{httpd.server_address[1]}"
             try:
@@ -237,6 +239,9 @@ class KrLabTest(unittest.TestCase):
                 got = json.loads(decrypt("pw", box))
                 self.assertEqual((got["scalp"]["trades"][0]["pnl"], got["daily"]["fills"]), (0.5, [dict(day="2027-01-05", side="매수", price=49209.5, qty=0.0135)]))
                 self.assertEqual(json.loads(read())["secret"]["mac"], box["mac"])       # 안 바뀌면 그대로
+                for path in ("/live", "/btc/live?t=1"):
+                    age = json.loads(read(path))["age"]
+                    self.assertEqual((list(age), age["krsurge"] < 60), (["krsurge"], True))
                 self.assertRaises(urllib.error.HTTPError, read, "/config.toml")
             finally:
                 httpd.shutdown(); httpd.server_close()

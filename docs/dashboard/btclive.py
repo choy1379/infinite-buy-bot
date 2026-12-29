@@ -92,12 +92,24 @@ class Feed:
             return self.body
 
 
+def live(root=ROOT):
+    """국장 모의 봇이 마지막으로 저장한 지 몇 초인가. 봇은 몇 초마다 저장한다. 10분마다 올리는 krlab.json 의 seen 과 같은 공개 정보."""
+    age = {}
+    for name in krlab.RULES:
+        try:
+            f = root / ("state" if name == "kr" else f"state-paper/{name}") / "krtrade" / "engine.json"
+            age[name] = max(0, int(time.time() - f.stat().st_mtime))
+        except OSError:
+            pass
+    return json.dumps({"age": age}).encode("utf-8")
+
+
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False      # Windows 에서 켜 두면 같은 포트에 두 개가 뜬다
     daemon_threads = True
 
 
-def serve(feed, port=PORT):
+def serve(feed, port=PORT, root=ROOT):
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
 
@@ -105,9 +117,10 @@ def serve(feed, port=PORT):
             pass
 
         def do_GET(self):
-            if self.path.split("?", 1)[0] not in ("/", "/btc"):      # Funnel 이 /btc 를 떼고 넘긴다
+            path = self.path.split("?", 1)[0]
+            if path not in ("/", "/btc", "/live", "/btc/live"):      # Funnel 이 /btc 를 떼고 넘긴다
                 return self.send_error(404)
-            body = feed.get()
+            body = live(root) if path.endswith("/live") else feed.get()
             self.send_response(200)
             for k, v in (("Content-Type", "application/json"), ("Cache-Control", "no-store"), ("Access-Control-Allow-Origin", "*"), ("Content-Length", str(len(body)))):
                 self.send_header(k, v)
