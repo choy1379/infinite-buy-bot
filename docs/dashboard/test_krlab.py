@@ -1,6 +1,7 @@
 """krlab.py: 모의 상태 읽기와, 공개 JSON 에 체결가·평단가·수량·원이 안 나가는지. 숫자는 전부 지어낸 것."""
 import datetime as dt
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -72,6 +73,8 @@ class KrLabTest(unittest.TestCase):
                 (d / "daytrade.json").write_text(json.dumps(dict(paper=dict(trades=[t("OLDMARK", "orb", "-99"), t("USMARK", "gap", "6.99")]))), encoding="utf-8")
                 (d / "daytrade_engine.json").write_text(json.dumps(dict(paper=dict(positions=[dict(symbol="HOLDMARK", qty=10, exit_qty=4, entry="31.31", opened="2027-01-05T15:00:00+00:00", basis=dict(entryMode="gap"))], day=dict(date="2027-01-05", close="2027-01-05T13:00:00-05:00", gap=dict(note="no_open"))))), encoding="utf-8")
                 (d / "daytrade.log").write_text("2027-01-05 23:50:00,1 WARNING laoer.x: $55.55\n2027-01-06 02:10:00,1 ERROR laoer.x: y\n2027-01-05 03:00:00,1 ERROR laoer.x: 전날 장\n2027-01-05 14:20:00,1 ERROR laoer.x: 장 열기 전\n2027-01-06 03:20:00,1 ERROR laoer.x: 일찍 닫은 뒤\n", encoding="utf-8")
+            (root / "state" / "daytrade.pid").write_text(str(os.getpid()), encoding="utf-8")
+            (root / "state-paper" / "lasthour" / "daytrade.pid").write_text("999999999", encoding="utf-8")
             (root / "state-paper" / "retest").mkdir()
             (root / "state-paper" / "retest" / "daytrade_engine.json").write_text('{"paper": {"day": {"date": "2027-01-05"}}}', encoding="utf-8")
             seen = {}
@@ -86,6 +89,7 @@ class KrLabTest(unittest.TestCase):
         self.assertEqual((sec["us"]["base"], "base" in raw), (1000, False))
         self.assertEqual((us["retest"]["error"], us["retest"]["n"]), (None, 0))       # 아직 판 적 없는 새 봇
         self.assertEqual(len(seen["plain"]), K.BLOCK)
+        self.assertEqual([us[n]["alive"] for n in ("us", "lasthour", "retest")], [True, False, None])
         for hidden in ("MARK", "27.14", "27.4", "31.31", "6.99", "43", "55.55", "05:00"):
             self.assertNotIn(hidden, raw)
 

@@ -4807,9 +4807,9 @@
     const label = x => (us ? LAB_NAME : KRLAB)[x.name] || '갭 따라가기', what = d => esc(d.name || d.symbol || (d.q && d.q.symbol) || '종목은 잠금 해제하면 보여요');
     const day = t => us ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : new Date(t + 9 * 36e5).toISOString().slice(0, 10), today = day(now);   // 미장은 뉴욕 날짜라 아침에도 간밤 장이 '오늘'
     const won = v => us ? usd(v) : `${Number(v).toLocaleString('en-US')}원`, gain = v => `<span class="${sign(v)}">${v > 0 ? '+' : ''}${won(v)}</span>`;
-    // 국장 봇은 몇 초마다 저장한다. 미장 봇은 장이 끝나면 저장을 멈추므로 다른 미장 봇과 견준다
-    // shortcut: 미장 봇이 한꺼번에 멈추면 여기선 모른다 (마지막 기록 시각만 보임). 필요하면 장 시간표로 견줄 것
-    const base = us ? Math.max(...all.filter(x => !x.error).map(x => Date.parse(x.seen))) : Date.parse(m.at), quiet = x => base - Date.parse(x.seen) > 6e5;
+    // 국장 봇은 몇 초마다 저장한다. 미장 봇은 할 일이 끝나거나 기다릴 때 저장을 안 하므로, 켜져 있는지(alive)로 본다
+    // alive 를 모르면(옛 자료·못 읽음) 다른 미장 봇의 마지막 기록과 견준다
+    const base = us ? Math.max(...all.filter(x => !x.error).map(x => Date.parse(x.seen))) : Date.parse(m.at), quiet = x => us && x.alive != null ? !x.alive : base - Date.parse(x.seen) > 6e5;
     const warn = [fail ? `새로 받기 실패 (${fail})` : '', now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '',
       ...all.map(x => x.error ? `${label(x)}: ${x.error}` : quiet(x) ? `${label(x)}: ${kst(x.seen)} 뒤로 기록이 없어요. 꺼졌는지 확인하세요` : '')].filter(Boolean).map(bad).join('');
     const rules = all.filter(x => !x.error), money = x => s && s[x.name];

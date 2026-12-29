@@ -98,6 +98,16 @@ def rule(root, name, now):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None
 
 
+def bot_alive(d):
+    """미장 봇 프로세스가 켜져 있는지. 못 읽으면 None (화면은 마지막 기록 시각으로 본다).
+    shortcut: 켜진 채 굳은 봇은 모른다. 필요하면 봇이 살아 있음 신호를 남기게 할 것 (laoer/ 수정 = 봇 재시작)."""
+    try:
+        from laoer.__main__ import pid_alive      # 명령줄 확인까지는 안 함: 창 없는 예약에서 powershell 창이 뜬다
+        return pid_alive(int((d / "daytrade.pid").read_text().strip()))
+    except (OSError, ValueError, ImportError):
+        return None
+
+
 def us_rule(root, name, now):
     """미장 하나의 (공개, 잠금). 날짜는 산 때의 한국 날짜, day 는 뉴욕 장 날짜."""
     d = root / "state" if name == "us" else root / "state-paper" / name
@@ -116,7 +126,7 @@ def us_rule(root, name, now):
         end = us_close(day) if day.get("date") == str(today) else dt.time(16)
         in_session = lambda t: (n := t.astimezone(NY)).date() == today and dt.time(9, 30) <= n.time() <= end      # 장 밖 오류는 매매와 상관없어 안 셈
         public = dict(name=name, error=None, n=len(closed), wins=sum(x > 0 for x in won), losses=sum(x < 0 for x in won),
-                      pct=round(pnl / budget(root, name, US) * 100, 2) if closed else None, hold=len(held),
+                      pct=round(pnl / budget(root, name, US) * 100, 2) if closed else None, hold=len(held), alive=bot_alive(d),
                       seen=dt.datetime.fromtimestamp(f.stat().st_mtime, dt.timezone.utc).isoformat(timespec="seconds"),
                       warn=trouble(logs(d, "daytrade.log"), in_session),
                       day=dict(date=day.get("date"), reason=us_reason(name, day)),
