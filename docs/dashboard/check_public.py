@@ -77,8 +77,9 @@ assert(box.innerHTML.includes('+$777.00') && box.innerHTML.includes('-$555.00') 
 password = null; renderMaxfee();
 assert(box.innerHTML.includes('켜짐</span>') && box.innerHTML.includes('-2.22%') && box.innerHTML.includes('01/04 05:55'), '잠긴 화면에 켜짐·SOXX 가 안 나옴: ' + box.innerHTML);
 assert(maxFull === null && !/[$]|777|555|999|333|88|444|66주|보유 중 ·/.test(box.innerHTML) && box.innerHTML.includes('1번 끝남') && box.innerHTML.includes('1승 1패') && box.innerHTML.includes('SOXL 사는 날'), '잠긴 화면에 금액: ' + box.innerHTML);
-const gauge = v => maxfeeGauge(v).replace(/<[^>]*>/g, ' ');
-assert(gauge(-1.09).includes('SOXL 까지 2.91%p') && gauge(-1.09).includes('SOXS 까지 5.09%p') && gauge(-4).includes('지금 SOXL') && gauge(-7).includes('안 사요') && gauge(4).includes('지금 SOXS'), '남은 거리: ' + gauge(-1.09));
+const gauge = (drop, x) => maxfeeGauge({ drop, slot: 'open', again: '00:50', ...x }).replace(/<[^>]*>/g, ' ');
+assert(gauge(-1.09).includes('SOXL 까지 2.91%p') && gauge(-1.09).includes('SOXS 는 오늘 안') && gauge(-1.09).includes('00:50에 다시') && gauge(-4).includes('SOXL 구간 안') && gauge(-7).includes('안 사요') && gauge(4).includes('SOXS 구간 안'), '남은 거리: ' + gauge(-1.09));
+assert([{ late: true }, { past: true }, { fail: true }, { slot: 'buy' }].every(x => gauge(-1.09, x).includes('지난 확인 값') && !/더 내려야|다시 확인/.test(gauge(-1.09, x))), '살 때가 지난 값');
 const broken = maxfeeHtml({ at: at(0), error: '기록 파일이 없음', n: null, win: null, loss: null, bad: null }, null, '', Date.now());
 assert(broken.includes('기록 파일이 없음') && !broken.includes('0/30') && maxfeeHtml({ ...maxfee, bad: 2 }, null, '', Date.now()).includes('못 읽은 줄 2개'), '못 읽음 표시');
 password = 'x'; maxMac = 'm'; maxFull = { pnl: 777, worst: -555 }; maxfee = { at: at(0), error: '기록 파일이 없음', n: null, win: null, loss: null, bad: null };
