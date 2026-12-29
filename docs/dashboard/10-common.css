@@ -394,6 +394,22 @@
   .ticker .run > span::after { content: "│"; margin-left: 10px; color: var(--muted); opacity: .5; }
   .ticker a { color: inherit; text-decoration: none; }
   @keyframes marquee { to { transform: translateX(-50%); } }
+  .mf-rule { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+  .mf-rule h3 { margin: 0 0 8px; font-size: 1rem; }
+  .mf-tag, .mf-tick { position: relative; height: 1.5em; margin: 0; }
+  .mf-tag b, .mf-tick span { position: absolute; white-space: nowrap; font-size: 0.8rem; }
+  .mf-tick span { transform: translateX(-50%); }
+  .mf-bar { position: relative; height: 28px; border: 1px solid var(--muted); border-radius: 8px; overflow: hidden; }
+  .mf-zone { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; justify-content: center; white-space: nowrap; font-size: 12px; }
+  .mf-hit { animation: mf-blink 1s ease-in-out infinite alternate; }
+  .mf-mark { position: absolute; top: 0; bottom: 0; width: 4px; background: currentColor; animation: mf-in 1.2s ease-out, mf-glow 1.4s ease-in-out 1.2s infinite alternate; }
+  .mf-tag b { animation: mf-tag-in 1.2s ease-out; }
+  .mf-say { margin: 4px 0 8px; }
+  @keyframes mf-in { from { left: calc(50% - 2px); } }
+  @keyframes mf-tag-in { from { left: 50%; transform: translateX(-50%); } }
+  @keyframes mf-glow { to { box-shadow: 0 0 10px 3px currentColor; } }
+  @keyframes mf-blink { from { filter: brightness(1); } to { filter: brightness(1.8); } }
+  @media (prefers-reduced-motion: reduce) { .mf-hit, .mf-mark, .mf-tag b { animation: none; } }
   @media (prefers-reduced-motion: reduce) {
     .ticker { white-space: normal; mask-image: none; }
     .ticker .track { animation: none; } .ticker .run { flex-wrap: wrap; gap: 4px 18px; } .ticker .run + .run { display: none; }
