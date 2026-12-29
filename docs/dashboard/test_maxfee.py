@@ -38,7 +38,7 @@ class MaxFeeTest(unittest.TestCase):
         body = HEAD + row("2027-01-04", "+$1,111.11", "-$222.22 (-2.3%)") + row("2027-01-05", "-$333.33", "기록 없음") + row("2027-01-06", "$0.00", "+$5.00") \
             + row("2027-01-07", "기록 없음", "-$999.99") + row("2027-13-07", "+$444.44", "-$1") + "| 2027-01-08 | 칸 모자람 |\n\n뒤의 글\n"
         raw, pub, sec = self.read(body)
-        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "secret"})
+        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "dip", "secret"})
         self.assertEqual((pub["n"], pub["win"], pub["loss"], pub["bad"], pub["error"]), (3, 1, 1, 3, None))
         self.assertEqual({k: sec[k] for k in ("pnl", "worst", "noWorst")}, dict(pnl=777.78, worst=-222.22, noWorst=1))
         for money in ("$", "1111", "1,111", "222.22", "333.33", "777.78"):
@@ -76,6 +76,25 @@ class MaxFeeTest(unittest.TestCase):
             _, pub, sec = self.read(HEAD, L(*day) + L(*buy), now)
             self.assertEqual((pub["today"]["past"], pub["today"]["late"], sec["today"]["deal"].get("old")), (past, late, old))
         self.assertEqual((go()[1]["today"], go(("22:25", "2027-07-05 건너뜀 (휴장일)"))[1]["today"]["skip"], go(("22:25", "2027-07-06 시작"))[1]["today"]["soxl"]), (None, True, "00:00"))
+
+    def test_dip(self):
+        now = dt.datetime(2027, 1, 4, 14, tzinfo=dt.timezone.utc)     # 뉴욕 09:00
+        with tempfile.TemporaryDirectory() as d:
+            lots = Path(d) / "lots"
+            self.assertEqual(M.dip(Path(d), now)[1], dict(pnl=0, held=[]))
+            lots.mkdir()
+            order = lambda side, n: dict(side=side, filled=n)
+            done = lambda gain, left: dict(done=True, orders={}, result=dict(gain=gain, left=left), due="2027-01-08")
+            for day, st in (("2026-12-28", done(11.11, 0)), ("2026-12-29", done(-22.22, 3)), ("2026-12-30", dict(done=True, orders={}, result=None)),
+                            ("2026-12-31", dict(done=False, orders={"a": order("BUY", 9), "b": order("SELL", 2)}, result=None, due="2027-01-08"))):
+                (lots / f"{day}.json").write_text(json.dumps(st), encoding="utf-8")
+            pub, sec = M.dip(Path(d), now)
+            self.assertEqual((pub, sec["pnl"]), (dict(n=2, win=1, loss=1), -11.11))
+            self.assertEqual([(x["qty"], x["left"]) for x in sec["held"]], [(3, True), (7, False)])
+            self.assertEqual(M.dip(Path(d), now.replace(hour=20, minute=55)), (None, None))     # 뉴욕 15:55: 매매 프로그램이 쓰는 시간
+            (lots / "2027-01-01.json").write_text("{", encoding="utf-8")
+            self.assertEqual(M.dip(Path(d), now), (None, None))
+        self.assertEqual(M.dip(Path("no-such-dir"), now), (None, None))
 
     def test_empty(self):
         _, pub, sec = self.read(HEAD)

@@ -1,4 +1,4 @@
-"""'MAX 구독료 벌기' 카드: SOXL·SOXS 당일매매의 오늘 상황과 성적을 대시보드에 올린다. 주문 기능 없음, 읽기만.
+"""'MAX 구독료 벌기' 카드: 실제 돈 규칙 2개(SOXL·SOXS 당일매매, SOXL 급락 5일)의 상황과 성적을 대시보드에 올린다. 주문 기능 없음, 읽기만.
 
 py -3 -B docs/dashboard/maxfee.py     (예약 dashboard-cards: 10분마다. 등록은 cards-task.ps1, 기록은 state/cards.log)
 
@@ -20,6 +20,7 @@ sys.dont_write_bytecode = True
 
 DESK = Path(r"C:\mode\soxl-drop-alert")
 JOURNAL, LOG = DESK / "매매기록.md", DESK / "alert.log"
+DIP = Path(r"C:\mode\soxl-dip-live")
 BRANCH, FILE = "maxfee-data", "maxfee.json"
 OPEN = ("held", "stop", "left", "unknown")       # 아직 들고 있을 수 있는 상태
 NY, KST = ZoneInfo("America/New_York"), ZoneInfo("Asia/Seoul")
@@ -129,7 +130,33 @@ def today(path, now):
     return pub, dict(deal=deal)
 
 
-def pack(path, now, password, encrypt, log=LOG):
+def dip(folder, now):
+    """급락 5일: (공개: 끝난 횟수·승패, 잠글 것: 손익·보유). 못 읽으면 (None, None).
+    매수분 파일은 매매 프로그램이 재시도 없이 바꿔치기해서, 그 프로그램이 쓰는 시간(마감 12분 전~1시간 뒤)에는 열지 않는다."""
+    t = now.astimezone(NY).time()
+    if not folder.is_dir() or any(a <= t <= b for a, b in ((dt.time(12, 45), dt.time(14, 5)), (dt.time(15, 45), dt.time(17, 5)))):     # 조기 폐장일, 보통 날
+        return None, None
+    gain, held = [], []
+    try:
+        for p in sorted((folder / "lots").glob("*.json")):
+            st = json.loads(p.read_text(encoding="utf-8"))
+            if st["done"]:
+                r = st["result"]        # None = 산 것 없음
+                if r:
+                    gain.append(r["gain"])
+                qty = r["left"] if r else 0
+            else:
+                n = {s: sum(o["filled"] for o in st["orders"].values() if o["side"] == s) for s in ("BUY", "SELL")}
+                qty = int(n["BUY"] - n["SELL"])
+            if qty > 0:
+                held.append(dict(day=p.stem, qty=qty, due=st.get("due"), left=st["done"]))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, None
+    public = dict(n=len(gain), win=sum(x > 0 for x in gain), loss=sum(x < 0 for x in gain))
+    return public, dict(pnl=round(sum(gain), 2), held=held[-4:])
+
+
+def pack(path, now, password, encrypt, log=LOG, folder=DIP):
     with tempfile.TemporaryDirectory() as d:        # 원본은 한 번만 잠깐 연다 (매매 프로그램이 바꿔치기하는 파일)
         snap = Path(d) / path.name
         try:
@@ -139,9 +166,10 @@ def pack(path, now, password, encrypt, log=LOG):
         public, secret = parse(snap)
         soxs, soxs_pnl, pot = both(snap)
     day, deal = today(log, now)
-    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day)
+    dips, dip_secret = dip(folder, now)
+    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day, dip=dips)
     if secret is not None:      # 길이를 맞춰 암호문 길이로 자릿수·보유 여부가 안 드러나게
-        secret |= dict(soxsPnl=soxs_pnl, pot=pot, today=deal)
+        secret |= dict(soxsPnl=soxs_pnl, pot=pot, today=deal, dip=dip_secret)
         plain = json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(1024)
         if len(plain) > 1024:
             raise ValueError("잠글 내용이 1024바이트를 넘음")
