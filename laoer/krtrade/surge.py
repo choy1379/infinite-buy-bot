@@ -14,6 +14,7 @@ import logging
 import re
 from collections import Counter
 from datetime import datetime, timedelta
+from decimal import Decimal
 
 from . import skill as sk  # 먼저: vendor 경로를 끼운다
 
@@ -30,6 +31,7 @@ TOP_IN, TOP_OUT, MISSES, REJOIN_MIN, WATCH_MAX = 20, 30, 2, 10, 40
 STOP_PCT, TARGET_PCT, CHASE_PCT, MAX_POS = 5, 6, 2, 3
 FRESH_MIN = 15  # 국장 스킬 today.py STALE_MINUTES
 RANK_SEC, BOOK_SEC = 120, 10  # 순위 조회 간격(친구), 이보다 오래된 호가로는 안 삼 (Claude 가 정함)
+BUSY_SEC = 10  # 매분 이 초까지는 보유 종목 시세를 안 묻는다: 429 가 여기 몰리고(12-28~29 에 203번 중 154번), 걸리면 10분간 10초에 1건으로 느려진다
 
 
 class Hold(Exception):
@@ -293,6 +295,26 @@ class SurgeTrader(KrTrader):
     @staticmethod
     def _fresh(book: dict, now: datetime) -> bool:
         return bool(book.get("timestamp")) and abs((now - krx.parse_iso(book["timestamp"])).total_seconds()) <= BOOK_SEC
+
+    # ------------------------------------------------------------ 손절 감시: 보유 종목을 한 번에 조회
+
+    def _watch(self, now: datetime) -> None:
+        held = [p["symbol"] for p in self.st["positions"]]
+        if held and now.second < BUSY_SEC:
+            return
+        px, err = {}, None
+        if held:
+            try:
+                px = {x["symbol"]: Decimal(str(x["lastPrice"])) for x in self.q.get("/api/v1/prices", symbols=",".join(held)) if x.get("lastPrice")}
+            except Exception as e:  # noqa: BLE001 — 아래 엔진이 종목마다 '시세 실패'로 다룬다 (정리 시각 판단은 그대로)
+                err = e
+
+        def price(sym):
+            if err:
+                raise err
+            return px.get(sym)
+        self.skill.price = price
+        super()._watch(now)
 
     # ------------------------------------------------------------ 청산: 매수1호가
 

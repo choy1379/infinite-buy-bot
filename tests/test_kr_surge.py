@@ -241,6 +241,25 @@ class SurgeBotTest(unittest.TestCase):
         self.tick("10:01")
         self.assertEqual((self.eng.st["trades"][-1]["exit"], self.eng.st["positions"]), (7000, []))
 
+    def test_held_prices_in_one_call_outside_busy_seconds(self):
+        self.breakout("000002")
+        self.tick("09:02")
+        self.tick("09:20")
+        self.assertEqual(len(self.eng.st["positions"]), 2)
+        self.t.last.update({SYM: 9540, "000002": 10100})
+        self.t.bid[SYM] = 9530
+        self.t.hits.clear()
+        self.tick("09:21", 9)                                              # 매분 첫 10초는 안 묻는다
+        self.assertEqual((self.t.hits, len(self.eng.st["positions"])), ([], 2))
+        self.t.err = {"/api/v1/prices": TossError(429, "rate", "x")}
+        self.tick("09:21", 10)                                             # 못 받으면 안 판다
+        self.assertEqual((self.t.hits, len(self.eng.st["positions"])), (["/api/v1/prices"], 2))
+        self.t.err = {}
+        self.t.hits.clear()
+        self.tick("09:21", 20)                                             # 두 종목을 한 번에 묻고, 손절에 닿은 것만 판다
+        self.assertEqual((self.t.hits, [p["symbol"] for p in self.eng.st["positions"]]), (["/api/v1/prices", "orderbook"], ["000002"]))
+        self.assertEqual(self.eng.st["trades"][-1]["reason"], "stop")
+
     # ---------------- 요약·주문 길
 
     def test_day_summary(self):
