@@ -89,7 +89,12 @@ class KrLabTest(unittest.TestCase):
         self.assertEqual((sec["us"]["base"], "base" in raw), (1000, False))
         self.assertEqual((us["retest"]["error"], us["retest"]["n"]), (None, 0))       # 아직 판 적 없는 새 봇
         self.assertEqual(len(seen["plain"]), K.BLOCK)
-        self.assertEqual([us[n]["alive"] for n in ("us", "lasthour", "retest")], [True, False, None])
+        self.assertEqual([us[n]["alive"] for n in ("us", "lasthour", "retest")], [True, False, False])
+        with tempfile.TemporaryDirectory() as tmp:      # 번호를 물려받은 다른 프로그램: pid 파일이 그 프로세스보다 먼저 써짐
+            p = Path(tmp) / "daytrade.pid"
+            p.write_text(str(os.getpid()), encoding="utf-8")
+            os.utime(p, (1, 1))
+            self.assertEqual(K.bot_alive(Path(tmp)), os.name != "nt")
         for hidden in ("MARK", "27.14", "27.4", "31.31", "6.99", "43", "55.55", "05:00"):
             self.assertNotIn(hidden, raw)
 

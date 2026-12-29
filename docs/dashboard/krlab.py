@@ -98,12 +98,34 @@ def rule(root, name, now):
         return dict(name=name, error="모의 봇 상태를 못 읽음"), None
 
 
+def started(pid):
+    """프로세스가 켜진 시각(초). 못 알아내면 0 (= 재사용으로 안 본다)."""
+    if sys.platform != "win32":
+        return 0
+    import ctypes
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x1000, False, pid)      # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return 0
+    try:
+        t = [ctypes.c_ulonglong() for _ in range(4)]      # 켜짐, 꺼짐, 커널, 사용자
+        ok = k.GetProcessTimes(ctypes.c_void_p(h), *map(ctypes.byref, t))
+        return t[0].value / 1e7 - 11644473600 if ok else 0
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
+
+
 def bot_alive(d):
     """미장 봇 프로세스가 켜져 있는지. 못 읽으면 None (화면은 마지막 기록 시각으로 본다).
     shortcut: 켜진 채 굳은 봇은 모른다. 필요하면 봇이 살아 있음 신호를 남기게 할 것 (laoer/ 수정 = 봇 재시작)."""
     try:
         from laoer.__main__ import pid_alive      # 명령줄 확인까지는 안 함: 창 없는 예약에서 powershell 창이 뜬다
-        return pid_alive(int((d / "daytrade.pid").read_text().strip()))
+        f = d / "daytrade.pid"
+        pid = int(f.read_text().strip())
+        return pid_alive(pid) and started(pid) <= f.stat().st_mtime + 5      # 뒤에 켜진 것은 번호만 물려받은 다른 프로그램
+    except FileNotFoundError:
+        return False        # 봇은 끝날 때 pid 파일을 지운다
     except (OSError, ValueError, ImportError):
         return None
 
