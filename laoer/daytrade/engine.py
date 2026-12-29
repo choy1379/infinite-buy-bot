@@ -2205,6 +2205,18 @@ class DayTrader:
 
     # ------------------------------------------------------------------ 루프
 
+    def _beat_sleep(self, wait: float) -> None:
+        """1분씩 나눠 자며 살아 있음을 남긴다 (대시보드가 켜진 채 멈춘 봇을 알아보게). 주 루프에서만 부른다."""
+        while True:
+            try:
+                (Path(self.cfg.run.state_dir) / "daytrade.beat").touch()
+            except OSError:  # 표시를 못 남겨도 매매는 계속
+                pass
+            self.sleep(min(wait, 60.0))
+            wait -= 60.0
+            if wait <= 0:
+                return
+
     def run_forever(self) -> None:
         self.refuse_if_other_mode()  # StartRefused: 다른 모드에 살아 있는 포지션 — 감시를 숨기지 않게 시작 안 함
         self._stage(self.reconcile)
@@ -2224,7 +2236,7 @@ class DayTrader:
                     self.awake(self.busy())  # 포지션을 들고 있는 동안만 절전 막음
                 wait = min(max(wait, 1.0), MAX_WAIT)
                 log.debug("단타 다음 확인까지 %.0f초", wait)
-                self.sleep(wait)
+                self._beat_sleep(wait)
         except KeyboardInterrupt:
             log.info("단타 사용자 중지")
             self._send(Message("[단타] 종료", ["사용자가 단타 봇을 멈췄습니다."] +

@@ -1337,6 +1337,15 @@ class FinalFixTest(unittest.TestCase):
             self.make(dry_run=False).run_forever()
         self.assertIn("AMD", self.cap.text())
 
+    def test_beat_sleep(self):
+        eng = self.make(dry_run=True)
+        slept = []
+        eng.save()  # 상태 폴더를 만든다
+        eng.sleep = slept.append
+        eng._beat_sleep(150.0)
+        self.assertEqual(slept, [60.0, 60.0, 30.0])
+        self.assertTrue((Path(eng.cfg.run.state_dir) / "daytrade.beat").exists())
+
     # ------------------------------------------------------------------ #7 주간 조정은 세션 밖에서만
     def test_weekly_tuning_not_during_friday_session(self):
         self.toss.calendar = {

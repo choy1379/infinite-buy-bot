@@ -118,12 +118,17 @@ def started(pid):
 
 def bot_alive(d):
     """미장 봇 프로세스가 켜져 있는지. 못 읽으면 None (화면은 마지막 기록 시각으로 본다).
-    shortcut: 켜진 채 굳은 봇은 모른다. 필요하면 봇이 살아 있음 신호를 남기게 할 것 (laoer/ 수정 = 봇 재시작)."""
+    shortcut: 켜자마자 첫 신호 전에 굳은 봇은 모른다."""
     try:
         from laoer.__main__ import pid_alive      # 명령줄 확인까지는 안 함: 창 없는 예약에서 powershell 창이 뜬다
         f = d / "daytrade.pid"
         pid = int(f.read_text().strip())
-        return pid_alive(pid) and started(pid) <= f.stat().st_mtime + 5      # 뒤에 켜진 것은 번호만 물려받은 다른 프로그램
+        since = f.stat().st_mtime
+        if not (pid_alive(pid) and started(pid) <= since + 5):      # 뒤에 켜진 것은 번호만 물려받은 다른 프로그램
+            return False
+        beat = d / "daytrade.beat"      # 봇 주 루프가 1분마다 남김. 이번에 켠 뒤 남긴 것이 20분 넘게 멈췄으면 굳은 것
+        at = beat.stat().st_mtime if beat.exists() else 0
+        return not (at >= since and time.time() - at > 1200)
     except FileNotFoundError:
         return False        # 봇은 끝날 때 pid 파일을 지운다
     except (OSError, ValueError, ImportError):

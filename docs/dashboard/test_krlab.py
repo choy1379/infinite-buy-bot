@@ -1,10 +1,12 @@
 """krlab.py: 모의 상태 읽기와, 공개 JSON 에 체결가·평단가·수량·원이 안 나가는지. 숫자는 전부 지어낸 것."""
 import datetime as dt
 import json
+import time
 import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import unittest.mock
 from pathlib import Path
 
@@ -95,6 +97,16 @@ class KrLabTest(unittest.TestCase):
             p.write_text(str(os.getpid()), encoding="utf-8")
             os.utime(p, (1, 1))
             self.assertEqual(K.bot_alive(Path(tmp)), os.name != "nt")
+            p.write_text(str(os.getpid()), encoding="utf-8")
+            beat, now = Path(tmp) / "daytrade.beat", time.time()
+            beat.touch()
+            self.assertTrue(K.bot_alive(Path(tmp)))
+            os.utime(p, (now - 3600, now - 3600))
+            with mock.patch.object(K, "started", return_value=0):
+                os.utime(beat, (now - 1500, now - 1500))      # 이번에 켠 뒤 남긴 신호가 25분 전
+                self.assertFalse(K.bot_alive(Path(tmp)))
+                os.utime(beat, (now - 7200, now - 7200))      # 지난번에 켠 봇이 남긴 것 (옛 코드로 다시 켬)
+                self.assertTrue(K.bot_alive(Path(tmp)))
         for hidden in ("MARK", "27.14", "27.4", "31.31", "6.99", "43", "55.55", "05:00"):
             self.assertNotIn(hidden, raw)
 
