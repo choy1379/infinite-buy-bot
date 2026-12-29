@@ -168,6 +168,11 @@ class KrtradeConfig:
     # entry_mode "first" = 스킬 그대로(시초 돌파), "none" = 스킬 진입 안 함, "surge" = 거래대금 상위 돌파 (모의 실험실 전용, krtrade/surge.py)
     gap_follow: bool = True
     entry_mode: str = "none"
+    # surge 전용 (krtrade/surge.py): 손절·목표 %, 돌파 봉이 끝난 시각이 from~until 인 것만 삼 ("" = 제한 없음)
+    surge_stop_pct: float = 5
+    surge_target_pct: float = 6
+    surge_from: str = ""
+    surge_until: str = ""
     # gap_fade=true 면 반대로 (위 갭 → 인버스, 아래 갭 → 레버리지, 손절 없이 15:18 정리; 2026-12-21 잠깐 모의, 실거래 불가).
     # 기본은 따라가기 1.5% (2026-12-21 최종 결정). 근거 같은 파일 '갭따라가기 갭1.5% MACDX 손절절반'
     gap_fade: bool = False
@@ -400,6 +405,7 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
         min_volume_x=float(mv),
         gap_follow=_kbool(kt, "gap_follow", True),
         entry_mode=_kmode(kt),
+        **_ksurge(kt),
         gap_fade=_kbool(kt, "gap_fade", False),
         gap_min_pct=_kpct(kt),
         gap_long_only=_kbool(kt, "gap_long_only", False),
@@ -431,6 +437,21 @@ def _kmode(kt: dict) -> str:
     if v == "surge" and kt.get("gap_follow", True) is not False:
         raise ConfigError("[krtrade] entry_mode = \"surge\" 는 gap_follow = false 와 같이 써야 합니다 (한 장부에 규칙 하나).")
     return v
+
+
+def _ksurge(kt: dict) -> dict:
+    out = {}
+    for key, default in (("surge_stop_pct", 5), ("surge_target_pct", 6)):
+        v = kt.get(key, default)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 30:
+            raise ConfigError(f"[krtrade] {key} 는 0 보다 크고 30 보다 작은 % 숫자여야 합니다: {v!r}")
+        out[key] = v
+    for key in ("surge_from", "surge_until"):
+        v = kt.get(key, "")
+        if not isinstance(v, str) or (v and not re.fullmatch(r"(09|1[0-5]):[0-5]\d", v)):
+            raise ConfigError(f"[krtrade] {key} 는 \"09:35\" 같은 장중 시각이어야 합니다: {v!r}")
+        out[key] = v
+    return out
 
 
 def _try_krtrade(raw: dict) -> tuple[KrtradeConfig | None, str | None]:

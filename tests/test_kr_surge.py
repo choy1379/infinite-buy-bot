@@ -2,6 +2,7 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -218,6 +219,20 @@ class SurgeBotTest(unittest.TestCase):
         self.tick("09:02")
         self.tick("14:51")
         self.assertEqual(self.eng.st["orders"], [])
+
+    def test_time_window_stop_and_target_from_config(self):
+        for frm, bought in (("09:25", False), ("09:20", True)):
+            with self.subTest(frm):
+                self.setUp()
+                self.eng.kt = replace(self.eng.kt, surge_from=frm, surge_until="10:00", surge_stop_pct=7, surge_target_pct=10)
+                self.tick("09:02")
+                self.tick("09:20")  # 돌파 09:20
+                pos = self.eng.st["positions"]
+                self.assertEqual([(p["stop"], p["target"]) for p in pos], [(9350, 11070)] if bought else [])
+                self.assertEqual(self.holds(), [])  # 시간대 밖은 보류 사유로 적지 않는다
+        self.t.hits.clear()
+        self.tick("10:17")  # 살 시간이 지나면 순위를 안 받는다
+        self.assertNotIn("/api/v1/rankings", self.t.hits)
 
     # ---------------- 청산
 

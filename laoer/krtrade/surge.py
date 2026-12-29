@@ -4,6 +4,8 @@
 - 감시: 2분마다 거래대금 순위(보통주만)에서 20위 안 편입, 30위 밖 2번 연속이면 제외, 10분 뒤 재편입, 최대 40종목 (친구)
 - 신호: 15분 시가 범위 고가 위에서 끝난 첫 5분봉 + 거래량 배수, 09:15~14:50 (국장 스킬 entry.evaluate 그대로)
 - 매수: 신호 15분 안, 범위 고가 +2% 안, 새 호가의 매도1호가. 손절 5%·목표 6% (친구), 매도는 매수1호가
+- 2026-12-30 부터 모의는 설정(paper-lab/krsurge.toml)으로 돌파 09:35~10:00 만, 손절 7%·목표 10% (사용자 결정). 코드 기본값(위)은 12-29 까지의 규칙.
+  과거 63일 672조합 중 고른 것이라 근거 약함 (+78,846원, 36건, 판단 불가). C:\\mode\\krsurge-five-2026-12-29
 - 수량·한도: 국장 스킬 size_trade + 설정 [krtrade.skill], 동시 보유 최대 3종목·15:18 정리 (사용자)
 
 위쪽 함수들은 비교 스크립트도 그대로 불러 쓴다 (모의와 비교가 같은 규칙이 되게).
@@ -13,7 +15,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from . import skill as sk  # 먼저: vendor 경로를 끼운다
@@ -85,13 +87,13 @@ def check_slots(sym: str, entries: list[dict], n_open: int, cfg: dict) -> None:
         raise Hold("MAX_TRADES", f"오늘 {len(entries)}번 삼")
 
 
-def plan(sym: str, price, cfg: dict, cash: int, used_loss: int, *, book=None, upper=None) -> dict:
+def plan(sym: str, price, cfg: dict, cash: int, used_loss: int, *, book=None, upper=None, stop=STOP_PCT, target=TARGET_PCT) -> dict:
     """손절·목표(스킬 exit.compute)와 수량(스킬 size_trade). used_loss = 오늘 진입들이 이미 쓴 손실 한도."""
     if price < 1000:
         raise Hold("PLAN", "1,000원 아래 종목 (국장 스킬 scan --min-price)")
     ex, sz = sk._vendor_module("trader-kr-exit", "exit"), sk._vendor_module("trader-kr-budget", "size")
     try:
-        p = ex.compute(price, "pct", STOP_PCT, "price", float(price) * (1 + TARGET_PCT / 100), upper_limit=upper,
+        p = ex.compute(price, "pct", stop, "price", float(price) * (1 + target / 100), upper_limit=upper,
                        commission_rate=cfg["commission_rate"], sell_tax_rate=cfg["sell_tax_rate"])
         s = sz.size_trade({**p, "symbol": sym}, cfg, cash=cash, book=book)
     except (ex.PlanError, sz.SizeError) as e:
@@ -176,6 +178,8 @@ class SurgeTrader(KrTrader):
         ses = self._session(now)
         if ses is None or not ses.open_dt + timedelta(minutes=2) <= now < ses.auction_dt:
             return
+        if self.kt.surge_until and now > datetime.combine(now.date(), time.fromisoformat(self.kt.surge_until)) + timedelta(minutes=FRESH_MIN + 1):
+            return  # 살 시간이 지났음: 순위·봉 조회를 안 한다 (보유 감시는 따로 돈다)
         if self._rank_at is None or (now - self._rank_at).total_seconds() >= RANK_SEC:
             self._rank_at = now
             self._rank(now)
@@ -254,6 +258,9 @@ class SurgeTrader(KrTrader):
                     c["signal_time"] = krx.hm(b["end"].time())
                     raise Hold("VOLUME_LOW", "범위 고가 위에서 끝났지만 거래량이 모자람")
                 return
+            if (self.kt.surge_from and t["time"] < self.kt.surge_from) or (self.kt.surge_until and t["time"] > self.kt.surge_until):
+                self._done.add(sym)  # 첫 돌파만 본다: 시간대 밖이면 오늘 이 종목은 끝
+                return
             c.update(signal_time=t["time"], signal_price=t["price"], age=r["minutes_since"])
             if r["minutes_since"] > FRESH_MIN:
                 self._done.add(sym)  # 첫 돌파가 이미 지나감
@@ -285,7 +292,7 @@ class SurgeTrader(KrTrader):
             raise Hold("STALE_SIGNAL", out[0])
         check_price(asks[0][0], level, c["age"])
         p = plan(sym, asks[0][0], cfg, int(self.st["cash"]),
-                 used_loss(entries, self.st["closed"]), book=book, upper=upper)
+                 used_loss(entries, self.st["closed"]), book=book, upper=upper, stop=self.kt.surge_stop_pct, target=self.kt.surge_target_pct)
         fill, stop, qty = int(p["entry"]), int(p["stop"]), int(p["qty"])
         fee = krx.trade_costs(fill, fill, qty, cfg["commission_rate"], 0)["buy_fee"]
         self._enter({**c, "plan": p, "sim": {"verdict": "안 봄"}}, now, fill, qty, stop, p["max_loss"], fee, warns)
