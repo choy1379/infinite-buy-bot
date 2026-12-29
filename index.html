@@ -4732,14 +4732,16 @@
   // '더 내려야' 는 첫 확인 뒤 ~ 두 번째 확인 전(SOXL 을 아직 살 수 있을 때)에만. 그 밖에는 지난 값이라고만 적는다
   function maxfeeGauge(d) {
     const drop = Number(d.drop), live = d.slot === 'open' && !d.late && !d.past && !d.fail;
-    const x = v => (Math.min(8, Math.max(-8, v)) + 8) * 6.25, p = v => `${v.toFixed(2)}%p`;
-    const band = (a, b, c) => `<span style="position:absolute;top:0;bottom:0;left:${x(a)}%;width:${x(b) - x(a)}%;background:var(${c});opacity:.35"></span>`;
-    const soxl = drop <= -7 ? '-7%보다 더 내려 SOXL 은 안 사요' : drop <= -4 ? 'SOXL 구간 안' : live ? `SOXL 까지 ${p(drop + 4)} 더 내려야` : `SOXL 구간과 ${p(drop + 4)} 차이`;
-    const soxs = drop >= 4 ? 'SOXS 구간 안' : live ? 'SOXS 는 오늘 안 사요' : `SOXS 구간과 ${p(4 - drop)} 차이`;
+    const x = v => (Math.min(8, Math.max(-8, v)) + 8) * 6.25, pct = v => `${v > 0 ? '+' : ''}${v.toFixed(2)}%`;
+    const band = (a, b, c, t) => `<span style="position:absolute;top:0;bottom:0;left:${x(a)}%;width:${x(b) - x(a)}%;background:color-mix(in srgb, var(${c}) 35%, transparent);display:flex;align-items:center;justify-content:center;white-space:nowrap;font-size:12px">${t}</span>`;
+    const zone = drop >= 4 ? 'SOXS' : drop > -7 && drop <= -4 ? 'SOXL' : '';
+    const now = drop <= -7 ? '-7%보다 더 내려서 안 사요' : zone ? `${zone} 사는 칸 안${live ? '' : '이었어요'}` : live ? `사는 칸 밖 · SOXL 칸까지 ${(drop + 4).toFixed(2)}% 더 내려야` : '사는 칸 밖이었어요';
     const when = live ? `${esc(d.again)}에 다시 확인` : '지난 확인 값이라 지금 주문과는 상관없어요';
-    return `<div aria-hidden="true" style="position:relative;height:14px;margin:10px 0 2px;border-radius:7px;overflow:hidden;border:1px solid var(--muted)">${band(-7, -4, '--buy')}${band(4, 8, '--accent')}<span style="position:absolute;top:0;bottom:0;left:calc(${x(drop)}% - 2px);width:4px;background:currentColor"></span></div>
-      <div class="src" aria-hidden="true" style="position:relative;height:1.4em;margin:0">${[[-7, '-7%'], [-4, '-4% SOXL'], [0, '0'], [4, '+4% SOXS']].map(([v, t]) => `<span style="position:absolute;left:${x(v)}%;transform:translateX(-50%);white-space:nowrap">${t}</span>`).join('')}</div>
-      <p class="src" style="margin:4px 0 0">개장 전 SOXX ${drop > 0 ? '+' : ''}${drop.toFixed(2)}% · ${soxl} · ${soxs}. ${when}. 목표가는 없고 시간이 되면 팔아요.</p>`;
+    return `<p style="margin:14px 0 4px"><b>① 당일매매: 개장 전 SOXX 가 색칠한 칸에 들면 사요</b></p>
+      <div aria-hidden="true" style="position:relative;height:1.4em;font-size:12px"><b style="position:absolute;left:${x(drop)}%;transform:translateX(-${x(drop)}%);white-space:nowrap">▼ 확인 때 ${pct(drop)}</b></div>
+      <div aria-hidden="true" style="position:relative;height:24px;border-radius:6px;overflow:hidden;border:1px solid var(--muted)">${band(-7, -4, '--buy', 'SOXL 삼')}${band(4, 8, '--accent', 'SOXS 삼')}<span style="position:absolute;top:0;bottom:0;left:calc(${x(drop)}% - 2px);width:4px;background:currentColor"></span></div>
+      <div class="src" aria-hidden="true" style="position:relative;height:1.4em;margin:0">${[-7, -4, 0, 4].map(v => `<span style="position:absolute;left:${x(v)}%;transform:translateX(-50%)">${v > 0 ? '+' : ''}${v}%</span>`).join('')}</div>
+      <p style="margin:4px 0 0">SOXX ${pct(drop)} → <b>${now}</b> <small class="muted">${when}</small></p>`;
   }
   function maxfeeHtml(m, s, fail, now) {
     const head = '<h2>MAX 구독료 벌기 <span class="pill warn">실전</span> <small class="muted">규칙 2개: 당일매매 · 급락 5일</small></h2>';
