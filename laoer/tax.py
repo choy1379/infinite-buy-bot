@@ -15,6 +15,7 @@ import json
 import logging
 import os
 import threading
+import time
 from collections import deque
 from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -30,6 +31,7 @@ RATE = Decimal("0.22")
 WON = Decimal("1")
 STEP_DAYS = 15  # 한 번에 조회하는 구간 (길게 받으면 서버가 앞부분만 준다)
 MAX_AGE = timedelta(hours=6)
+ORDER_GAP = 0.5  # 구간 사이 쉼(초): 주문 조회 한도(초당 5회)는 매매 봇의 체결 확인과 같이 쓴다
 
 
 class TaxLog:
@@ -67,6 +69,8 @@ def year_orders(toss, now: datetime) -> list[dict]:
         for o in toss.closed_orders(start=begin.isoformat(), end=end.isoformat()):
             seen[str(o.get("orderId"))] = o
         end = begin - timedelta(days=1)
+        if end >= floor:
+            time.sleep(ORDER_GAP)
     return list(seen.values())
 
 

@@ -31,7 +31,7 @@ TOP_IN, TOP_OUT, MISSES, REJOIN_MIN, WATCH_MAX = 20, 30, 2, 10, 40
 STOP_PCT, TARGET_PCT, CHASE_PCT, MAX_POS = 5, 6, 2, 3
 FRESH_MIN = 15  # 국장 스킬 today.py STALE_MINUTES
 RANK_SEC, BOOK_SEC = 120, 10  # 순위 조회 간격(친구), 이보다 오래된 호가로는 안 삼 (Claude 가 정함)
-BUSY_SEC = 10  # 매분 이 초까지는 보유 종목 시세를 안 묻는다: 429 가 여기 몰리고(12-28~29 에 203번 중 154번), 걸리면 10분간 10초에 1건으로 느려진다
+BUSY_SEC = 10  # 매분 이 초까지는 보유 종목 시세를 안 묻는다: 429 가 여기 몰리고(12-28~29 에 203번 중 154번), 걸리면 10분간 7초에 1건으로 느려진다
 
 
 class Hold(Exception):

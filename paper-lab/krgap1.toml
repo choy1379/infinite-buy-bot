@@ -8,7 +8,7 @@ path = "../config.toml"
 [paper]
 name = "krgap1"
 min_gap_sec = 1            # 손절 감시가 5초 간격이라 실전에 가깝게 (시세 2건)
-yield_gap_sec = 10
+yield_gap_sec = 7
 
 [run]
 state_dir = "../state-paper/krgap1"

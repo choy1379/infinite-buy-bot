@@ -8,7 +8,7 @@ path = "../config.toml"
 [paper]
 name = "krsurge"
 min_gap_sec = 1            # 다른 봇과 토스 키가 같아 초당 1번까지만
-yield_gap_sec = 10
+yield_gap_sec = 7
 
 [run]
 state_dir = "../state-paper/krsurge"

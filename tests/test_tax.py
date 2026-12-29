@@ -5,6 +5,7 @@ import unittest
 from datetime import datetime
 from decimal import Decimal as D
 from pathlib import Path
+from unittest import mock
 
 from laoer.realized import KST
 from laoer.tax import TaxLog, compute, refresh, year_orders
@@ -133,7 +134,9 @@ class RefreshTest(unittest.TestCase):
         now = datetime(2026, 10, 9, 1, 0, tzinfo=KST)
         with tempfile.TemporaryDirectory() as d:
             tlog = TaxLog(Path(d) / "tax.json")
-            r = refresh(toss, tlog, now)
+            with mock.patch("laoer.tax.time.sleep") as nap:
+                r = refresh(toss, tlog, now)
+            self.assertEqual(nap.call_args_list, [mock.call(0.5)] * (len(toss.windows) - 1))  # 구간 사이마다 쉰다
             self.assertEqual(len(toss.fx_calls), 2)  # 3/1 은 한 번만
             self.assertEqual(r["gainKrw"], str(11 * 110 * 1400 - 11 * 100 * 1300))
             self.assertEqual(min(w[0] for w in toss.windows), "2026-01-01")
