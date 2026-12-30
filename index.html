@@ -5287,7 +5287,10 @@
     const old = d.day !== k.toISOString().slice(0, 10), names = a => a.map(esc).join(' · ');
     const time = old || min >= 600 ? '매수 시간 끝남' : min >= 575 ? '지금 매수 시간' : '09:35부터 매수';
     const rows = (d.rows || []).slice().sort((a, b) => (b.price / b.high || 0) - (a.price / a.high || 0));   // 고가에 가까운(넘은) 것부터
-    return card(`${fail ? '<div class="notice bad" role="alert">⚠ 새로 받기 실패: 아래는 마지막으로 받은 목록</div>' : ''}
+    // 실전봇은 켜져 있으면 몇 초마다 저장한다. 받은 때(d.got) 기준으로 본다: 탭을 가려 둔 동안 못 받은 것을 멈춤으로 안 침
+    const got = d.got || now, gk = new Date(got + 324e5), gm = gk.getUTCHours() * 60 + gk.getUTCMinutes();
+    const stuck = !old && gm >= 545 && gm < 930 && got / 1000 - d.at > 180;
+    return card(`${stuck ? '<div class="notice bad" role="alert">⚠ 실전봇 기록이 멈췄어요. 켜져 있는지 확인하세요</div>' : ''}${fail ? '<div class="notice bad" role="alert">⚠ 새로 받기 실패: 아래는 마지막으로 받은 목록</div>' : ''}
       <p style="margin:0 0 6px">${old ? `지난 장 <span class="muted">${esc(md(d.day))}</span> ` : ''}감시 중 <b>${num(d.on.length)}종목</b> <span class="pill ${time === '지금 매수 시간' ? 'ok' : 'idle'}">${time}</span></p>
       <p class="src" style="margin:0 0 8px">살 조건: ① 09:35~10:00 ② 5분봉이 <b>세로선(09:00~09:15 최고가)</b>을 넘어 끝남 ③ 거래량 충분 ④ 색칠한 칸(최고가 +2% 안)에서 삼</p>
       ${rows.length ? rows.map(r => kwRow(r, time === '매수 시간 끝남')).join('') : d.on.length ? `<p style="margin:0">${names(d.on)}</p>` : ''}
@@ -5308,7 +5311,7 @@
       const r = await fetch(`${BC_URL}/watch?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
       const v = r.ok ? await decrypt(pw, (await r.json()).secret) : null;
       if (pw !== password) return;   // 받는 사이 잠갔으면 버림
-      if (v) kw = v;
+      if (v) kw = { ...v, got: Date.now() };
       kwFail = !v;
     } catch { kwFail = true; }
     finally { kwBusy = false; }

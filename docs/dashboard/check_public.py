@@ -92,6 +92,8 @@ assert(box.innerHTML.includes('비밀전자') && box.innerHTML.includes('비밀�
 assert(box.innerHTML.includes('너무 올라감') && box.innerHTML.includes('거래량 모자람'), '돌파 표시: ' + box.innerHTML);
 password = null; renderKw();
 assert(box.innerHTML === '' && kw === null, '잠긴 화면에 감시 종목: ' + box.innerHTML);
+{ const t = (hm, ago) => { const got = Date.parse(`2027-01-04T${hm}:00+09:00`); return kwHtml({ day: '2027-01-04', at: got / 1000 - ago, got, on: [], off: [] }, false, got + 36e5); };
+  assert(t('09:30', 600).includes('멈췄어요') && !t('09:30', 30).includes('멈췄어요') && !t('16:00', 600).includes('멈췄어요'), '실전봇 멈춤 경고'); }
 // 국장 모의 실험실: 잠긴 화면엔 체결가·평단가·수량·원이 없고, 다시 잠그면 안 남음. 성적표에 두 규칙 줄
 var data = null;
 krlab = { at: new Date().toISOString(), secret: { mac: 'k' }, rules: [{ name: 'krlev', error: null, n: 1, wins: 1, losses: 0, pct: 1.5, day: { date: '2000-01-03', gapPct: '0.55', reason: '갭 +0.55% < ±1.5%, 안 삼' }, hold: 0, seen: new Date().toISOString(), warn: { n: 3, limit: 2, error: 1, last: '09:12' }, deals: [{ date: '2000-01-03', symbol: '233740', open: false, pct: 1.23 }] }, { name: 'krgap1', error: '못 읽음' }] };
