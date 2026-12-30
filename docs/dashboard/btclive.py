@@ -1,4 +1,4 @@
-"""비트코인 모의 세 봇의 거래를 암호문으로만 내주는 작은 서버. 주문 기능 없음. 봇 기록은 읽기만 하고,
+"""비트코인 모의 세 봇의 거래와 국장 급등주 실전봇의 감시 종목(/watch)을 암호문으로만 내주는 작은 서버. 주문 기능 없음. 봇 기록은 읽기만 하고,
 반대 모의는 바이낸스 공개 체결로 계산해 C:\\mode\\btc-reverse\\rev2.json 에 남긴다.
 
 py -3 -B docs\\dashboard\\btclive.py     (예약 btc-live: btclive-task.ps1, 기록은 state/btclive.log)
@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 from krlab import BTC, BTC_CASH, BTCF, BTCF_CASH, BTCM, BTCM_CASH, compute, rev_read
 import krlab
@@ -20,6 +21,7 @@ from laoer.config import load_config
 from laoer.dashboard import encrypt
 
 PORT, PAD = 8766, 65536       # PAD: 암호문 길이로 거래 수가 안 보이게 채우는 크기
+SURGE, WATCH_PAD = Path(r"C:\mode\krsurge-live\krtrade\engine.json"), 8192       # 국장 급등주 실전봇 장부 (읽기만)
 
 
 def scalp_read(folder):
@@ -92,6 +94,32 @@ class Feed:
             return self.body
 
 
+def watch_list(path):
+    """감시 종목 이름과 장부를 마지막으로 저장한 시각만. 보유·현금·주문 같은 다른 값은 안 나간다."""
+    d = json.loads(path.read_bytes())["surge"]
+    on = d["watch"].get("on", {})
+    return dict(day=d["date"], at=int(path.stat().st_mtime), on=[d["seen"].get(s, s) for s in on], off=[n for s, n in d["seen"].items() if s not in on])
+
+
+class Watch:
+    """30초에 한 번만 장부를 잠깐 연다: 실전봇이 바꿔치기하는 파일이다 (열려 있으면 봇이 5초까지 다시 시도)."""
+
+    def __init__(self, password, salt, path=SURGE, every=30):
+        self.password, self.salt, self.path, self.every = password, salt, path, every
+        self.lock, self.at, self.body = threading.Lock(), 0.0, None
+
+    def get(self):
+        with self.lock:
+            if time.monotonic() - self.at >= self.every or self.body is None:
+                try:
+                    out = watch_list(self.path)
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    out = None
+                box = encrypt(self.password, json.dumps(out, ensure_ascii=False).encode("utf-8").ljust(WATCH_PAD), salt=self.salt)
+                self.body, self.at = json.dumps({"secret": box}).encode("utf-8"), time.monotonic()
+            return self.body
+
+
 def live(root=ROOT):
     """국장 모의 봇이 마지막으로 저장한 지 몇 초인가. 봇은 몇 초마다 저장한다. 10분마다 올리는 krlab.json 의 seen 과 같은 공개 정보."""
     age = {}
@@ -109,7 +137,7 @@ class Server(ThreadingHTTPServer):
     daemon_threads = True
 
 
-def serve(feed, port=PORT, root=ROOT):
+def serve(feed, port=PORT, root=ROOT, watch=None):
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
 
@@ -118,9 +146,12 @@ def serve(feed, port=PORT, root=ROOT):
 
         def do_GET(self):
             path = self.path.split("?", 1)[0]
-            if path not in ("/", "/btc", "/live", "/btc/live"):      # Funnel 이 /btc 를 떼고 넘긴다
+            if path in ("/watch", "/btc/watch") and watch:
+                body = watch.get()
+            elif path in ("/", "/btc", "/live", "/btc/live"):      # Funnel 이 /btc 를 떼고 넘긴다
+                body = live(root) if path.endswith("/live") else feed.get()
+            else:
                 return self.send_error(404)
-            body = live(root) if path.endswith("/live") else feed.get()
             self.send_response(200)
             for k, v in (("Content-Type", "application/json"), ("Cache-Control", "no-store"), ("Access-Control-Allow-Origin", "*"), ("Content-Length", str(len(body)))):
                 self.send_header(k, v)
@@ -152,7 +183,8 @@ def main():
         print("봇 설정에 대시보드 비밀번호가 없어 켜지 않음")
         return 1
     try:
-        httpd = serve(Feed(c.password))
+        feed = Feed(c.password)
+        httpd = serve(feed, watch=Watch(c.password, feed.salt))      # 같은 솔트: 브라우저가 열쇠를 한 번만 만든다
     except OSError:
         return 0      # 이미 돌고 있음 (예약이 5분마다 부름)
     print(f"{dt.datetime.now():%Y-%m-%d %H:%M} 127.0.0.1:{PORT} 에서 시작")

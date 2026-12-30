@@ -9,7 +9,7 @@ from pathlib import Path
 
 page = (Path(__file__).resolve().parents[2] / "index.html").read_text(encoding="utf-8")
 btc_chart = re.search(r"\n  const BC_URL = .*?(?=\n  function bcShow)", page, re.S).group(0)
-block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
+block = re.search(r"  const LAB_NAME = .*?(?=\n  function renderOffice\(\))", page, re.S).group(0) + re.search(r"\n  let mon = null.*?(?=\n  function renderMonth\(\))", page, re.S).group(0) + re.search(r"\n  let maxfee = null.*?(?=\n  async function loadMaxfee)", page, re.S).group(0) + re.search(r"\n  let krMac = null.*?(?=\n  async function loadKrlab)", page, re.S).group(0) + re.search(r"\n  let kw = null.*?(?=\n  async function loadKw)", page, re.S).group(0) + re.search(r"\n  let lgHold = null.*?(?=\n  function leagueHtml)", page, re.S).group(0) + re.search(r"\n  function renderLeague\(\).*?(?=\n  async function loadHold)", page, re.S).group(0)
 
 JS = r"""
 const openAttr = () => ""; const esc = s => String(s), md = d => d, sign = () => '', pct = (v, mul = 100) => v === null ? '–' : `${(v * mul).toFixed(2)}%`;
@@ -85,6 +85,12 @@ assert(broken.includes('기록 파일이 없음') && !broken.includes('0/30') &&
 password = 'x'; maxMac = 'm'; maxFull = { pnl: 777, worst: -555 }; maxfee = { at: at(0), error: '기록 파일이 없음', n: null, win: null, loss: null, bad: null };
 renderMaxfee();
 assert(!/777|555/.test(box.innerHTML) && box.innerHTML.includes('기록 파일이 없음'), '못 읽었는데 예전 금액이 남음: ' + box.innerHTML);
+// 국장 급등주 감시 종목: 잠긴 화면에는 카드 자체가 없고, 다시 잠그면 받아 둔 목록도 지움
+var loadKw = () => {}, ago = () => '방금';
+password = 'x'; kw = { day: '2000-01-03', at: 946900000, on: ['비밀전자'], off: ['비밀화학'] }; renderKw();
+assert(box.innerHTML.includes('비밀전자') && box.innerHTML.includes('비밀화학') && box.innerHTML.includes('마지막 기록'), '잠금을 풀어도 감시 종목이 안 나옴: ' + box.innerHTML);
+password = null; renderKw();
+assert(box.innerHTML === '' && kw === null, '잠긴 화면에 감시 종목: ' + box.innerHTML);
 // 국장 모의 실험실: 잠긴 화면엔 체결가·평단가·수량·원이 없고, 다시 잠그면 안 남음. 성적표에 두 규칙 줄
 var data = null;
 krlab = { at: new Date().toISOString(), secret: { mac: 'k' }, rules: [{ name: 'krlev', error: null, n: 1, wins: 1, losses: 0, pct: 1.5, day: { date: '2000-01-03', gapPct: '0.55', reason: '갭 +0.55% < ±1.5%, 안 삼' }, hold: 0, seen: new Date().toISOString(), warn: { n: 3, limit: 2, error: 1, last: '09:12' }, deals: [{ date: '2000-01-03', symbol: '233740', open: false, pct: 1.23 }] }, { name: 'krgap1', error: '못 읽음' }] };

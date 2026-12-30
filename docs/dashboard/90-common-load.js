@@ -60,6 +60,7 @@
   load();
   setInterval(load, 60000);
   setInterval(loadKrAlive, 10000);
+  setInterval(loadKw, 30000);
   let startTab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'league';
   showTab(startTab, false);
   pollPerp();

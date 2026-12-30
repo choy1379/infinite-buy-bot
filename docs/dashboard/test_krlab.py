@@ -230,7 +230,9 @@ class KrLabTest(unittest.TestCase):
             feed = L.Feed("pw", d, d, d / "flow")
             (d / "state-paper" / "krsurge" / "krtrade").mkdir(parents=True)
             (d / "state-paper" / "krsurge" / "krtrade" / "engine.json").write_text("{}", encoding="utf-8")
-            httpd = L.serve(feed, 0, d)
+            surge = d / "surge.json"
+            surge.write_text(json.dumps(dict(cash=7654321, positions=[], surge=dict(date="2027-01-05", watch=dict(on={"000001": 0}), seen={"000002": "빠진화학", "000001": "예시전자"}))), encoding="utf-8")
+            httpd = L.serve(feed, 0, d, watch=L.Watch("pw", feed.salt, surge, every=0))
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             url = f"http://127.0.0.1:{httpd.server_address[1]}"
             try:
@@ -251,6 +253,13 @@ class KrLabTest(unittest.TestCase):
                 for path in ("/live", "/btc/live?t=1"):
                     age = json.loads(read(path))["age"]
                     self.assertEqual((list(age), age["krsurge"] < 60), (["krsurge"], True))
+                raw = read("/btc/watch")
+                for hidden in ("예시전자", "빠진화학", "000001", "7654321"):
+                    self.assertNotIn(hidden.encode(), raw)
+                got = json.loads(decrypt("pw", json.loads(raw)["secret"]))
+                self.assertEqual((sorted(got), got["on"], got["off"]), (["at", "day", "off", "on"], ["예시전자"], ["빠진화학"]))
+                surge.write_text("{", encoding="utf-8")
+                self.assertIsNone(json.loads(decrypt("pw", json.loads(read("/watch"))["secret"])))
                 self.assertRaises(urllib.error.HTTPError, read, "/config.toml")
             finally:
                 httpd.shutdown(); httpd.server_close()
