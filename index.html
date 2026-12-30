@@ -5270,7 +5270,7 @@
   // ---- 국장 급등주 실전봇의 감시 종목: btclive.py /watch 의 암호문. 잠금 해제했을 때만 받아 보여 줌 (올려 두는 파일·GitHub 에는 없음)
   let kw = null, kwFail = false, kwBusy = false;
   // 살 조건: 09:35~10:00 사이에 5분봉이 시가 범위(09:00~09:15) 고가 위에서 끝나고 거래량이 충분, 살 값은 고가 +2% 안 (krsurge-live/live.py, laoer/krtrade/surge.py)
-  const KW_WHY = { VOLUME_LOW: '넘었지만 거래량 모자람', CHASE: '너무 올라서 안 삼', STALE_SIGNAL: '신호가 늦어 안 삼', WARNING: '경고 종목이라 안 삼', VI: 'VI 발동이라 안 삼' };
+  const KW_WHY = { API_429: '시세를 못 받아 건너뜀', VOLUME_LOW: '넘었지만 거래량 모자람', CHASE: '너무 올라서 안 삼', STALE_SIGNAL: '신호가 늦어 안 삼', WARNING: '경고 종목이라 안 삼', VI: 'VI 발동이라 안 삼' };
   function kwRow(r) {
     const gap = r.price && r.high ? (r.price / r.high - 1) * 100 : null;
     const x = v => Math.round((Math.min(4, Math.max(-12, v)) + 12) * 6.25);   // 막대 눈금 -12% ~ +4%
