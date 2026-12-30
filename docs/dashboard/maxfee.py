@@ -225,7 +225,7 @@ def ext_deals(folder):
         if title == "전량 매도 완료" or title.startswith("지난 매매 정리") and gain:
             done[key] = dict(day=day, sym=sym, gain=money(MONEY.match(gain[1])) if gain else None)
             del held[key]
-        elif title in ("안 샀음", "0주 체결, 끝냄", "판 것 없음, 끝냄", "지난 매매 정리: 산 것 없음"):
+        elif title in ("안 샀음", "0주 체결, 끝냄", "판 것 없음, 끝냄", "지난 매매 정리: 산 것 없음") and held[key]["state"] == "unknown":   # 같은 날 애프터장 '안 샀음'이 산 것을 지우지 않게
             del held[key]
         elif "못 팖" in title:
             held[key]["state"] = "left"

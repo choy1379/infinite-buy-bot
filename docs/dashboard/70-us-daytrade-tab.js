@@ -293,9 +293,10 @@
     const [, nm, wd] = ofNy(undefined, 'Asia/Seoul');
     return !/Sat|Sun/.test(wd) && nm >= 540 && nm < 930 ? 'kr' : 'us';
   }
+  const krShown = v => { const K = krView(v); return (K && K.hidden ? '<p class="src">국장은 실전이라 산 종목·진입 수는 잠금 해제하면 보여요</p>' : '') + krTabHtml(K, v); };
   function dtMarketTabs(market, L, K) {
     const us = L ? `미장 진입 ${L.entries}건 · 보유 ${plist(L).length}종목` : '미장 기록 없음';
-    const kr = K ? `국장 진입 ${K.entries}건 · 보유 ${(K.positions || []).length}종목` : '국장 기록 없음';
+    const kr = K && K.hidden ? '국장 실전 · 잠금 해제하면 보여요' : K ? `국장 진입 ${K.entries}건 · 보유 ${(K.positions || []).length}종목` : '국장 기록 없음';
     return `<section class="card" style="padding:10px 12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <div class="tabs mini" role="tablist" aria-label="단타 시장">
         <button type="button" role="tab" data-dt-market="us" aria-selected="${market === 'us'}">미장</button>
@@ -431,7 +432,7 @@
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
       const market = dtMarketNow();
-      dtPaint(box, foldHtml(dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `
+      dtPaint(box, foldHtml(dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, krView(secret && secret.krtrade)) + (market === 'kr' ? krShown(secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L))}</span></div>
@@ -460,7 +461,7 @@
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
     const market = dtMarketNow();
-    dtPaint(box, foldHtml(dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `
+    dtPaint(box, foldHtml(dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, krView(secret && secret.krtrade)) + (market === 'kr' ? krShown(secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v))}</span></div>

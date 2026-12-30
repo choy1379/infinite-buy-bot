@@ -168,7 +168,7 @@
       <circle cx="${sx(b.length - 1).toFixed(1)}" cy="${sy(b[b.length - 1]).toFixed(1)}" r="2.5" fill="var(--accent)"/></svg>`; };
   // 국장 감시 현황 라이브 줄 (미장 dtPulseHtml 자리). 시각은 서울, 스캔은 5분마다 · 진입 시간(until)까지
   function krPulseHtml() {
-    const W = data && data.krtradeLog && data.krtradeLog.watch;
+    const K = krView(secret && secret.krtrade), W = K && K.watch;
     if (!W || !W.atIso) return '';
     const now = Date.now(), at = Date.parse(W.atIso), until = W.until ? Date.parse(W.until) : null;
     const hms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });

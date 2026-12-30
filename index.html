@@ -3664,7 +3664,7 @@
       <circle cx="${sx(b.length - 1).toFixed(1)}" cy="${sy(b[b.length - 1]).toFixed(1)}" r="2.5" fill="var(--accent)"/></svg>`; };
   // 국장 감시 현황 라이브 줄 (미장 dtPulseHtml 자리). 시각은 서울, 스캔은 5분마다 · 진입 시간(until)까지
   function krPulseHtml() {
-    const W = data && data.krtradeLog && data.krtradeLog.watch;
+    const K = krView(secret && secret.krtrade), W = K && K.watch;
     if (!W || !W.atIso) return '';
     const now = Date.now(), at = Date.parse(W.atIso), until = W.until ? Date.parse(W.until) : null;
     const hms = t => new Date(t).toLocaleTimeString('en-GB', { timeZone: 'Asia/Seoul', hourCycle: 'h23' });
@@ -4551,9 +4551,10 @@
     const [, nm, wd] = ofNy(undefined, 'Asia/Seoul');
     return !/Sat|Sun/.test(wd) && nm >= 540 && nm < 930 ? 'kr' : 'us';
   }
+  const krShown = v => { const K = krView(v); return (K && K.hidden ? '<p class="src">국장은 실전이라 산 종목·진입 수는 잠금 해제하면 보여요</p>' : '') + krTabHtml(K, v); };
   function dtMarketTabs(market, L, K) {
     const us = L ? `미장 진입 ${L.entries}건 · 보유 ${plist(L).length}종목` : '미장 기록 없음';
-    const kr = K ? `국장 진입 ${K.entries}건 · 보유 ${(K.positions || []).length}종목` : '국장 기록 없음';
+    const kr = K && K.hidden ? '국장 실전 · 잠금 해제하면 보여요' : K ? `국장 진입 ${K.entries}건 · 보유 ${(K.positions || []).length}종목` : '국장 기록 없음';
     return `<section class="card" style="padding:10px 12px"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
       <div class="tabs mini" role="tablist" aria-label="단타 시장">
         <button type="button" role="tab" data-dt-market="us" aria-selected="${market === 'us'}">미장</button>
@@ -4689,7 +4690,7 @@
             <tr class="basis"><td></td><td colspan="4" class="muted" style="font-size:0.78rem;padding-top:0">${pbasis(t.basis, t.date)}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
       const market = dtMarketNow();
-      dtPaint(box, foldHtml(dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `
+      dtPaint(box, foldHtml(dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, krView(secret && secret.krtrade)) + (market === 'kr' ? krShown(secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentL, recapBody, journalCard(), false) : `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 기록</h2>
           <span class="pill ${L.paper ? 'idle' : 'ok'}">${L.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(L))}</span></div>
@@ -4718,7 +4719,7 @@
             <tr class="basis"><td></td><td colspan="5" class="muted" style="font-size:0.78rem;padding-top:0">${t.basis ? `근거 ${basis(t.basis, t.date)}` : '근거 기록 없음'}</td></tr>`).join('')}
           </tbody></table></div>` : '<p class="muted" style="margin:0">아직 거래가 없어요</p>'}`;  // 실제 거래 화면엔 안 넣고 '백테스트·참고'에만 보여줌
     const market = dtMarketNow();
-    dtPaint(box, foldHtml(dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, data.krtradeLog) + (market === 'kr' ? krTabHtml(data.krtradeLog, secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `
+    dtPaint(box, foldHtml(dtFold) + (!dtFold ? '' : dtMarketTabs(market, L, krView(secret && secret.krtrade)) + (market === 'kr' ? krShown(secret && secret.krtrade) : dtMode === 'ref' ? usRefHtml : dtMode === 'review' ? reviewCard(recentV, recapBody, journalCard(), false) : `
       <section class="card">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><h2 style="margin:0">단타 장부</h2>
           <span class="pill ${v.paper ? 'idle' : 'ok'}">${v.paper ? '모의' : '실거래'}</span><span class="muted" style="margin-left:auto">${esc(st(v))}</span></div>
@@ -4864,6 +4865,20 @@
       return `<div class="mf-rule"><h3>${title} <small class="muted"><br>${sub}</small></h3>${bar}<p class="mf-say"><b>${now}</b>${e && e.live === false ? ' <small class="muted">지금은 꺼져 있어 새로 안 사요</small>' : ''}</p>${extDeals(e && e.score && e.score[key], s && s.ext && s.ext[key], today)}</div>`;
     }).join('');
   }
+  // 올라온 국장 기록의 모의 표시는 TECL 봇이 켜질 때 읽은 설정이라 늦을 수 있다: 갭 봇이 지금 도는 모드로 고쳐 보여 줌
+  function krFix() {
+    const K = data && data.krtradeLog;
+    if (DEMO || !K || !maxfee || typeof maxfee.krLive !== 'boolean' || K.paper === !maxfee.krLive) return false;
+    K.paper = !maxfee.krLive;
+    return true;
+  }
+  // 화면에 그릴 국장 기록. 실전인데 잠겨 있으면(v = secret.krtrade 없음) 보유·진입·거래를 뺀 복사본
+  function krView(v) {
+    const K = data && data.krtradeLog;
+    if (!K || K.paper !== false || v) return K;
+    return { ...K, hidden: true, entries: 0, positions: [], closed: [], skipped: [], recaps: [], ai: [], aiScore: null, weekly: null, watch: null,
+      journal: (K.journal || []).filter(r => r.paper !== false), gap: K.gap && { ...K.gap, side: null, symbol: null } };
+  }
   function renderMaxfee() {
     const box = el('dt-max');
     if (!password || (maxfee && !maxfee.secret)) maxFull = maxMac = null;   // 못 읽음으로 올라오면 예전 금액도 지움
@@ -4894,13 +4909,6 @@
     renderKw();
     if (krFix()) renderDaytrade();
     if (krlab) renderKrlab();
-  }
-  // 올라온 국장 기록의 모의 표시는 TECL 봇이 켜질 때 읽은 설정이라 늦을 수 있다: 갭 봇이 실전이면 실전으로 고쳐 보여 줌
-  function krFix() {
-    const K = data && data.krtradeLog;
-    if (DEMO || !K || !maxfee || !maxfee.krLive || K.paper === false) return false;
-    K.paper = false;
-    return true;
   }
   function demoMaxfee() {   // 지어낸 숫자 (실제 계좌와 무관)
     return { open: { at: new Date().toISOString(), error: null, n: 4, win: 3, loss: 1, bad: 0, soxs: { n: 1, win: 0, loss: 1, bad: 0 },

@@ -96,6 +96,20 @@
       return `<div class="mf-rule"><h3>${title} <small class="muted"><br>${sub}</small></h3>${bar}<p class="mf-say"><b>${now}</b>${e && e.live === false ? ' <small class="muted">지금은 꺼져 있어 새로 안 사요</small>' : ''}</p>${extDeals(e && e.score && e.score[key], s && s.ext && s.ext[key], today)}</div>`;
     }).join('');
   }
+  // 올라온 국장 기록의 모의 표시는 TECL 봇이 켜질 때 읽은 설정이라 늦을 수 있다: 갭 봇이 지금 도는 모드로 고쳐 보여 줌
+  function krFix() {
+    const K = data && data.krtradeLog;
+    if (DEMO || !K || !maxfee || typeof maxfee.krLive !== 'boolean' || K.paper === !maxfee.krLive) return false;
+    K.paper = !maxfee.krLive;
+    return true;
+  }
+  // 화면에 그릴 국장 기록. 실전인데 잠겨 있으면(v = secret.krtrade 없음) 보유·진입·거래를 뺀 복사본
+  function krView(v) {
+    const K = data && data.krtradeLog;
+    if (!K || K.paper !== false || v) return K;
+    return { ...K, hidden: true, entries: 0, positions: [], closed: [], skipped: [], recaps: [], ai: [], aiScore: null, weekly: null, watch: null,
+      journal: (K.journal || []).filter(r => r.paper !== false), gap: K.gap && { ...K.gap, side: null, symbol: null } };
+  }
   function renderMaxfee() {
     const box = el('dt-max');
     if (!password || (maxfee && !maxfee.secret)) maxFull = maxMac = null;   // 못 읽음으로 올라오면 예전 금액도 지움
@@ -126,13 +140,6 @@
     renderKw();
     if (krFix()) renderDaytrade();
     if (krlab) renderKrlab();
-  }
-  // 올라온 국장 기록의 모의 표시는 TECL 봇이 켜질 때 읽은 설정이라 늦을 수 있다: 갭 봇이 실전이면 실전으로 고쳐 보여 줌
-  function krFix() {
-    const K = data && data.krtradeLog;
-    if (DEMO || !K || !maxfee || !maxfee.krLive || K.paper === false) return false;
-    K.paper = false;
-    return true;
   }
   function demoMaxfee() {   // 지어낸 숫자 (실제 계좌와 무관)
     return { open: { at: new Date().toISOString(), error: null, n: 4, win: 3, loss: 1, bad: 0, soxs: { n: 1, win: 0, loss: 1, bad: 0 },
