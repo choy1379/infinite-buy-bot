@@ -271,7 +271,7 @@ class KrLabTest(unittest.TestCase):
             (Path(d) / "1m").mkdir()
             f = Path(d) / "1m" / "000001.json"
             bars = [[start, 1, 999, 1, 1, 1], [start + 60, 1, 10, 1, 1, 1], [start + 900, 1, 20, 1, 1, 1], [start + 960, 1, 500, 1, 1, 1]]
-            f.write_text(json.dumps({"to": start + 600, "bars": bars}), encoding="utf-8")
+            f.write_text(json.dumps({"to": start + 600, "bars": bars[:2]}), encoding="utf-8")
             self.assertIsNone(L.range_high(Path(d), "000001", "2026-12-30"))
             f.write_text(json.dumps({"to": start + 960, "bars": bars}), encoding="utf-8")
             os.utime(f, (1, 1))

@@ -122,7 +122,7 @@ def range_high(folder, symbol, day):
         if old and (old[1] is not None or old[0] == mtime):
             return old[1]
         d = json.loads(f.read_bytes())
-        high = max((b[2] for b in d["bars"] if start < b[0] <= start + 900), default=None) if d["to"] >= start + 900 else None
+        high = max((b[2] for b in d["bars"] if start < b[0] <= start + 900), default=None) if d["to"] >= start + 900 or any(b[0] >= start + 900 for b in d["bars"]) else None
         HIGH[key] = mtime, high
         return high
     except (OSError, ValueError, KeyError, TypeError, IndexError):
