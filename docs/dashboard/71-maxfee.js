@@ -65,7 +65,7 @@
       ['② 애프터장', 'aft', 0.5, '06:05 확인: SOXX 가 정규장 종가보다 0.5% 이상 오르면 SOXL, 내리면 SOXS → 09:55 팜']].map(([title, key, th, sub]) => {
       const c = e && e[key], v = c && !c.fail ? num(c.pct) : null;
       const now = !e ? '확인 기록을 못 받았어요' : !c ? '아직 확인한 적 없음' : c.fail ? `${esc(c.at.slice(5).replace('-', '/'))} SOXX 확인 못 함 (안 삼)`
-        : v >= th ? 'SOXL 사는 칸 안이었어요' : v <= -th ? 'SOXS 사는 칸 안이었어요' : '사는 칸 밖이었어요';
+        : Math.abs(v) === th ? '경계에 딱 걸렸어요 (반올림 전 값이 모자라면 안 삼)' : v >= th ? 'SOXL 사는 칸 안이었어요' : v <= -th ? 'SOXS 사는 칸 안이었어요' : '사는 칸 밖이었어요';
       const bar = maxfeeBar(v, v == null ? '' : `${esc(c.at.slice(5).replace('-', '/'))} 확인 ${v > 0 ? '+' : ''}${v.toFixed(2)}%`, [[-8, -th, '--accent', 'SOXS 삼'], [th, 8, '--buy', 'SOXL 삼']]);
       return `<div class="mf-rule"><h3>${title} <small class="muted"><br>${sub}</small></h3>${bar}<p class="mf-say"><b>${now}</b>${e && e.live === false ? ' <small class="muted">지금은 꺼져 있어 새로 안 사요</small>' : ''}</p></div>`;
     }).join('');
