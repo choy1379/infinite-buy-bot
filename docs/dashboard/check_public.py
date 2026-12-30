@@ -87,8 +87,9 @@ renderMaxfee();
 assert(!/777|555/.test(box.innerHTML) && box.innerHTML.includes('기록 파일이 없음'), '못 읽었는데 예전 금액이 남음: ' + box.innerHTML);
 // 국장 급등주 감시 종목: 잠긴 화면에는 카드 자체가 없고, 다시 잠그면 받아 둔 목록도 지움
 var loadKw = () => {}, ago = () => '방금';
-password = 'x'; kw = { day: '2000-01-03', at: 946900000, on: ['비밀전자'], off: ['비밀화학'] }; renderKw();
+password = 'x'; kw = { day: '2000-01-03', at: 946900000, on: ['비밀전자'], off: ['비밀화학'], rows: [{ name: '비밀전자', price: 10500, high: 10000, why: ['09:40', 'VOLUME_LOW'] }] }; renderKw();
 assert(box.innerHTML.includes('비밀전자') && box.innerHTML.includes('비밀화학') && box.innerHTML.includes('마지막 기록'), '잠금을 풀어도 감시 종목이 안 나옴: ' + box.innerHTML);
+assert(box.innerHTML.includes('너무 올라감') && box.innerHTML.includes('거래량 모자람'), '돌파 표시: ' + box.innerHTML);
 password = null; renderKw();
 assert(box.innerHTML === '' && kw === null, '잠긴 화면에 감시 종목: ' + box.innerHTML);
 // 국장 모의 실험실: 잠긴 화면엔 체결가·평단가·수량·원이 없고, 다시 잠그면 안 남음. 성적표에 두 규칙 줄

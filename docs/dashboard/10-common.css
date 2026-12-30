@@ -405,6 +405,11 @@
   .mf-mark { position: absolute; top: 0; bottom: 0; width: 4px; background: currentColor; animation: mf-in 1.2s ease-out, mf-glow 1.4s ease-in-out 1.2s infinite alternate; }
   .mf-tag b { animation: mf-tag-in 1.2s ease-out; }
   .mf-say { margin: 4px 0 8px; }
+  .kw-row { margin: 8px 0; } .kw-row > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 0.9rem; }
+  .kw-bar { height: 12px; margin-top: 3px; } .kw-fill { position: absolute; top: 3px; bottom: 3px; left: 0; background: currentColor; opacity: .55; animation: kw-in 1s ease-out; }
+  .kw-line { position: absolute; top: 0; bottom: 0; width: 2px; background: currentColor; }
+  @keyframes kw-in { from { width: 0; } }
+  @media (prefers-reduced-motion: reduce) { .kw-fill { animation: none; } }
   @keyframes mf-in { from { left: calc(50% - 2px); } }
   @keyframes mf-tag-in { from { left: 50%; transform: translateX(-50%); } }
   @keyframes mf-glow { to { box-shadow: 0 0 10px 3px currentColor; } }

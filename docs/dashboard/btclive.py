@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -21,7 +22,7 @@ from laoer.config import load_config
 from laoer.dashboard import encrypt
 
 PORT, PAD = 8766, 65536       # PAD: 암호문 길이로 거래 수가 안 보이게 채우는 크기
-SURGE, WATCH_PAD = Path(r"C:\mode\krsurge-live\krtrade\engine.json"), 8192       # 국장 급등주 실전봇 장부 (읽기만)
+SURGE, WATCH_PAD = Path(r"C:\mode\krsurge-live\krtrade\engine.json"), 16384      # 국장 급등주 실전봇 장부 (읽기만)
 
 
 def scalp_read(folder):
@@ -94,25 +95,61 @@ class Feed:
             return self.body
 
 
-def watch_list(path):
-    """감시 종목 이름과 장부를 마지막으로 저장한 시각만. 보유·현금·주문 같은 다른 값은 안 나간다."""
+def naver(codes):
+    """지금 가격 {종목: 원}. 종목 번호만 보낸다. 토스는 안 부름: 실전봇이 호출 한도를 같이 쓴다. 못 받으면 {}."""
+    try:
+        url = "https://polling.finance.naver.com/api/realtime?query=SERVICE_ITEM:" + ",".join(codes)
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=5) as r:
+            areas = json.loads(r.read().decode("euc-kr", "replace"))["result"]["areas"]
+        return {x["cd"]: x["nv"] for a in areas for x in a["datas"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def range_high(folder, symbol, day):
+    """시가 범위(09:00~09:15) 고가: 실전봇이 받아 둔 1분봉에서. 없으면 None."""
+    try:
+        start = dt.datetime.fromisoformat(f"{day}T09:00:00+09:00").timestamp()
+        bars = json.loads((folder / "1m" / f"{symbol}.json").read_bytes())["bars"]
+        return max((b[2] for b in bars if start <= b[0] < start + 900), default=None)
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+
+
+def rejects(path, day):
+    """오늘 종목별 마지막 '안 산 이유' {종목: [시각, 코드]}."""
+    out = {}
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            x = json.loads(line)
+            if x.get("date") == day and x.get("reject_reason"):
+                out[x["symbol"]] = [x.get("entry_time"), x["reject_reason"].split(":")[0]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass
+    return out
+
+
+def watch_list(path, quote=naver):
+    """감시 종목 이름·지금 가격·돌파 기준과 장부를 마지막으로 저장한 시각만. 보유·현금·주문 같은 다른 값은 안 나간다."""
     d = json.loads(path.read_bytes())["surge"]
     on = d["watch"].get("on", {})
-    return dict(day=d["date"], at=int(path.stat().st_mtime), on=[d["seen"].get(s, s) for s in on], off=[n for s, n in d["seen"].items() if s not in on])
+    price, why = quote(list(on)) if on else {}, rejects(path.parent / "journal.jsonl", d["date"])
+    rows = [dict(name=d["seen"].get(s, s), price=price.get(s), high=range_high(path.parent, s, d["date"]), why=why.get(s)) for s in on]
+    return dict(day=d["date"], at=int(path.stat().st_mtime), on=[r["name"] for r in rows], off=[n for s, n in d["seen"].items() if s not in on], rows=rows)
 
 
 class Watch:
     """30초에 한 번만 장부를 잠깐 연다: 실전봇이 바꿔치기하는 파일이다 (열려 있으면 봇이 5초까지 다시 시도)."""
 
-    def __init__(self, password, salt, path=SURGE, every=30):
-        self.password, self.salt, self.path, self.every = password, salt, path, every
+    def __init__(self, password, salt, path=SURGE, every=30, quote=naver):
+        self.password, self.salt, self.path, self.every, self.quote = password, salt, path, every, quote
         self.lock, self.at, self.body = threading.Lock(), 0.0, None
 
     def get(self):
         with self.lock:
             if time.monotonic() - self.at >= self.every or self.body is None:
                 try:
-                    out = watch_list(self.path)
+                    out = watch_list(self.path, self.quote)
                 except (OSError, ValueError, KeyError, TypeError, AttributeError):
                     out = None
                 box = encrypt(self.password, json.dumps(out, ensure_ascii=False).encode("utf-8").ljust(WATCH_PAD), salt=self.salt)
