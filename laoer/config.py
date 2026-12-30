@@ -360,8 +360,8 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
     if not isinstance(live, bool):
         raise ConfigError(f"[krtrade] live_orders 는 true/false 여야 합니다: {live!r}")
     back = kt.get("gap_stop_back", 0.5)
-    if not isinstance(back, (int, float)) or isinstance(back, bool) or not 0 < back <= 1:
-        raise ConfigError(f"[krtrade] gap_stop_back 은 0 보다 크고 1 이하 숫자여야 합니다: {back!r}")
+    if not isinstance(back, (int, float)) or isinstance(back, bool) or not 0 <= back <= 1:
+        raise ConfigError(f"[krtrade] gap_stop_back 은 0(손절 없음)~1 숫자여야 합니다: {back!r}")
     if live and (kt.get("gap_long_only", False) is not False or back != 0.5):
         raise ConfigError("[krtrade] gap_long_only·gap_stop_back 은 모의 전용입니다 (live_orders = true 와 같이 못 씀).")
     if live and not (kt.get("gap_follow", True) is True and kt.get("entry_mode", "none") == "none" and kt.get("gap_fade", False) is False):

@@ -576,6 +576,23 @@ class KrGapTest(unittest.TestCase):
         self.eng.tick()
         self.assertEqual(self.eng.st["closed"][0]["reason"], "stop")
 
+    def test_paper_follow_without_stop(self):  # gap_stop_back = 0 (2026-12-30): 손절 없이 15:18
+        self.eng.kt = kt(gap_follow=True, entry_mode="none", gap_fade=False, gap_min_pct=1.5, gap_stop_back=0)
+        self.bars[-1] = candle("2026-12-16T09:02", 10200, 10200)
+        self.skill.prices = {"229200": D(10050), "233740": D(20000)}  # 이미 절반 넘게 되돌렸어도 산다 (백테스트와 같게)
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["symbol"], p["stop"], p["ref"], p["setup"], self.eng.st["gap"]["level"]), ("233740", 0, None, "gap", None))
+        self.assertIn("손절 없음", p["stop_rule"])
+        self.skill.prices = {"229200": D(9000), "233740": D(12000)}
+        self.now = datetime(2026, 12, 16, 15, 17)
+        self.eng.tick()
+        self.assertEqual(len(self.eng.st["positions"]), 1)
+        self.now = datetime(2026, 12, 16, 15, 18, 1)
+        self.eng.tick()
+        [c] = self.eng.st["closed"]
+        self.assertEqual((c["reason"], c["pnl_r"]), ("flat", None))
+
     def fade(self):
         self.eng.kt = kt(gap_follow=True, entry_mode="none", gap_fade=True, gap_min_pct=2.0)
 
@@ -618,6 +635,8 @@ class KrGapTest(unittest.TestCase):
         self.assertEqual((live.live_orders, live.live_budget_krw), (True, 1_000_000))
         for bad in ({"budget_krw": 1, "entry_mode": "x"}, {"budget_krw": 1, "gap_follow": "yes"},
                     {"budget_krw": 1, "gap_fade": 1}, {"budget_krw": 1, "gap_min_pct": 0},
+                    {"budget_krw": 1, "gap_stop_back": -0.1}, {"budget_krw": 1, "gap_stop_back": 1.1},
+                    {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "gap_stop_back": 0},  # 손절 없음은 모의만
                     {"budget_krw": 1, "live_orders": True},  # 실전 예산 없음
                     {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "gap_fade": True},  # 반대로는 실전 불가
                     {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "entry_mode": "first"},
