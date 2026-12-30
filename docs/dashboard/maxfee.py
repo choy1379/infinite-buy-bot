@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 DESK = Path(r"C:\mode\soxl-drop-alert")
 JOURNAL, LOG = DESK / "매매기록.md", DESK / "alert.log"
 DIP = Path(r"C:\mode\soxl-dip-live")
+EXT = Path(r"C:\mode\exthours-live")
 BRANCH, FILE = "maxfee-data", "maxfee.json"
 OPEN = ("held", "stop", "left", "unknown")       # 아직 들고 있을 수 있는 상태
 NY, KST = ZoneInfo("America/New_York"), ZoneInfo("Asia/Seoul")
@@ -177,7 +178,23 @@ def switch(folder):
     return (folder / "LIVE").exists(), last
 
 
-def pack(path, now, password, encrypt, log=LOG, folder=DIP):
+def after_hours(folder):
+    """시간외 단타: LIVE 파일 있음?, 프리장(pre)·애프터장(aft)의 마지막 SOXX 확인. 모두 공개. 폴더가 없으면 None."""
+    if not folder.is_dir():
+        return None
+    out = dict(live=(folder / "LIVE").exists(), pre=None, aft=None)
+    try:
+        for line in (folder / "ext.log").read_text(encoding="utf-8", errors="replace").splitlines():
+            if x := re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d):\S+ INFO (pre|aft) SOXX [\d.]+ 기준 [\d.]+ ([+-][\d.]+)%$", line):
+                out[x[2]] = dict(at=x[1], pct=float(x[3]), fail=False)     # at: 한국 시각
+            elif x := re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d):\S+ INFO (프리장|애프터장) .*신호를 확인 못 함", line):
+                out["pre" if x[2] == "프리장" else "aft"] = dict(at=x[1], pct=None, fail=True)
+    except OSError:
+        pass
+    return out
+
+
+def pack(path, now, password, encrypt, log=LOG, folder=DIP, ext=EXT):
     with tempfile.TemporaryDirectory() as d:        # 원본은 한 번만 잠깐 연다 (매매 프로그램이 바꿔치기하는 파일)
         snap = Path(d) / path.name
         try:
@@ -189,7 +206,7 @@ def pack(path, now, password, encrypt, log=LOG, folder=DIP):
     day, deal = today(log, now)
     dips, dip_secret = dip(folder, now)
     live, soxx = switch(folder)
-    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day, dip=dips, dipLive=live, dipSoxx=soxx)
+    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day, dip=dips, dipLive=live, dipSoxx=soxx, ext=after_hours(ext))
     if secret is not None:      # 길이를 맞춰 암호문 길이로 자릿수·보유 여부가 안 드러나게
         secret |= dict(soxsPnl=soxs_pnl, pot=pot, today=deal, dip=dip_secret)
         plain = json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(1024)

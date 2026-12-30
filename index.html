@@ -875,8 +875,7 @@
     <div id="dt-max" style="margin-bottom:12px"></div>
     <section class="card" style="margin-bottom:12px">
       <h2>시간외 단타 (프리장·애프터장) <span class="pill warn">실전</span> <small class="muted">SOXL·SOXS · 1번 $1,000 · 손절 없음</small></h2>
-      <p style="margin:0 0 6px"><b>프리장 18:30</b> 확인: SOXX 가 전날 종가보다 <b>2% 이상</b> 오르면 SOXL, 내리면 SOXS → 23:25 팜</p>
-      <p style="margin:0 0 6px"><b>애프터장 06:05</b> 확인: SOXX 가 정규장 종가보다 <b>0.5% 이상</b> 오르면 SOXL, 내리면 SOXS → 09:55 팜</p>
+      <div id="dt-ext"></div>
       <details class="fold-tables" data-fold="extrule"><summary>체결 조건</summary>
         <ul class="muted" style="margin:6px 0 0;padding-left:18px">
           <li>살 때: 매도 1호가 ×1.002 지정가, 30초 안에 덜 사지면 ×1.003 으로 한 번 더. 확인 시각에서 2분이 지나면 안 삼</li>
@@ -4771,8 +4770,9 @@
   // SOXX 움직임 막대 (-8%~+8%). zones: [시작, 끝, 색, 글자]. 두 규칙이 같은 눈금을 써서 위아래로 견줄 수 있다
   function maxfeeBar(v, label, zones) {
     const x = n => Math.round((Math.min(8, Math.max(-8, n)) + 8) * 6.25);
-    return `<div aria-hidden="true" class="mf-tag"><b class="mf-slide" style="left:${x(v)}%;transform:translateX(-${x(v)}%)">▼ ${label}</b></div>
-      <div aria-hidden="true" class="mf-bar">${zones.map(([a, b, c, t]) => `<span class="mf-zone${v > a && v <= b ? ' mf-hit' : ''}" style="left:${x(a)}%;width:${x(b) - x(a)}%;background:color-mix(in srgb, var(${c}) 35%, transparent)">${t}</span>`).join('')}<i class="mf-mark mf-slide" style="left:calc(${x(v)}% - 2px)"></i></div>
+    const none = v == null;   // 아직 확인 값이 없으면 사는 칸만
+    return `<div aria-hidden="true" class="mf-tag">${none ? '' : `<b class="mf-slide" style="left:${x(v)}%;transform:translateX(-${x(v)}%)">▼ ${label}</b>`}</div>
+      <div aria-hidden="true" class="mf-bar">${zones.map(([a, b, c, t]) => `<span class="mf-zone${v > a && v <= b ? ' mf-hit' : ''}" style="left:${x(a)}%;width:${x(b) - x(a)}%;background:color-mix(in srgb, var(${c}) 35%, transparent)">${t}</span>`).join('')}${none ? '' : `<i class="mf-mark mf-slide" style="left:calc(${x(v)}% - 2px)"></i>`}</div>
       <div class="src mf-tick" aria-hidden="true">${[-4, 0, 4].map(n => `<span style="left:${x(n)}%">${n > 0 ? '+' : ''}${n}%</span>`).join('')}</div>`;
   }
   // '더 내려야' 는 첫 확인 뒤 ~ 두 번째 확인 전(SOXL 을 아직 살 수 있을 때)에만. 그 밖에는 지난 값이라고만 적는다
@@ -4824,7 +4824,20 @@
       <p class="src">① 당일매매: 개장 전 SOXX가 4% 이상 오르면 SOXS${d && !d.skip ? ` (${esc(d.soxs)})` : ''}, 4~7% 내리면 SOXL${d && !d.skip ? ` (${esc(d.soxl)})` : ''} 매수, 그날 팔아요. 목표가는 없고 시간이 되면 팔아요.<br>② 급락 5일: 마감 5분 전(한국 05:55, 여름 04:55) SOXX가 전날 종가보다 4% 이상 낮으면 SOXL 매수, 5거래일 뒤 같은 시각에 팔아요. 손절 없음, 동시에 최대 3건.</p></details>
       <p class="src">주문은 자동 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요</p></section>`;
   }
+  // 시간외 단타 카드의 막대. 사는 칸: 프리장 ±2% 이상, 애프터장 ±0.5% 이상 (오르면 SOXL, 내리면 SOXS)
+  function extHtml(e) {
+    return [['① 프리장', 'pre', 2, '18:30 확인: SOXX 가 전날 종가보다 2% 이상 오르면 SOXL, 내리면 SOXS → 23:25 팜'],
+      ['② 애프터장', 'aft', 0.5, '06:05 확인: SOXX 가 정규장 종가보다 0.5% 이상 오르면 SOXL, 내리면 SOXS → 09:55 팜']].map(([title, key, th, sub]) => {
+      const c = e && e[key], v = c && !c.fail ? num(c.pct) : null;
+      const now = !e ? '확인 기록을 못 받았어요' : !c ? '아직 확인한 적 없음' : c.fail ? `${esc(c.at.slice(5).replace('-', '/'))} SOXX 확인 못 함 (안 삼)`
+        : v >= th ? 'SOXL 사는 칸 안이었어요' : v <= -th ? 'SOXS 사는 칸 안이었어요' : '사는 칸 밖이었어요';
+      const bar = maxfeeBar(v, v == null ? '' : `${esc(c.at.slice(5).replace('-', '/'))} 확인 ${v > 0 ? '+' : ''}${v.toFixed(2)}%`, [[-8, -th, '--accent', 'SOXS 삼'], [th, 8, '--buy', 'SOXL 삼']]);
+      return `<div class="mf-rule"><h3>${title} <small class="muted"><br>${sub}</small></h3>${bar}<p class="mf-say"><b>${now}</b>${e && e.live === false ? ' <small class="muted">지금은 꺼져 있어 새로 안 사요</small>' : ''}</p></div>`;
+    }).join('');
+  }
   function renderMaxfee() {
+    const ex = el('dt-ext'), eh = extHtml(maxfee && maxfee.ext);
+    if (ex._h !== eh) ex.innerHTML = ex._h = eh;
     const box = el('dt-max');
     if (!password || (maxfee && !maxfee.secret)) maxFull = maxMac = null;   // 못 읽음으로 올라오면 예전 금액도 지움
     else if (maxfee && maxMac !== maxfee.secret.mac) {
@@ -4848,7 +4861,8 @@
   }
   function demoMaxfee() {   // 지어낸 숫자 (실제 계좌와 무관)
     return { open: { at: new Date().toISOString(), error: null, n: 4, win: 3, loss: 1, bad: 0, soxs: { n: 1, win: 0, loss: 1, bad: 0 },
-        today: { day: '2027-03-01', skip: false, slot: 'buy', drop: -4.56, fail: false, check: '23:29', soxs: '23:31', again: '00:50', soxl: '01:00', past: false, late: true }, dip: { n: 2, win: 1, loss: 1 }, dipLive: true, dipSoxx: { at: '2027-03-02 05:55', pct: -2.22, fail: false } },
+        today: { day: '2027-03-01', skip: false, slot: 'buy', drop: -4.56, fail: false, check: '23:29', soxs: '23:31', again: '00:50', soxl: '01:00', past: false, late: true }, dip: { n: 2, win: 1, loss: 1 }, dipLive: true, dipSoxx: { at: '2027-03-02 05:55', pct: -2.22, fail: false },
+        ext: { live: true, pre: { at: '2027-03-01 18:30', pct: -2.41, fail: false }, aft: { at: '2027-03-02 06:05', pct: 0.21, fail: false } } },
       money: { pnl: 12.34, worst: -45.67, noWorst: 1, soxsPnl: -7.89, pot: 504.45, today: { deal: { sym: 'SOXL', state: 'held', qty: 12, buy: '$34.56', at: '01:00' } }, dip: { pnl: 23.45, held: [{ day: '2027-02-26', qty: 7, due: '2027-03-05', left: false }] } } };
   }
   // ---- 국장 모의 봇 4개·미장 모의 봇 6개 (주문 없음, 카드 두 장): docs/dashboard/krlab.py 가 krlab-data 브랜치에 올림. MAX 구독료 카드 아래.

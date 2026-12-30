@@ -38,7 +38,7 @@ class MaxFeeTest(unittest.TestCase):
         body = HEAD + row("2027-01-04", "+$1,111.11", "-$222.22 (-2.3%)") + row("2027-01-05", "-$333.33", "기록 없음") + row("2027-01-06", "$0.00", "+$5.00") \
             + row("2027-01-07", "기록 없음", "-$999.99") + row("2027-13-07", "+$444.44", "-$1") + "| 2027-01-08 | 칸 모자람 |\n\n뒤의 글\n"
         raw, pub, sec = self.read(body)
-        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "dip", "dipLive", "dipSoxx", "secret"})
+        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "dip", "dipLive", "dipSoxx", "ext", "secret"})
         self.assertEqual((pub["n"], pub["win"], pub["loss"], pub["bad"], pub["error"]), (3, 1, 1, 3, None))
         self.assertEqual({k: sec[k] for k in ("pnl", "worst", "noWorst")}, dict(pnl=777.78, worst=-222.22, noWorst=1))
         for money in ("$", "1111", "1,111", "222.22", "333.33", "777.78"):
@@ -111,6 +111,17 @@ class MaxFeeTest(unittest.TestCase):
             (Path(d) / "dip.log").write_text(log + "2027-01-05 05:55:00,000 INFO SOXL 급락 5일 · 신호를 확인 못 함: 오늘은 안 삼 | x\n", encoding="utf-8")
             self.assertEqual(M.switch(Path(d))[1], dict(at="2027-01-05 05:55", pct=None, fail=True))
         self.assertEqual(M.switch(Path("no-such-dir")), (None, None))
+
+    def test_after_hours(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(M.after_hours(Path(d)), dict(live=False, pre=None, aft=None))
+            (Path(d) / "ext.log").write_text("2027-01-04 18:30:01,000 INFO pre SOXX 142.10 기준 139.00 +2.23%\n"
+                "2027-01-05 06:05:01,000 INFO aft SOXX 138.00 기준 139.00 -0.72%\n"
+                "2027-01-05 18:30:02,000 INFO 프리장 2% · 신호를 확인 못 함: 안 삼 | x\n", encoding="utf-8")
+            r = M.after_hours(Path(d))
+            self.assertEqual(r["pre"], dict(at="2027-01-05 18:30", pct=None, fail=True))
+            self.assertEqual(r["aft"], dict(at="2027-01-05 06:05", pct=-0.72, fail=False))
+        self.assertIsNone(M.after_hours(Path("no-such-dir")))
 
     def test_empty(self):
         _, pub, sec = self.read(HEAD)
