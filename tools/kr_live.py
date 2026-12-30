@@ -37,7 +37,7 @@ def main(arg: str) -> None:
         raise SystemExit(why)
     old = cfg.read_bytes()
     new = flip(old.decode("utf-8"), on).encode("utf-8")
-    shutil.copy2(cfg, cfg.with_name("config.toml.bak-kr-live"))
+    shutil.copy2(cfg, ROOT / "state/config.toml.bak-kr-live")
     cfg.write_bytes(new)
     try:
         c = load_config(cfg)
