@@ -16,11 +16,7 @@ state_dir = "../state-paper/krsurge"
 [krtrade]
 enabled = true
 entry_mode = "surge"
-# 2026-12-30 부터 (사용자 결정 2026-12-29 "한개를 끄던가 패턴을 바꾸자"): 그 전 장부 기록은 전 시간대·손절 5%·목표 6%
-surge_from = "09:35"       # 돌파 5분봉이 끝난 시각
-surge_until = "10:00"
-surge_stop_pct = 7
-surge_target_pct = 10
+# 2026-12-30 장중에 옛 규칙으로 되돌림 (사용자 "둘다옛규칙으로가자"): 전 시간대·손절 5%·목표 6% = surge_* 키 없음 (surge.py 기본값)
 gap_follow = false
 
 [krtrade.skill]
