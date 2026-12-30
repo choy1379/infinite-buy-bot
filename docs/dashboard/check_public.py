@@ -92,16 +92,28 @@ assert(box.innerHTML.includes('비밀전자') && box.innerHTML.includes('비밀�
 assert(box.innerHTML.includes('너무 올라감') && box.innerHTML.includes('거래량 모자람'), '돌파 표시: ' + box.innerHTML);
 password = null; renderKw();
 assert(box.innerHTML === '' && kw === null, '잠긴 화면에 감시 종목: ' + box.innerHTML);
-{ const t = (hm, ago) => { const got = Date.parse(`2027-01-04T${hm}:00+09:00`); return kwHtml({ day: '2027-01-04', at: got / 1000 - ago, got, on: [], off: [] }, false, got + 36e5); };
+{ const t = (hm, ago) => { const got = Date.parse(`2027-01-04T${hm}:00+09:00`); return kwHtml({ day: '2027-01-04', at: got / 1000 - ago, got, on: [], off: [] }, false, got + 36e5, true); };
   const at = Date.parse('2027-01-04T09:50:00+09:00'), R = (name, price, why) => ({ name, price, high: 10000, why });
   const h = kwHtml({ day: '2027-01-04', at: at / 1000, got: at, on: [], off: [], rows: [R('많이오름', 10500), R('끝난것', 10100, ['09:30', 'CHASE']), R('아래', 9800), R('칸안', 10100), R('더아래', 9000, ['09:40', 'VOLUME_LOW'])] }, false, at);
   const pos = ['칸안', '아래', '더아래', '많이오름', '끝난것'].map(n => h.indexOf(`<b>${n}</b>`));
-  assert(pos.every((v, i) => v > 0 && (!i || v > pos[i - 1])) && h.includes('오늘은 끝') && h.includes('거래량 모자람 (09:40)') && !h.includes('더 안 삽니다') && kwHtml({ day: '2027-01-04', at: at / 1000, on: [], off: [], rows: [] }, false, at + 36e5).includes('더 안 삽니다'), '살 순서·조건: ' + h);
-  const view = (hm, rows) => { const n = Date.parse(`2027-01-04T${hm}:00+09:00`); return kwHtml({ day: '2027-01-04', at: n / 1000, got: n, on: [], off: [], rows }, false, n); };
+  assert(pos.every((v, i) => v > 0 && (!i || v > pos[i - 1])) && h.includes('오늘은 끝') && h.includes('거래량 모자람 (09:40)') && !h.includes('더 안 삽니다') && kwHtml({ day: '2027-01-04', at: at / 1000, on: [], off: [], rows: [] }, false, at + 36e5, true).includes('더 안 삽니다'), '살 순서·조건: ' + h);
+  const view = (hm, rows) => { const n = Date.parse(`2027-01-04T${hm}:00+09:00`); return kwHtml({ day: '2027-01-04', at: n / 1000, got: n, on: [], off: [], rows }, false, n, true); };
   const two = [{ ...R('주문함', 10100), ordered: true }, R('아래둘', 9000), R('칸안둘', 10100)], v = view('09:40', two);
   assert(v.indexOf('칸안둘') < v.indexOf('아래둘') && v.indexOf('아래둘') < v.indexOf('주문함') && v.includes('이미 주문함') && v.split('살 수 있는 칸').length === 2, '주문한 종목은 맨 아래: ' + v);
   assert(!view('09:20', two).includes('살 수 있는 칸') && view('10:05', two).includes('신호 뒤 15분까지') && !view('10:05', two).includes('살 수 있는 칸'), '시간대 표시');
   assert(t('09:30', 600).includes('멈췄어요') && !t('09:30', 30).includes('멈췄어요') && !t('16:00', 600).includes('멈췄어요'), '실전봇 멈춤 경고'); }
+// 새 칸: 비교표·시간외 산 것은 잠그면 금액·종목이 없고, 급등주는 꺼짐·모름을 실전이라 안 함, 옛 자료도 그려짐
+{ const c = { since: '11/2', until: '12/28', rows: [{ name: '예시', n: 10, win: 8 }] }, h = { pre: { pnl: 4321, held: [{ day: '2027-01-04', sym: 'SOXL', qty: 987, state: 'held' }], last: null } };
+  const e = { live: false, pre: null, aft: null, score: { pre: { n: 1, win: 1, loss: 0 }, aft: { n: 0, win: 0, loss: 0 } } };
+  password = null;
+  const shut = cmpHtml(c, null) + extHtml(e, null, '2027-01-04') + krLiveHtml({ krLive: true, krFirst: '2027-01-05' }, null, Date.parse('2027-01-01T00:00:00Z'));
+  assert(shut.includes('8/10') && shut.includes('가정 값') && shut.includes('잠금 해제') && !/[$]|4321|987|SOXL 987|원화 [0-9]/.test(shut), '잠긴 새 칸: ' + shut);
+  const open = cmpHtml(c, [[111, null, -22]]) + extHtml(e, { ext: h }, '2027-01-04') + krLiveHtml({ krLive: true, krFirst: '2027-01-05' }, { krw: { v: 12345, at: '1/1' } }, Date.parse('2027-01-01T00:00:00Z'));
+  assert(['+$111', '-$22', '987주', '+$4,321.00', '12,345원', '첫 거래 예정'].every(x => open.includes(x)), '푼 새 칸: ' + open);
+  assert(!krLiveHtml({ krLive: true, krFirst: '2027-01-05' }, { krw: { v: 12345, at: '1/1' } }, Date.parse('2027-01-09T00:00:00Z')).includes('12,345') && krLiveHtml({ krLive: false }, null, 0) === '' && cmpHtml(undefined, null) === '', '지난 메모·옛 자료');
+  assert(extHtml(undefined, null, '') && extHtml({ live: true, pre: null, aft: null }, null, '').includes('확인 못 함'), '옛 시간외 자료');
+  const got = Date.parse('2027-01-04T09:40:00+09:00'), k = live => kwHtml({ day: '2027-01-04', at: got / 1000 - 600, got, on: [], off: [], rows: [{ name: '칸안', price: 10100, high: 10000 }] }, false, got, live);
+  assert(k(false).includes('꺼짐') && !/>실전<|지금 매수 시간|살 수 있는 칸|멈췄어요/.test(k(false)) && k(null).includes('확인 못 함') && !/>실전<|지금 매수 시간|살 수 있는 칸/.test(k(null)) && k(true).includes('>실전<'), '급등주 꺼짐: ' + k(false)); }
 // 국장 모의 실험실: 잠긴 화면엔 체결가·평단가·수량·원이 없고, 다시 잠그면 안 남음. 성적표에 두 규칙 줄
 var data = null;
 krlab = { at: new Date().toISOString(), secret: { mac: 'k' }, rules: [{ name: 'krlev', error: null, n: 1, wins: 1, losses: 0, pct: 1.5, day: { date: '2000-01-03', gapPct: '0.55', reason: '갭 +0.55% < ±1.5%, 안 삼' }, hold: 0, seen: new Date().toISOString(), warn: { n: 3, limit: 2, error: 1, last: '09:12' }, deals: [{ date: '2000-01-03', symbol: '233740', open: false, pct: 1.23 }] }, { name: 'krgap1', error: '못 읽음' }] };

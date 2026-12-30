@@ -27,8 +27,7 @@
     const warn = [m.error, bad ? `못 읽은 줄 ${bad}개 (아래 숫자에서 빠졌어요)` : '', deal && deal.old ? '지난 매매를 판 기록이 없어요. 토스 앱에서 보유를 확인하세요' : '',
       deal && (deal.error || deal.state === 'left' || deal.state === 'unknown') ? '주문이 깔끔히 안 끝났어요. 토스 앱에서 보유와 주문을 확인하세요' : '',
       now - Date.parse(m.at) > 36e5 ? `${kst(m.at)} 뒤로 새로 확인되지 않았어요` : '', fail ? `새로 받기 실패 (${fail})` : ''].filter(Boolean);
-    const usd = v => v == null ? '–' : `<span class="${sign(v)}">${v < 0 ? '-' : v > 0 ? '+' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>`;
-    const locked = m.n == null ? '–' : `<small class="muted">${password ? '금액을 아직 못 풀었어요' : '잠금 해제하면 보여요'}</small>`;
+    const usd = mfUsd, locked = m.n == null ? '–' : mfLocked();
     const cell = (k, v) => `<div><dt>${k}</dt><dd class="mono">${v}</dd></div>`;
     const score = (r, pnl) => !r || r.n == null ? '확인 못 함' : `${num(r.n)}/30번 · ${num(r.win)}승 ${num(r.loss)}패${r.n - r.win - r.loss ? ` ${num(r.n - r.win - r.loss)}무` : ''}${s ? ` · ${usd(pnl)}` : ''}`;
     const move = d && d.drop != null ? `SOXX <b class="${sign(d.drop)}">${d.drop > 0 ? '+' : ''}${num(d.drop).toFixed(2)}%</b> · ` : '';
@@ -59,20 +58,45 @@
       <p class="src">① 당일매매: 개장 전 SOXX가 4% 이상 오르면 SOXS${d && !d.skip ? ` (${esc(d.soxs)})` : ''}, 4~7% 내리면 SOXL${d && !d.skip ? ` (${esc(d.soxl)})` : ''} 매수, 그날 팔아요. 목표가는 없고 시간이 되면 팔아요.<br>② 급락 5일: 마감 5분 전(한국 05:55, 여름 04:55) SOXX가 전날 종가보다 4% 이상 낮으면 SOXL 매수, 5거래일 뒤 같은 시각에 팔아요. 손절 없음, 동시에 최대 3건.</p></details>
       <p class="src">주문은 자동 · ${kst(m.at)} 기준, 10분쯤 늦을 수 있어요</p></section>`;
   }
+  const mfUsd = v => v == null ? '–' : `<span class="${sign(v)}">${v < 0 ? '-' : v > 0 ? '+' : ''}$${Math.abs(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>`;
+  const mfLocked = () => `<small class="muted">${password ? '금액을 아직 못 풀었어요' : '잠금 해제하면 보여요'}</small>`;
+  // 시간외 규칙 하나의 산 것·성적. q = 공개(횟수·승패), h = 잠금 해제분(손익·보유)
+  function extDeals(q, h, today) {
+    const d = v => esc(v.slice(5).replace('-', '/'));
+    const held = !h ? mfLocked() : h.held.length ? h.held.map(l => `${esc(l.sym)} ${l.qty == null ? '매수 확인 중' : `${num(l.qty)}주`} <small class="muted">${d(l.day)} 매수 · ${l.state === 'left' ? '덜 팔림, 토스 앱 확인' : l.day < today ? '판 기록 없음, 토스 앱 확인' : '보유 중'}</small>`).join('<br>')
+      : h.last ? `산 것 없음 <small class="muted">마지막: ${d(h.last.day)} ${esc(h.last.sym)}</small> ${mfUsd(h.last.gain)}` : '산 것 없음';
+    const score = !q ? '확인 못 함' : `${num(q.n)}번 끝남 · ${num(q.win)}승 ${num(q.loss)}패${h ? ` · ${mfUsd(h.pnl)}` : ''}`;
+    return `<dl class="kv" style="grid-template-columns:minmax(0,1fr)"><div><dt>산 종목 <small>(뉴욕 날짜)</small></dt><dd class="mono">${held}</dd></div><div><dt>성적</dt><dd class="mono">${score}</dd></div></dl>`;
+  }
+  // 4개 규칙 비교: 지금 규칙을 과거에 적용한 가정 값. 금액은 잠금 해제분(v)에만
+  function cmpHtml(c, v) {
+    if (!c) return '';
+    const usd = x => x == null ? '-' : `<span class="${sign(x)}">${x < 0 ? '-' : '+'}$${Math.abs(num(x)).toLocaleString('en-US')}</span>`;
+    return `<section class="card"><h2>4개 규칙 비교 <span class="pill idle">가정 값</span> <small class="muted">${esc(c.since)}~${esc(c.until)}</small></h2>
+      <p class="muted" style="margin:0 0 6px">지금 규칙을 과거에 적용한 가정 값이에요. 실제 거래가 아니에요.</p>
+      <div class="table-wrap"><table><thead><tr><th>규칙</th><th class="num">승/거래</th>${v ? '<th class="num">손익</th><th class="num">1번당</th><th class="num">불리한 체결</th>' : ''}</tr></thead><tbody>${c.rows.map((r, i) => `<tr><td>${esc(r.name)}</td><td class="num mono">${num(r.win)}/${num(r.n)}</td>${v && v[i] ? v[i].map(x => `<td class="num mono">${usd(x)}</td>`).join('') : ''}</tr>`).join('')}</tbody></table></div>
+      <p class="src">불리한 체결: 시간외 두 규칙은 1분 최악가로, 나머지는 비용 0.8%로 다시 계산한 손익 · 급락 5일은 아직 안 판 1건의 평가액 포함${v ? '' : ' · 금액은 무한매수 탭에서 잠금 해제하면 보여요'}</p></section>`;
+  }
+  // 국장 갭 실전이 켜져 있을 때의 한 장
+  function krLiveHtml(m, s, now) {
+    if (!m || !m.krLive) return '';
+    const soon = m.krFirst && new Date(now + 324e5).toISOString().slice(0, 10) <= m.krFirst, w = s && s.krw;
+    return `<section class="card"><h2>국장 갭 따라가기 <span class="pill warn">실전 켜짐</span></h2>
+      <p style="margin:0">코스닥150 시가가 전날보다 1.5% 넘게 벌어지면 09:01 에 사고 15:18 에 팔아요 · 하루 1번${soon ? ` · <b>첫 거래 예정 ${esc(md(m.krFirst))}</b>` : ''}</p>
+      ${soon ? `<p class="muted" style="margin:6px 0 0">${w ? `${esc(w.at)} 확인 원화 ${num(w.v).toLocaleString('en-US')}원 (원화가 없으면 안 삼)` : s ? '' : '원화 잔고는 무한매수 탭에서 잠금 해제하면 보여요'}</p>` : ''}</section>`;
+  }
   // 시간외 단타 카드의 막대. 사는 칸: 프리장 ±2% 이상, 애프터장 ±0.5% 이상 (오르면 SOXL, 내리면 SOXS)
-  function extHtml(e) {
+  function extHtml(e, s, today) {
     return [['① 프리장', 'pre', 2, '18:30 확인: SOXX 가 전날 종가보다 2% 이상 오르면 SOXL, 내리면 SOXS → 23:25 팜'],
       ['② 애프터장', 'aft', 0.5, '06:05 확인: SOXX 가 정규장 종가보다 0.5% 이상 오르면 SOXL, 내리면 SOXS → 09:55 팜']].map(([title, key, th, sub]) => {
       const c = e && e[key], v = c && !c.fail ? num(c.pct) : null;
       const now = !e ? '확인 기록을 못 받았어요' : !c ? '아직 확인한 적 없음' : c.fail ? `${esc(c.at.slice(5).replace('-', '/'))} SOXX 확인 못 함 (안 삼)`
         : Math.abs(v) === th ? '경계에 딱 걸렸어요 (반올림 전 값이 모자라면 안 삼)' : v >= th ? 'SOXL 사는 칸 안이었어요' : v <= -th ? 'SOXS 사는 칸 안이었어요' : '사는 칸 밖이었어요';
       const bar = maxfeeBar(v, v == null ? '' : `${esc(c.at.slice(5).replace('-', '/'))} 확인 ${v > 0 ? '+' : ''}${v.toFixed(2)}%`, [[-8, -th, '--accent', 'SOXS 삼'], [th, 8, '--buy', 'SOXL 삼']]);
-      return `<div class="mf-rule"><h3>${title} <small class="muted"><br>${sub}</small></h3>${bar}<p class="mf-say"><b>${now}</b>${e && e.live === false ? ' <small class="muted">지금은 꺼져 있어 새로 안 사요</small>' : ''}</p></div>`;
+      return `<div class="mf-rule"><h3>${title} <small class="muted"><br>${sub}</small></h3>${bar}<p class="mf-say"><b>${now}</b>${e && e.live === false ? ' <small class="muted">지금은 꺼져 있어 새로 안 사요</small>' : ''}</p>${extDeals(e && e.score && e.score[key], s && s.ext && s.ext[key], today)}</div>`;
     }).join('');
   }
   function renderMaxfee() {
-    const ex = el('dt-ext'), eh = extHtml(maxfee && maxfee.ext);
-    if (ex._h !== eh) ex.innerHTML = ex._h = eh;
     const box = el('dt-max');
     if (!password || (maxfee && !maxfee.secret)) maxFull = maxMac = null;   // 못 읽음으로 올라오면 예전 금액도 지움
     else if (maxfee && maxMac !== maxfee.secret.mac) {
@@ -83,6 +107,12 @@
     const s = DEMO ? demoMaxfee().money : password ? maxFull : null;
     let h;
     try { h = maxfeeHtml(maxfee, s, maxFail, Date.now()); } catch (e) { h = maxfeeHtml(null, null, '형식이 달라요', 0); }
+    const put = (id, html) => { const n = el(id); if (n._h !== html) n.innerHTML = n._h = html; }, m = maxfee;
+    const on = m && m.ext ? m.ext.live : null, pill = el('dt-ext-on');
+    pill.textContent = on == null ? '실전 확인 못 함' : on ? '실전 켜짐' : '꺼짐'; pill.className = `pill ${on ? 'warn' : 'idle'}`;
+    put('dt-ext', extHtml(m && m.ext, s, new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })));
+    put('dt-cmp', cmpHtml(m && m.cmp, s && s.cmp));
+    put('dt-krlive', krLiveHtml(m, s, Date.now()));
     if (box._h !== h) box.innerHTML = box._h = h;   // 그대로면 안 바꿈: 1분마다 막대가 다시 움직이지 않게
   }
   async function loadMaxfee() {
@@ -93,10 +123,21 @@
       maxfee = await r.json(); maxFail = '';
     } catch (e) { maxFail = e.message; }
     renderMaxfee();
+    renderKw();
+    if (krFix()) renderDaytrade();
+    if (krlab) renderKrlab();
+  }
+  // 올라온 국장 기록의 모의 표시는 TECL 봇이 켜질 때 읽은 설정이라 늦을 수 있다: 갭 봇이 실전이면 실전으로 고쳐 보여 줌
+  function krFix() {
+    const K = data && data.krtradeLog;
+    if (DEMO || !K || !maxfee || !maxfee.krLive || K.paper === false) return false;
+    K.paper = false;
+    return true;
   }
   function demoMaxfee() {   // 지어낸 숫자 (실제 계좌와 무관)
     return { open: { at: new Date().toISOString(), error: null, n: 4, win: 3, loss: 1, bad: 0, soxs: { n: 1, win: 0, loss: 1, bad: 0 },
         today: { day: '2027-03-01', skip: false, slot: 'buy', drop: -4.56, fail: false, check: '23:29', soxs: '23:31', again: '00:50', soxl: '01:00', past: false, late: true }, dip: { n: 2, win: 1, loss: 1 }, dipLive: true, dipSoxx: { at: '2027-03-02 05:55', pct: -2.22, fail: false },
-        ext: { live: true, pre: { at: '2027-03-01 18:30', pct: -2.41, fail: false }, aft: { at: '2027-03-02 06:05', pct: 0.21, fail: false } } },
-      money: { pnl: 12.34, worst: -45.67, noWorst: 1, soxsPnl: -7.89, pot: 504.45, today: { deal: { sym: 'SOXL', state: 'held', qty: 12, buy: '$34.56', at: '01:00' } }, dip: { pnl: 23.45, held: [{ day: '2027-02-26', qty: 7, due: '2027-03-05', left: false }] } } };
+        surgeLive: false, krLive: true, krFirst: '2099-01-05', cmp: { since: '1/1', until: '2/1', rows: [{ name: '예시 규칙', n: 10, win: 6 }] },
+        ext: { live: true, pre: { at: '2027-03-01 18:30', pct: -2.41, fail: false }, aft: { at: '2027-03-02 06:05', pct: 0.21, fail: false }, score: { pre: { n: 2, win: 1, loss: 1 }, aft: { n: 0, win: 0, loss: 0 } } } },
+      money: { pnl: 12.34, worst: -45.67, noWorst: 1, soxsPnl: -7.89, pot: 504.45, today: { deal: { sym: 'SOXL', state: 'held', qty: 12, buy: '$34.56', at: '01:00' } }, dip: { pnl: 23.45, held: [{ day: '2027-02-26', qty: 7, due: '2027-03-05', left: false }] }, ext: { pre: { pnl: 3.21, held: [], last: { day: '2027-03-01', sym: 'SOXS', gain: -1.23 } }, aft: { pnl: 0, last: null, held: [{ day: '2099-03-01', sym: 'SOXL', qty: 5, state: 'held' }] } }, cmp: [[111, 11, -22]], krw: { v: 12345, at: '1/1' } } };
   }

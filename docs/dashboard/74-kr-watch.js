@@ -21,20 +21,21 @@
     return `<div class="kw-row"${done || r.ordered ? ' style="opacity:.55"' : ''}><div><b>${esc(r.name)}</b><span class="${gap > 0 ? 'up' : ''}">${say}</span></div>
       <div aria-hidden="true" class="mf-bar kw-bar"><span class="mf-zone" style="left:75%;width:13%;background:color-mix(in srgb, var(--buy) 35%, transparent)"></span><i class="kw-line" style="left:75%"></i>${gap == null ? '' : `<i class="kw-fill${buying && !done && !r.ordered && gap > 0 && gap <= 2 ? ' mf-hit' : ''}" style="width:${x(gap)}%"></i>`}</div><small class="muted" style="display:block">${checks}</small>${why}</div>`;
   }
-  function kwHtml(d, fail, now) {
-    const head = '<h2>국장 급등주 감시 종목 <span class="pill warn">실전</span></h2>';
+  function kwHtml(d, fail, now, live) {   // live = 실전 스위치: true 켜짐, false 꺼짐, 그 밖은 모름
+    const head = `<h2>국장 급등주 감시 종목 <span class="pill ${live === true ? 'warn' : 'idle'}">${live === true ? '실전' : live === false ? '꺼짐' : '실전 여부 확인 못 함'}</span></h2>`;
     const card = body => `<section class="card">${head}${body}</section>`, muted = t => `<p class="muted" style="margin:0">${t}</p>`;
     if (!d) return card(muted(fail ? '목록을 못 받았어요 (PC 의 btc-live 나 실전봇 기록)' : '불러오는 중…'));
     const at = new Date(d.at * 1000).toISOString(), k = new Date(now + 324e5), min = k.getUTCHours() * 60 + k.getUTCMinutes();
     const old = d.day !== k.toISOString().slice(0, 10), names = a => a.map(esc).join(' · ');
-    const time = old || min >= 616 ? '매수 시간 끝남' : min >= 600 ? '새 돌파는 끝' : min >= 575 ? '지금 매수 시간' : '09:35부터 매수';
+    const time = live !== true ? live === false ? '실전 꺼짐' : '감시 기록' : old || min >= 616 ? '매수 시간 끝남' : min >= 600 ? '새 돌파는 끝' : min >= 575 ? '지금 매수 시간' : '09:35부터 매수';
     const shut = time === '매수 시간 끝남', buying = time === '지금 매수 시간', m = old ? 1440 : min;
     const rows = (d.rows || []).slice().sort((a, b) => { const p = kwRank(a, m), q = kwRank(b, m); return p[0] - q[0] || p[1] - q[1]; });
     // 실전봇은 켜져 있으면 몇 초마다 저장한다. 받은 때(d.got) 기준으로 본다: 탭을 가려 둔 동안 못 받은 것을 멈춤으로 안 침
     const got = d.got || now, gk = new Date(got + 324e5), gm = gk.getUTCHours() * 60 + gk.getUTCMinutes();
-    const stuck = !old && gm >= 545 && gm < 930 && got / 1000 - d.at > 180;
+    const stuck = live !== false && !old && gm >= 545 && gm < 930 && got / 1000 - d.at > 180;
     return card(`${stuck ? '<div class="notice bad" role="alert">⚠ 실전봇 기록이 멈췄어요. 켜져 있는지 확인하세요</div>' : ''}${fail ? '<div class="notice bad" role="alert">⚠ 새로 받기 실패: 아래는 마지막으로 받은 목록</div>' : ''}
       <p style="margin:0 0 6px">${old ? `지난 장 <span class="muted">${esc(md(d.day))}</span> ` : ''}감시 중 <b>${num(d.on.length)}종목</b> <span class="pill ${time === '지금 매수 시간' ? 'ok' : 'idle'}">${time}</span></p>
+      ${live === false ? '<div class="notice warn">실전을 꺼 둬서 새로 안 삽니다. 아래는 감시 기록이에요</div>' : ''}
       ${shut ? '<div class="notice warn">오늘은 더 안 삽니다 (새로 사는 시간은 09:35~10:00)</div>' : ''}
       ${time === '새 돌파는 끝' ? '<div class="notice warn">10:00까지 신호가 난 종목만, 신호 뒤 15분까지 삽니다</div>' : ''}
       <p class="src" style="margin:0 0 4px">살 조건: ① 09:35~10:00 에 끝난 5분봉이 <b>세로선(09:00~09:15 최고가)</b>을 넘음 ② 그 봉 거래량이 첫 15분 평균의 1.5배 이상 ③ 색칠한 칸(최고가 +2% 안)에서 삼 · 하루 3번, 최대 3종목</p>
@@ -46,7 +47,7 @@
   function renderKw() {
     const d = DEMO ? { day: new Date(Date.now() + 324e5).toISOString().slice(0, 10), at: Math.floor(Date.now() / 1000), on: ['예시전자', '예시화학', '예시바이오', '예시통신', '예시제약'], off: ['예시건설'], rows: [['예시전자', 10100], ['예시화학', 9750, ['09:40', 'VOLUME_LOW']], ['예시바이오', 10450], ['예시통신', 10150, ['09:35', 'CHASE']], ['예시제약', 10080, null, true]].map(([name, price, why, ordered]) => ({ name, price, high: 10000, why, ordered })) } : kw;   // 지어낸 종목
     if (!password) { kw = null; kwFail = false; }
-    el('dt-watch').innerHTML = DEMO || password ? kwHtml(password || DEMO ? d : null, kwFail, Date.now()) : '';
+    el('dt-watch').innerHTML = DEMO || password ? kwHtml(password || DEMO ? d : null, kwFail, Date.now(), maxfee ? maxfee.surgeLive : null) : '';
     if (password && !kw && !kwFail) loadKw();
   }
   async function loadKw() {

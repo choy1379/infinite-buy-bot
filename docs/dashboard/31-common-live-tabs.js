@@ -110,6 +110,7 @@
         const box = j.secret, K = j.krtradeLog; delete j.secret; delete j.krtradeLog;
         if (K) data.krtradeLog = krLive = K;
         data.daytradeLog = dtLive = j; dtLiveAt = new Date();
+        krFix();
         if (box && password && secret) {
           try {
             const s = await decrypt(password, box);

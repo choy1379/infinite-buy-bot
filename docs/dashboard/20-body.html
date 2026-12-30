@@ -97,7 +97,7 @@
   <div class="panel" id="tab-daytrade" role="tabpanel" aria-labelledby="tabbtn-daytrade" hidden>
     <div id="dt-max" style="margin-bottom:12px"></div>
     <section class="card" style="margin-bottom:12px">
-      <h2>시간외 단타 (프리장·애프터장) <span class="pill warn">실전</span> <small class="muted">SOXL·SOXS · 1번 $1,000 · 손절 없음</small></h2>
+      <h2>시간외 단타 (프리장·애프터장) <span class="pill idle" id="dt-ext-on">확인 중</span> <small class="muted">SOXL·SOXS · 1번 $1,000 · 손절 없음</small></h2>
       <div id="dt-ext"></div>
       <details class="fold-tables" data-fold="extrule"><summary>체결 조건</summary>
         <ul class="muted" style="margin:6px 0 0;padding-left:18px">
@@ -112,6 +112,8 @@
         </ul>
       </details>
     </section>
+    <div id="dt-cmp" style="margin-bottom:12px"></div>
+    <div id="dt-krlive" style="margin-bottom:12px"></div>
     <div id="dt-watch" style="margin-bottom:12px"></div>
     <div id="dt-kr" style="display:grid;grid-template-columns:minmax(0,1fr);gap:12px;margin-bottom:12px"></div>
     <div id="dt-btc" style="margin-bottom:12px"></div>

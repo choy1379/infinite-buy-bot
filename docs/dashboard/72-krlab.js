@@ -21,7 +21,7 @@
     const muted = t => `<p class="muted" style="margin:0">${t}</p>`, bad = t => `<div class="notice bad" role="alert">⚠ ${esc(t)}</div>`;
     const card = body => `<section class="card"><h2>${us ? '미장' : '국장'} 모의 봇 <span class="pill idle">모의</span></h2>${body}</section>`;
     if (!m) return card(muted(fail ? `기록을 못 받았어요 (${esc(fail)})` : '불러오는 중…'));
-    const all = us ? (m.us || []).filter(x => x.name !== 'us' || !(data && data.daytradeLog && data.daytradeLog.paper === false)) : m.rules;   // 갭 봇이 실전이면 모의 줄은 옛 기록이라 뺌
+    const all = us ? (m.us || []).filter(x => x.name !== 'us' || !(data && data.daytradeLog && data.daytradeLog.paper === false)) : m.rules.filter(x => x.name !== 'kr' || !(maxfee && maxfee.krLive));   // 갭 봇이 실전이면 모의 줄은 옛 기록이라 뺌
     if (!all.length) return card(muted('아직 올라온 기록이 없어요'));
     const label = x => (us ? LAB_NAME : KRLAB)[x.name] || '갭 따라가기', what = d => esc(d.name || d.symbol || (d.q && d.q.symbol) || '종목은 잠금 해제하면 보여요');
     const day = t => us ? new Date(t).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) : new Date(t + 9 * 36e5).toISOString().slice(0, 10), today = day(now);   // 미장은 뉴욕 날짜라 아침에도 간밤 장이 '오늘'

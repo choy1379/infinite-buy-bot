@@ -31,14 +31,14 @@ class MaxFeeTest(unittest.TestCase):
             (Path(d) / "a.log").write_text(log, encoding="utf-8")
             seen = {}
             enc = lambda pw, plain: seen.update(plain=plain) or {"data": "x"}
-            raw = M.pack(p, now, "pw", enc, Path(d) / "a.log").decode("utf-8")
+            raw = M.pack(p, now, "pw", enc, Path(d) / "a.log", ext=Path(d) / "no", note=Path(d) / "no").decode("utf-8")
             return raw, json.loads(raw), json.loads(seen["plain"]) if seen else None
 
     def test_parse_and_public(self):
         body = HEAD + row("2027-01-04", "+$1,111.11", "-$222.22 (-2.3%)") + row("2027-01-05", "-$333.33", "기록 없음") + row("2027-01-06", "$0.00", "+$5.00") \
             + row("2027-01-07", "기록 없음", "-$999.99") + row("2027-13-07", "+$444.44", "-$1") + "| 2027-01-08 | 칸 모자람 |\n\n뒤의 글\n"
         raw, pub, sec = self.read(body)
-        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "dip", "dipLive", "dipSoxx", "ext", "secret"})
+        self.assertEqual(set(pub), {"at", "error", "n", "win", "loss", "bad", "soxs", "today", "dip", "dipLive", "dipSoxx", "ext", "surgeLive", "krLive", "secret"})
         self.assertEqual((pub["n"], pub["win"], pub["loss"], pub["bad"], pub["error"]), (3, 1, 1, 3, None))
         self.assertEqual({k: sec[k] for k in ("pnl", "worst", "noWorst")}, dict(pnl=777.78, worst=-222.22, noWorst=1))
         for money in ("$", "1111", "1,111", "222.22", "333.33", "777.78"):
@@ -122,6 +122,36 @@ class MaxFeeTest(unittest.TestCase):
             self.assertEqual(r["pre"], dict(at="2027-01-05 18:30", pct=None, fail=True))
             self.assertEqual(r["aft"], dict(at="2027-01-05 06:05", pct=-0.72, fail=False))
         self.assertIsNone(M.after_hours(Path("no-such-dir")))
+
+    def test_ext_deals(self):
+        with tempfile.TemporaryDirectory() as d:
+            def line(at, day, text):
+                return f"{at}:00,000 INFO {day} {text} | 산 가격 $1.00\n"
+            gain = lambda g: f"전량 매도 완료 | 판 가격 $1.00 · 10주 / 실현 손익 {g} (+1.00%, 토스가 알려준 수수료 포함)"
+            log = (line("2027-01-04 18:30", "2027-01-04", "SOXL 10주 매수 완료") * 2      # 알림을 못 보내면 같은 줄이 또 적힘
+                   + f"2027-01-04 23:25:00,000 INFO 2027-01-04 SOXL {gain('$5.50')}\n" * 2
+                   + line("2027-01-05 06:05", "2027-01-04", "SOXL 7주 매수 완료")
+                   + line("2027-01-05 09:55", "2027-01-04", "SOXL ⚠️ 3주 못 팖, 5분마다 다시 시도")
+                   + line("2027-01-05 18:30", "2027-01-05", "SOXS 4주 매수 완료")
+                   + f"2027-01-05 23:25:00,000 INFO 2027-01-05 SOXS {gain('-$2.25')}\n"
+                   + line("2027-01-06 06:05", "2027-01-05", "SOXS 안 샀음"))
+            (Path(d) / "ext.log").write_text(log, encoding="utf-8")
+            pub, sec = M.ext_deals(Path(d))
+            self.assertEqual(pub, dict(pre=dict(n=2, win=1, loss=1), aft=dict(n=0, win=0, loss=0)))
+            self.assertEqual((sec["pre"]["pnl"], sec["pre"]["held"], sec["pre"]["last"]["sym"]), (3.25, [], "SOXS"))
+            self.assertEqual(sec["aft"]["held"], [dict(day="2027-01-04", sym="SOXL", qty=7, state="left")])
+            self.assertNotRegex(json.dumps(pub), r"SOX|\$|qty")
+        self.assertEqual(M.ext_deals(Path("no-such-dir")), (None, None))
+
+    def test_notes_and_switches(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "n.json"
+            f.write_text(json.dumps({"from": "1/1", "to": "2/1", "rows": [{"name": "가", "n": 3, "win": 2, "pnl": 9871, "bad": -9872}], "kr": {"first": "2027-01-05", "krw": 9873, "at": "1/1"}}), encoding="utf-8")
+            pub, sec = M.notes(f)
+            self.assertNotIn("987", json.dumps(pub))
+            self.assertEqual((sec["cmp"], sec["krw"]["v"]), ([[9871, None, -9872]], 9873))
+            f.write_text('{"mode": "live"}', encoding="utf-8")
+            self.assertEqual((M.notes(f), M.kr_live(f), M.kr_live(Path(d) / "x")), (({}, {}), True, None))
 
     def test_empty(self):
         _, pub, sec = self.read(HEAD)

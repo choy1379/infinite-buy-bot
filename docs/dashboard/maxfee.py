@@ -22,6 +22,9 @@ DESK = Path(r"C:\mode\soxl-drop-alert")
 JOURNAL, LOG = DESK / "매매기록.md", DESK / "alert.log"
 DIP = Path(r"C:\mode\soxl-dip-live")
 EXT = Path(r"C:\mode\exthours-live")
+SURGE = Path(r"C:\mode\krsurge-live")
+ENGINE = ROOT / "state" / "krtrade" / "engine.json"
+NOTES = ROOT / "state" / "rule-compare.json"      # 비교표와 국장 메모. 금액이 있어 저장소 밖(깃이 무시)에만 둔다
 BRANCH, FILE = "maxfee-data", "maxfee.json"
 OPEN = ("held", "stop", "left", "unknown")       # 아직 들고 있을 수 있는 상태
 NY, KST = ZoneInfo("America/New_York"), ZoneInfo("Asia/Seoul")
@@ -194,7 +197,68 @@ def after_hours(folder):
     return out
 
 
-def pack(path, now, password, encrypt, log=LOG, folder=DIP, ext=EXT):
+def ext_deals(folder):
+    """시간외 두 규칙의 (공개: 규칙마다 끝난 횟수·승패, 잠글 것: 손익·보유·마지막 매매). 못 읽으면 (None, None).
+    lots/*.json 이 아니라 ext.log 를 읽는다: 못 판 것은 5분마다 다시 팔아서, 파일을 열고 있으면 매매 프로그램의 저장이 실패할 수 있다."""
+    try:
+        lines = (folder / "ext.log").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None, None
+    held, done = {}, {}       # (뉴욕 날짜, pre|aft) -> 매매
+    for line in lines:
+        x = re.match(r"(\d{4}-\d\d-\d\d \d\d:\d\d):\S+ INFO (\d{4}-\d\d-\d\d) (SOX[LS]) (.*)", line)
+        if not x:
+            continue
+        at, day, sym, text = x.groups()
+        title = text.split(" | ")[0]
+        buy = re.match(r"(\d+)주 매수 완료", title)
+        if buy or title == "매수 결과 확인 필요":     # 산 시각(뉴욕 낮 12시 앞이면 프리장)으로 어느 규칙인지 가른다
+            ny = dt.datetime.fromisoformat(at).replace(tzinfo=KST).astimezone(NY)
+            kind = "pre" if ny.hour < 12 else "aft"
+            if (day, kind) not in done and (buy or (day, kind) not in held):
+                held[day, kind] = dict(day=day, sym=sym, qty=int(buy[1]) if buy else None, state="held" if buy else "unknown")
+            continue
+        key = next((k for k, v in held.items() if k[0] == day and v["sym"] == sym), None)
+        if not key:
+            continue
+        gain = re.search(r"실현 손익 (-?\$[\d,.]+)", text)
+        if title == "전량 매도 완료" or title.startswith("지난 매매 정리") and gain:
+            done[key] = dict(day=day, sym=sym, gain=money(MONEY.match(gain[1])) if gain else None)
+            del held[key]
+        elif title in ("안 샀음", "0주 체결, 끝냄", "판 것 없음, 끝냄", "지난 매매 정리: 산 것 없음"):
+            del held[key]
+        elif "못 팖" in title:
+            held[key]["state"] = "left"
+    public, secret = {}, {}
+    for kind in ("pre", "aft"):
+        rows = [done[k] for k in sorted(done) if k[1] == kind]
+        gains = [r["gain"] for r in rows if r["gain"] is not None]
+        public[kind] = dict(n=len(rows), win=sum(g > 0 for g in gains), loss=sum(g < 0 for g in gains))
+        secret[kind] = dict(pnl=round(sum(gains), 2), last=rows[-1] if rows else None, held=[held[k] for k in sorted(held) if k[1] == kind][-2:])
+    return public, secret
+
+
+def kr_live(engine):
+    """국장 갭 봇이 지금 실제 돈 모드로 도는가. 못 읽으면 None. (화면 자료의 paper 는 TECL 봇이 켜질 때 읽은 설정이라 늦을 수 있다)"""
+    try:
+        return json.loads(engine.read_text(encoding="utf-8")).get("mode") == "live"
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def notes(path):
+    """(공개: 비교표의 규칙 이름·승/거래·국장 첫 거래일, 잠글 것: 금액). 파일이 없거나 틀리면 ({}, {})."""
+    try:
+        d = json.loads(path.read_text(encoding="utf-8-sig"))
+        rows, kr = d["rows"], d.get("kr") or {}
+        public = dict(cmp=dict(since=d["from"], until=d["to"], rows=[dict(name=r["name"], n=int(r["n"]), win=int(r["win"])) for r in rows]), krFirst=kr.get("first"))
+        secret = dict(cmp=[[r["pnl"], r.get("per"), r["bad"]] for r in rows], krw=None if kr.get("krw") is None else dict(v=kr["krw"], at=kr["at"]))
+        return public, secret
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}, {}
+
+
+def pack(path, now, password, encrypt, log=LOG, folder=DIP, ext=EXT, surge=SURGE, engine=ENGINE, note=NOTES):
     with tempfile.TemporaryDirectory() as d:        # 원본은 한 번만 잠깐 연다 (매매 프로그램이 바꿔치기하는 파일)
         snap = Path(d) / path.name
         try:
@@ -206,12 +270,17 @@ def pack(path, now, password, encrypt, log=LOG, folder=DIP, ext=EXT):
     day, deal = today(log, now)
     dips, dip_secret = dip(folder, now)
     live, soxx = switch(folder)
-    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day, dip=dips, dipLive=live, dipSoxx=soxx, ext=after_hours(ext))
+    hours, (deals, deals_secret) = after_hours(ext), ext_deals(ext)
+    if hours:
+        hours["score"] = deals
+    pub_note, sec_note = notes(note)
+    doc = dict(at=now.isoformat(timespec="seconds"), **public, soxs=soxs, today=day, dip=dips, dipLive=live, dipSoxx=soxx, ext=hours,
+               surgeLive=(surge / "LIVE").exists() if surge.is_dir() else None, krLive=kr_live(engine), **pub_note)
     if secret is not None:      # 길이를 맞춰 암호문 길이로 자릿수·보유 여부가 안 드러나게
-        secret |= dict(soxsPnl=soxs_pnl, pot=pot, today=deal, dip=dip_secret)
-        plain = json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(1024)
-        if len(plain) > 1024:
-            raise ValueError("잠글 내용이 1024바이트를 넘음")
+        secret |= dict(soxsPnl=soxs_pnl, pot=pot, today=deal, dip=dip_secret, ext=deals_secret, **sec_note)
+        plain = json.dumps(secret, ensure_ascii=False).encode("utf-8").ljust(4096)
+        if len(plain) > 4096:
+            raise ValueError("잠글 내용이 4096바이트를 넘음")
         doc["secret"] = encrypt(password, plain)
     return json.dumps(doc, ensure_ascii=False, allow_nan=False).encode("utf-8")
 

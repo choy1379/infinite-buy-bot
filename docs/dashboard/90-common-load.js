@@ -18,6 +18,7 @@
       data = await res.json();
       if (krLive && data.krtradeLog && Date.now() - dtLiveAt < 60000) data.krtradeLog = krLive;
       if (dtLive && data.daytradeLog && Date.now() - dtLiveAt < 60000) data.daytradeLog = dtLive;   // 방금 받은 실시간 단타 기록이 올려둔 것보다 새것
+      krFix();
       if (data.daytrade) try {   // 공개 단타 journal: 없어도 나머지 화면은 그대로
         const jr = await fetch(`${source(BRANCH, 'daytrade-journal.json')}?t=${Date.now()}`, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
         if (jr.ok) dtJournal = await jr.json();
