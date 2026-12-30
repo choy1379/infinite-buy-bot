@@ -257,7 +257,11 @@ class KrLabTest(unittest.TestCase):
                 for hidden in ("예시전자", "빠진화학", "000001", "7654321"):
                     self.assertNotIn(hidden.encode(), raw)
                 got = json.loads(decrypt("pw", json.loads(raw)["secret"]))
-                self.assertEqual((sorted(got), got["on"], got["off"], got["rows"]), (["at", "day", "off", "on", "rows"], ["예시전자"], ["빠진화학"], [dict(name="예시전자", price=10500, high=None, why=None)]))
+                self.assertEqual((sorted(got), got["on"], got["off"], got["rows"]), (["at", "day", "off", "on", "rows"], ["예시전자"], ["빠진화학"], [dict(name="예시전자", price=10500, high=None, why=None, ordered=False)]))
+                (d / "journal.jsonl").write_text("".join(json.dumps(dict(date="2027-01-05", symbol="000001", entry_time=t, reject_reason=r)) + "\n" for t, r in (("09:40", "CHASE: x"), (None, "API_429: y"))), encoding="utf-8")
+                surge.write_text(json.dumps(dict(surge=dict(date="2027-01-05", tried=["000001"], watch=dict(on={"000001": 0}), seen={"000001": "예시전자"}))), encoding="utf-8")
+                row = json.loads(decrypt("pw", json.loads(read("/watch"))["secret"]))["rows"][0]
+                self.assertEqual((row["ordered"], row["why"]), (True, ["09:40", "CHASE"]))
                 surge.write_text("{", encoding="utf-8")
                 self.assertIsNone(json.loads(decrypt("pw", json.loads(read("/watch"))["secret"])))
                 self.assertRaises(urllib.error.HTTPError, read, "/config.toml")

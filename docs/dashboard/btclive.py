@@ -136,7 +136,9 @@ def rejects(path, day):
         for line in path.read_text(encoding="utf-8").splitlines():
             x = json.loads(line)
             if x.get("date") == day and x.get("reject_reason"):
-                out[x["symbol"]] = [x.get("entry_time"), x["reject_reason"].split(":")[0]]
+                code = x["reject_reason"].split(":")[0]
+                if code not in ("API_429", "QUOTE_FAIL") or out.get(x["symbol"], [0, code])[1] in ("API_429", "QUOTE_FAIL"):      # 조회 실패가 돌파 뒤 사유를 안 덮게
+                    out[x["symbol"]] = [x.get("entry_time"), code]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     return out
@@ -147,7 +149,7 @@ def watch_list(path, quote=naver):
     d = json.loads(path.read_bytes())["surge"]
     on = d["watch"].get("on", {})
     price, why = quote(list(on)) if on else {}, rejects(path.parent / "journal.jsonl", d["date"])
-    rows = [dict(name=d["seen"].get(s, s), price=price.get(s), high=range_high(path.parent, s, d["date"]), why=why.get(s)) for s in on]
+    rows = [dict(name=d["seen"].get(s, s), price=price.get(s), high=range_high(path.parent, s, d["date"]), why=why.get(s), ordered=s in d.get("tried", [])) for s in on]
     return dict(day=d["date"], at=int(path.stat().st_mtime), on=[r["name"] for r in rows], off=[n for s, n in d["seen"].items() if s not in on], rows=rows)
 
 
