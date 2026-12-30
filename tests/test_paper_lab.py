@@ -300,7 +300,7 @@ class ConfigOverlayTests(unittest.TestCase):
         k = self.paper(text.replace('"../state-paper/krsurge"', '"krsurge"')).krtrade
         self.assertEqual((k.live_orders, k.budget_krw, k.gap_follow, k.entry_mode, k.skill),
                          (False, 5000000, False, "surge", {"max_loss_per_trade_krw": 50000, "flat_by": "15:18"}))
-        self.assertEqual((k.surge_from, k.surge_until, k.surge_stop_pct, k.surge_target_pct), ("", "", 5, 6))
+        self.assertEqual((k.surge_from, k.surge_until, k.surge_stop_pct, k.surge_target_pct), ("09:35", "10:00", 7, 10))
         # 실전 설정에 적으면 국장 봇이 안 켜진다 (모의 실험실 전용), 갭 규칙과 같이 쓰는 것도 거부
         base.write_text(BASE + kr.replace("live_orders = true", 'gap_follow = false\nentry_mode = "surge"'), encoding="utf-8")
         cfg = load_config(base)
