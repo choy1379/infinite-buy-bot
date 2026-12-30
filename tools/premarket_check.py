@@ -23,7 +23,7 @@ NY = ZoneInfo("America/New_York")
 EXPECT = {
     "us": {"enabled": True, "dry_run": False, "entry_mode": "none", "gap_follow": True, "gap_risk_limits": False,
            "budget_usd": 7200, "watch_sec": 1},
-    "kr": {"enabled": True, "live_orders": True, "live_budget_krw": 1000000, "entry_mode": "none", "gap_follow": True,
+    "kr": {"enabled": True, "live_orders": True, "live_budget_krw": 2000000, "entry_mode": "none", "gap_follow": True,
            "gap_fade": False, "gap_min_pct": 1.5, "gap_stop_back": 0, "watch_sec": 5},
 }
 QUOTE = {"us": "SOXX", "kr": "229200"}  # 각 갭 규칙이 보는 종목 (시세 한 번 호출용)
