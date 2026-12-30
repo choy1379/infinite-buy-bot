@@ -93,6 +93,10 @@ assert(box.innerHTML.includes('너무 올라감') && box.innerHTML.includes('거
 password = null; renderKw();
 assert(box.innerHTML === '' && kw === null, '잠긴 화면에 감시 종목: ' + box.innerHTML);
 { const t = (hm, ago) => { const got = Date.parse(`2027-01-04T${hm}:00+09:00`); return kwHtml({ day: '2027-01-04', at: got / 1000 - ago, got, on: [], off: [] }, false, got + 36e5); };
+  const at = Date.parse('2027-01-04T09:50:00+09:00'), R = (name, price, why) => ({ name, price, high: 10000, why });
+  const h = kwHtml({ day: '2027-01-04', at: at / 1000, got: at, on: [], off: [], rows: [R('많이오름', 10500), R('끝난것', 10100, ['09:30', 'CHASE']), R('아래', 9800), R('칸안', 10100), R('더아래', 9000, ['09:40', 'VOLUME_LOW'])] }, false, at);
+  const pos = ['칸안', '아래', '더아래', '많이오름', '끝난것'].map(n => h.indexOf(`<b>${n}</b>`));
+  assert(pos.every((v, i) => v > 0 && (!i || v > pos[i - 1])) && h.includes('오늘은 끝') && h.includes('거래량 (09:40 때)') && !h.includes('더 안 삽니다') && kwHtml({ day: '2027-01-04', at: at / 1000, on: [], off: [], rows: [] }, false, at + 36e5).includes('더 안 삽니다'), '살 순서·조건: ' + h);
   assert(t('09:30', 600).includes('멈췄어요') && !t('09:30', 30).includes('멈췄어요') && !t('16:00', 600).includes('멈췄어요'), '실전봇 멈춤 경고'); }
 // 국장 모의 실험실: 잠긴 화면엔 체결가·평단가·수량·원이 없고, 다시 잠그면 안 남음. 성적표에 두 규칙 줄
 var data = null;
