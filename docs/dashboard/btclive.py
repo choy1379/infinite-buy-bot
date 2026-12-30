@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 import urllib.request
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -102,16 +103,28 @@ def naver(codes):
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=5) as r:
             areas = json.loads(r.read().decode("euc-kr", "replace"))["result"]["areas"]
         return {x["cd"]: x["nv"] for a in areas for x in a["datas"]}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, HTTPException, ValueError, KeyError, TypeError):
         return {}
 
 
+HIGH = {}       # {파일: (바뀐 시각, 고가)}. 실전봇이 저장하는 파일이라 (열려 있으면 봇 저장이 실패) 확정값을 얻으면 다시 안 연다
+
+
 def range_high(folder, symbol, day):
-    """시가 범위(09:00~09:15) 고가: 실전봇이 받아 둔 1분봉에서. 없으면 None."""
+    """시가 범위(09:00~09:15) 고가: 실전봇이 받아 둔 1분봉에서 (첫 값은 봉이 끝난 시각). 09:15 까지 안 받았으면 None."""
     try:
         start = dt.datetime.fromisoformat(f"{day}T09:00:00+09:00").timestamp()
-        bars = json.loads((folder / "1m" / f"{symbol}.json").read_bytes())["bars"]
-        return max((b[2] for b in bars if start <= b[0] < start + 900), default=None)
+        if time.time() < start + 960:
+            return None
+        f = folder / "1m" / f"{symbol}.json"
+        key, mtime = (str(f), day), f.stat().st_mtime
+        old = HIGH.get(key)
+        if old and (old[1] is not None or old[0] == mtime):
+            return old[1]
+        d = json.loads(f.read_bytes())
+        high = max((b[2] for b in d["bars"] if start < b[0] <= start + 900), default=None) if d["to"] >= start + 900 else None
+        HIGH[key] = mtime, high
+        return high
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
 

@@ -264,6 +264,22 @@ class KrLabTest(unittest.TestCase):
             finally:
                 httpd.shutdown(); httpd.server_close()
 
+    def test_range_high(self):
+        import btclive as L
+        start = 1798588800      # 2026-12-30 09:00 KST
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "1m").mkdir()
+            f = Path(d) / "1m" / "000001.json"
+            bars = [[start, 1, 999, 1, 1, 1], [start + 60, 1, 10, 1, 1, 1], [start + 900, 1, 20, 1, 1, 1], [start + 960, 1, 500, 1, 1, 1]]
+            f.write_text(json.dumps({"to": start + 600, "bars": bars}), encoding="utf-8")
+            self.assertIsNone(L.range_high(Path(d), "000001", "2026-12-30"))
+            f.write_text(json.dumps({"to": start + 960, "bars": bars}), encoding="utf-8")
+            os.utime(f, (1, 1))
+            self.assertEqual(L.range_high(Path(d), "000001", "2026-12-30"), 20)
+            f.unlink()
+            f.write_text("{", encoding="utf-8")
+            self.assertEqual(L.range_high(Path(d), "000001", "2026-12-30"), 20)     # 다시 안 연다
+
     def test_reason_hides_amounts(self):
         self.assertEqual(K.reason("갭 +0.55% < ±1.5%, 안 삼"), "갭 +0.55% < ±1.5%, 안 삼")
         for note in ("진입 전에 이미 손절선(11,865) 밖, 안 삼", "1회 손실 한도 100,000원으로는 1주도 못 삼", "모르는 말 12,345원"):
