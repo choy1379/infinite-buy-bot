@@ -944,6 +944,21 @@ class KrLiveFaultTest(unittest.TestCase):
         [c] = self.eng.st["closed"]
         self.assertEqual((c["reason"], c["pnl_r"], self.eng.st["positions"]), ("flat", None, []))
 
+    def test_no_stop_entry_settled_after_stop_setting_returns(self):  # 매수 확인 중에 gap_stop_back 이 0 → 0.5 로 바뀜
+        base = dict(gap_follow=True, entry_mode="none", live_orders=True, live_budget_krw=1_000_000)
+        self.eng.kt = kt(**base, gap_stop_back=0)
+        self.toss.errs["place"] = [DOWN] * 3
+        self.eng.tick()
+        self.assertTrue(self.eng.st["live_entry"])
+        self.eng.kt = kt(**base)
+        self.toss.errs.clear()
+        self.run_for(120)
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["stop"], p["ref"]), (0, None))
+        self.clock.t = datetime(2026, 12, 16, 15, 18)
+        self.eng.tick()
+        self.assertEqual((self.sells(), self.eng.st["positions"]), ([("MARKET", 49)], []))
+
     def test_started_sell_finishes_during_price_outage(self):
         self.eng.tick()
         self.toss.errs["sellable"] = [DOWN]

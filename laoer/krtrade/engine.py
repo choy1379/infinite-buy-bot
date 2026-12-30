@@ -487,7 +487,7 @@ class KrTrader:
         amount = Decimal(str(fill)) * qty
         # 따라가기: 표시·비상용 ETF 환산 손절가 / 반대로·gap_stop_back=0: 손절 없음 (0 = 안 닿음)
         back, before = self.kt.gap_stop_back, int(e.get("before") or 0)
-        nostop = fade or not back
+        nostop = fade or level is None  # 산 때의 규칙대로 (매수 확인 중에 설정이 바뀌어도)
         stop = 0 if nostop else self._etf_stop(fill, e["mult"], e["gap"])
         date = e["date"]
         oid = order_id(date, sym, e["n"])

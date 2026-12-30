@@ -3,7 +3,7 @@ from datetime import datetime
 
 from tools.kr_live import blocked, flip
 
-TEXT = '[daytrade]\r\nlive_orders = false\r\n\r\n[krtrade]\r\n# live_orders 설명\r\ngap_follow = true\r\nlive_orders = false  # 메모\r\nlive_budget_krw = 2000000\r\n\r\n[krtrade.skill]\r\nx = 1\r\n'
+TEXT = '[daytrade]\r\nlive_orders = false\r\n\r\n[krtrade]\r\n# live_orders = true 면 실전\r\ngap_follow = true\r\nlive_orders = false  # 메모\r\nlive_budget_krw = 2000000\r\n\r\n[krtrade.skill]\r\nx = 1\r\n'
 
 
 class KrLiveSwitchTest(unittest.TestCase):
