@@ -633,10 +633,12 @@ class KrGapTest(unittest.TestCase):
         self.assertEqual((c.gap_follow, c.entry_mode, c.gap_fade, c.gap_min_pct, c.live_orders), (True, "none", False, 1.5, False))
         live = _load_krtrade({"budget_krw": 1, "live_orders": True, "live_budget_krw": 1_000_000})
         self.assertEqual((live.live_orders, live.live_budget_krw), (True, 1_000_000))
+        nostop = _load_krtrade({"budget_krw": 1, "live_orders": True, "live_budget_krw": 1_000_000, "gap_stop_back": 0})  # 2026-12-30 실전 허용
+        self.assertEqual((nostop.live_orders, nostop.gap_stop_back), (True, 0))
         for bad in ({"budget_krw": 1, "entry_mode": "x"}, {"budget_krw": 1, "gap_follow": "yes"},
                     {"budget_krw": 1, "gap_fade": 1}, {"budget_krw": 1, "gap_min_pct": 0},
                     {"budget_krw": 1, "gap_stop_back": -0.1}, {"budget_krw": 1, "gap_stop_back": 1.1},
-                    {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "gap_stop_back": 0},  # 손절 없음은 모의만
+                    {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "gap_stop_back": 1.0},  # 전부 되돌림은 모의만
                     {"budget_krw": 1, "live_orders": True},  # 실전 예산 없음
                     {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "gap_fade": True},  # 반대로는 실전 불가
                     {"budget_krw": 1, "live_orders": True, "live_budget_krw": 1, "entry_mode": "first"},
@@ -924,6 +926,23 @@ class KrLiveFaultTest(unittest.TestCase):
         [c] = self.eng.st["closed"]
         self.assertEqual((c["reason"], c["sell_slip"]), ("flat", None))
         self.assertEqual(self.eng.st["positions"], [])
+
+    def test_no_stop_holds_through_drop_and_outage_until_1518(self):  # gap_stop_back = 0 실전 (2026-12-30)
+        self.eng.kt = kt(gap_follow=True, entry_mode="none", live_orders=True, live_budget_krw=1_000_000, gap_stop_back=0,
+                         skill={"max_loss_per_trade_krw": 50_000})
+        self.eng.tick()
+        [p] = self.eng.st["positions"]
+        self.assertEqual((p["live"], p["stop"], p["ref"], p["qty"]), (True, 0, None, 49))  # 손절이 없으니 1회 손실 한도로 줄이지 않는다
+        self.skill.prices = {"229200": D(9000), "233740": D(15000)}
+        self.run_for(30)
+        self.skill.prices = {"229200": DOWN, "233740": DOWN}
+        self.run_for(E.BLIND_SEC + 60)
+        self.assertEqual(self.sells(), [])  # 볼 손절이 없으니 시세가 끊겨도 미리 팔지 않는다
+        self.clock.t = datetime(2026, 12, 16, 15, 18)
+        self.eng.tick()
+        self.assertEqual(self.sells(), [("MARKET", 49)])
+        [c] = self.eng.st["closed"]
+        self.assertEqual((c["reason"], c["pnl_r"], self.eng.st["positions"]), ("flat", None, []))
 
     def test_started_sell_finishes_during_price_outage(self):
         self.eng.tick()

@@ -158,7 +158,7 @@ class KrtradeConfig:
     watch_sec: int = 5          # 손절 감시 간격(초)
     scan_sec: int = 300         # today.py 스캔 간격(초)
     # 실거래 스위치 (2026-12-21 사용자 결정 "따라가기 1.5% + 절반 손절 이거로 국장 실전", 100만원). 갭 따라가기만 실거래:
-    # true 면 gap_follow=true·entry_mode="none"·gap_fade=false 여야 하고, 장부는 live_budget_krw 에서 시작 (모의 budget_krw 와 따로)
+    # true 면 gap_follow=true·entry_mode="none"·gap_fade=false·gap_stop_back 0.5 또는 0(손절 없음, 2026-12-30 결정) 이어야 하고, 장부는 live_budget_krw 에서 시작 (모의 budget_krw 와 따로)
     live_orders: bool = False
     live_budget_krw: int = 0
     min_volume_x: float = 1.5   # 신호 봉 거래량 ≥ 시가 범위 봉 평균의 N배 (스킬 entry --min-volume-x). 0 = 안 봄
@@ -362,8 +362,8 @@ def _load_krtrade(kt: dict) -> KrtradeConfig:
     back = kt.get("gap_stop_back", 0.5)
     if not isinstance(back, (int, float)) or isinstance(back, bool) or not 0 <= back <= 1:
         raise ConfigError(f"[krtrade] gap_stop_back 은 0(손절 없음)~1 숫자여야 합니다: {back!r}")
-    if live and (kt.get("gap_long_only", False) is not False or back != 0.5):
-        raise ConfigError("[krtrade] gap_long_only·gap_stop_back 은 모의 전용입니다 (live_orders = true 와 같이 못 씀).")
+    if live and (kt.get("gap_long_only", False) is not False or back not in (0, 0.5)):  # 0 = 손절 없음 (2026-12-30 사용자 결정으로 실전 허용)
+        raise ConfigError("[krtrade] live_orders = true 면 gap_long_only 는 못 쓰고 gap_stop_back 은 0.5(절반)나 0(손절 없음)만 됩니다.")
     if live and not (kt.get("gap_follow", True) is True and kt.get("entry_mode", "none") == "none" and kt.get("gap_fade", False) is False):
         raise ConfigError("[krtrade] live_orders = true 는 갭 따라가기만 됩니다 (gap_follow = true, entry_mode = \"none\", gap_fade = false).")
     lb = kt.get("live_budget_krw", 0)

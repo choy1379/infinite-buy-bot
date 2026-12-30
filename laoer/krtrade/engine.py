@@ -296,7 +296,7 @@ class KrTrader:
         target = price is not None and int(pos["target"]) and price >= Decimal(pos["target"])
         reason = "stop" if hit else "target" if target else "flat" if flat else None
         sec, n = self._down("blind " + pos["id"], now, price is not None or rp is not None)
-        if pos.get("live") and sec >= BLIND_SEC and n >= 10 and not reason and not pos.get("exit_reason"):
+        if pos.get("live") and int(pos["stop"]) and sec >= BLIND_SEC and n >= 10 and not reason and not pos.get("exit_reason"):
             reason = "flat"
             self._send(Message(f"{self.tag} ⚠️ {pos['symbol']} 시세 {BLIND_SEC // 60}분 끊김: 시장가 정리", [
                 "손절을 볼 수 없어 먼저 팝니다. 토스 앱에서도 확인하세요."], "error"))

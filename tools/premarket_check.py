@@ -24,7 +24,7 @@ EXPECT = {
     "us": {"enabled": True, "dry_run": False, "entry_mode": "none", "gap_follow": True, "gap_risk_limits": False,
            "budget_usd": 7200, "watch_sec": 1},
     "kr": {"enabled": True, "live_orders": True, "live_budget_krw": 1000000, "entry_mode": "none", "gap_follow": True,
-           "gap_fade": False, "gap_min_pct": 1.5, "watch_sec": 5},
+           "gap_fade": False, "gap_min_pct": 1.5, "gap_stop_back": 0, "watch_sec": 5},
 }
 QUOTE = {"us": "SOXX", "kr": "229200"}  # 각 갭 규칙이 보는 종목 (시세 한 번 호출용)
 # (이름, pid 파일(state 기준), 명령줄에 있어야 할 것, 있으면 안 되는 것)
