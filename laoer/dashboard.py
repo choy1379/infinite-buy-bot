@@ -444,9 +444,11 @@ def krtrade_public(state_dir, kt) -> dict | None:
     watch = _krtrade_watch(eng.get("watch"), day)
     # 실전(설정 또는 지금 도는 장부)이면 공개본에 보유·거래를 싣지 않는다: 보유는 암호문(krtrade_view)에만
     live = bool(kt.live_orders) or eng.get("mode") == "live"
-    if live:
+    rows = [r for r in rows if r.get("paper") is not False]   # 실전 거래 줄은 실전을 끈 뒤에도 싣지 않는다
+    # 실전을 끈 그날: 엔진의 오늘 주문·청산에 실전 것이 남아 있어 똑같이 숨긴다
+    if live or any(o.get("paper") is False for o in eng.get("orders") or []):
         eng = {**eng, "positions": [], "closed": [], "orders": [], "gap": {k: v for k, v in (eng.get("gap") or {}).items() if k in ("date", "gapPct", "fade")} or None}
-        rows, watch = [r for r in rows if r.get("paper") is not False], None
+        watch = None
     shown = {r.get("symbol") for r in rows[-200:]} | {p.get("symbol") for p in eng.get("positions") or []} \
         | {i["symbol"] for i in (watch or {}).get("items", [])}
     names = {s: n for s, n in (eng.get("names") or {}).items() if s in shown and isinstance(n, str)}
