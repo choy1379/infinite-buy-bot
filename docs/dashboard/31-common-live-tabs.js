@@ -121,7 +121,7 @@
         renderDaytrade();
       }
     } catch (e) {}
-    dtTimer = setTimeout(pollDaytrade, plist(data.daytradeLog).length || plist(data.krtradeLog).length ? DT_HOLD_MS : DT_MS);
+    dtTimer = setTimeout(pollDaytrade, plist(data.daytradeLog).length || plist(data.krtradeLog).length || plist(secret && secret.krtrade).length ? DT_HOLD_MS : DT_MS);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pollDaytrade(); });
   for (const t of TABS) el(`tabbtn-${t}`).addEventListener('click', () => showTab(t, true));

@@ -106,8 +106,8 @@
   // 화면에 그릴 국장 기록. 실전인데 잠겨 있으면(v = secret.krtrade 없음) 보유·진입·거래를 뺀 복사본
   function krView(v) {
     const K = data && data.krtradeLog;
+    if (v) return K && v.log ? { ...K, ...v.log, journal: [...(K.journal || []), ...(v.log.journal || [])].sort((a, b) => String(a.date).localeCompare(String(b.date))) } : K;   // 공개 기록에서 뺀 실전 종목은 암호문 쪽에
     if (!K || K.paper !== false) return K;
-    if (v) return { ...K, entries: v.entries ?? K.entries, positions: v.positions || K.positions };   // 공개본엔 실전 보유가 없어 암호문 것
     return { ...K, hidden: true, entries: 0, positions: [], closed: [], skipped: [], recaps: [], ai: [], aiScore: null, weekly: null, watch: null,
       journal: (K.journal || []).filter(r => r.paper !== false), gap: K.gap && { ...K.gap, side: null, symbol: null } };
   }

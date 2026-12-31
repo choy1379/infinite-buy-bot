@@ -429,8 +429,9 @@ def paper_labs(state_dir, dt, secret=False) -> list:
     return out
 
 
-def krtrade_public(state_dir, kt) -> dict | None:
+def krtrade_public(state_dir, kt, secret=False) -> dict | None:
     """국장 단타 공개 상태 (미장 daytradeLog 와 따로, 섞지 않음). 금액·수량·가격 없이 종목·시각(한국)·사유·R·근거(%)만.
+    실전 종목은 공개(secret=False)에 안 싣는다: 실전 중이면 보유·오늘 것 전부, 모의로 돌아가도 실전 거래 줄은 뺌. secret=True 는 암호문용 전체.
     지금 화면(픽셀 오피스 포함)은 아직 안 그린다: 나중에 서울 팀을 붙일 때 이 키만 읽으면 된다."""
     if kt is None or not kt.enabled:
         return None
@@ -442,14 +443,22 @@ def krtrade_public(state_dir, kt) -> dict | None:
     rows = dt_journal.public(dt_journal.read(d / "journal.jsonl"))
     day = eng.get("day")
     watch = _krtrade_watch(eng.get("watch"), day)
-    # 실전(설정 또는 지금 도는 장부)이면 공개본에 보유·거래를 싣지 않는다: 보유는 암호문(krtrade_view)에만
-    live = bool(kt.live_orders) or eng.get("mode") == "live"
-    rows = [r for r in rows if r.get("paper") is not False]   # 실전 거래 줄은 실전을 끈 뒤에도 싣지 않는다
-    # 실전을 끈 그날: 엔진의 오늘 주문·청산에 실전 것이 남아 있어 똑같이 숨긴다
-    if live or any(o.get("paper") is False for o in eng.get("orders") or []):
-        eng = {**eng, "positions": [], "closed": [], "orders": [], "gap": {k: v for k, v in (eng.get("gap") or {}).items() if k in ("date", "gapPct", "fade")} or None}
-        watch = None
-    shown = {r.get("symbol") for r in rows[-200:]} | {p.get("symbol") for p in eng.get("positions") or []} \
+    positions, closed, gap = eng.get("positions") or [], eng.get("closed") or [], eng.get("gap")
+    # 엔진 상태 파일의 모드가 기준: TECL 봇의 kt 는 켤 때 읽은 설정이라 늦을 수 있다
+    live = (eng.get("mode") == "live" if eng else kt.live_orders) or bool(eng.get("live_entry")) or any(p.get("live") for p in positions)
+    entries = sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day and (secret or o.get("paper") is not False))
+    hide = live and not secret
+    if not secret:  # 실전으로 사고판 (날짜, 종목): 같은 날 모의로 바꿔도 안 싣는다
+        real = {(r.get("date"), r.get("symbol")) for r in rows if r.get("paper") is False} \
+            | {(o.get("date"), o.get("symbol")) for o in eng.get("orders") or [] if o.get("paper") is False} \
+            | {(o.get("date"), o.get("symbol")) for o in eng.get("orphans") or [] if o.get("live")}  # 토스 앱에서 직접 판 것
+        rows = [r for r in rows if r.get("paper") is not False and (r.get("date"), r.get("symbol")) not in real and not (live and r.get("date") == day)]
+        closed = [c for c in closed if (c.get("date"), c.get("symbol")) not in real]
+        if gap and (live or (gap.get("date"), gap.get("symbol")) in real):
+            gap = {**gap, "side": None, "symbol": None, "level": None, "fade": None}
+    if hide:
+        positions, closed, watch, entries = [], [], None, 0
+    shown = {r.get("symbol") for r in rows[-200:]} | {p.get("symbol") for p in positions} \
         | {i["symbol"] for i in (watch or {}).get("items", [])}
     names = {s: n for s, n in (eng.get("names") or {}).items() if s in shown and isinstance(n, str)}
     for s in (x for x in shown - names.keys() if isinstance(x, str) and x.isalnum()):  #엔진이 이름을 기억하기 전 기록: 오늘 스캔 폴더의 종목 상태(스킬 status.json)에서
@@ -461,22 +470,22 @@ def krtrade_public(state_dir, kt) -> dict | None:
             names[s] = n
     return {
         "market": "KR", "paper": not live, "tz": "Asia/Seoul", "date": day,
-        "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
+        "entries": entries,
         "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "tm", "evidence", "setup")}
-                      for p in eng.get("positions") or []],
+                      for p in positions],
         # 오늘 갭 판정 (코스닥150 시가 대비 %, 산 쪽, 손절선 지수값, 안 산 사유는 계좌 수량·오류 원문이 섞여 뺌): 금액 아님. 토론 대사에 실제 숫자로 씀
-        "gap": {k: g.get(k) for k in ("date", "gapPct", "side", "symbol", "fade", "level")} if (g := eng.get("gap")) else None,
+        "gap": {k: g.get(k) for k in ("date", "gapPct", "side", "symbol", "fade", "level")} if (g := gap) else None,
         "gapMin": getattr(kt, "gap_min_pct", None),
         "closed": [{"symbol": c.get("symbol"), "reason": c.get("reason"), "r": c.get("pnl_r"),
-                    **{k: c[k] for k in dt_journal.CTX if c.get(k) is not None}} for c in eng.get("closed") or []],
+                    **{k: c[k] for k in dt_journal.CTX if c.get(k) is not None}} for c in closed],
         "skipped": [{"symbol": r.get("symbol"), "time": r.get("entry_time"), "reason": r.get("reject_reason"),
                      **({"risk": r["risk_why"]} if r.get("risk_why") else {}),
                      "ageMin": r.get("age_min"), "rrNet": r.get("rr_net")}
                     for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
-        "recaps": [] if live else dt_journal.recaps(rows, paper=True, limit=10),
-        "ai": [] if live else aigate.public(d),
-        "aiScore": None if live else aigate.score(d),
-        "weekly": None if live else aigate.latest_proposal(d),
+        "recaps": dt_journal.recaps(rows, paper=not live, limit=10),
+        "ai": [] if hide else aigate.public(d),
+        "aiScore": None if hide else aigate.score(d),
+        "weekly": None if hide else aigate.latest_proposal(d),
         # 화면 토론룸·거래 분석용 공개 journal 줄 (미장 daytrade-journal.json 과 같은 공개본: fill_price 빼고 사유는 분류만)
         # shortcut: 최근 200줄만 (dashboard.json 크기), 더 길게 보려면 미장처럼 따로 파일로
         "journal": rows[-200:],
@@ -492,7 +501,12 @@ def krtrade_view(state_dir, kt) -> dict | None:
     if kt is None or not kt.enabled:
         return None
     try:  # 상태 파일이 깨져도 TECL 봇의 대시보드 발행은 계속
-        return _krtrade_view(state_dir, kt)
+        v = _krtrade_view(state_dir, kt)
+        pub, full = krtrade_public(state_dir, kt), krtrade_public(state_dir, kt, secret=True)
+        v["log"] = {k: x for k, x in full.items() if pub[k] != x}  # 공개에서 뺀 것: 잠금 해제 화면이 덮어씀
+        if "journal" in v["log"]:  # 200줄을 두 번 싣지 않게 뺀 줄만 (화면이 합침)
+            v["log"]["journal"] = [r for r in full["journal"] if r not in pub["journal"]]
+        return v
     except Exception as e:  # noqa: BLE001
         log.warning("국장 금액 표시 실패: %s", e)
         return None

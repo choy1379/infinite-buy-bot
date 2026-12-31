@@ -342,34 +342,42 @@ class KrEngineTest(unittest.TestCase):
         self.assertEqual(t["pnl"], self.eng.st["closed"][-1]["pnl"])
         self.assertIsNone(krtrade_view(sd, kt(enabled=False)))
 
-    def test_live_holding_not_public(self):
+    def test_live_symbols_only_in_secret(self):
+        """실전 종목·이름은 공개본에 없고 암호문(log)에만. kt 가 늦게 읽은 모의 설정이어도 엔진 파일 기준."""
         from laoer.dashboard import krtrade_public, krtrade_view
         sd = Path(self.tmp.name)
-        self.skill.prices["005930"] = D("72300")
-        self.run_scan(cand())
-        self.eng.st["mode"] = "live"      # 설정을 옛날에 읽은 프로세스여도 장부가 실전이면 숨김
-        self.eng.st["gap"] = {"date": self.eng.st["day"], "gapPct": "1.60", "side": "long", "symbol": "005930"}
-        self.eng.save()
-        with (sd / "krtrade" / "journal.jsonl").open("a", encoding="utf-8") as f:   # 실전 거래 줄
-            f.write(json.dumps({"kind": "trade", "paper": False, "date": self.eng.st["day"], "symbol": "233740"}) + "\n")
-        pub = krtrade_public(sd, kt())
-        self.assertEqual((pub["paper"], pub["entries"], pub["positions"], pub["closed"], pub["gap"]["gapPct"]), (False, 0, [], [], "1.60"))
-        for leak in ("233740", "삼성전자"):
-            self.assertNotIn(leak, json.dumps(pub, ensure_ascii=False))
-        for leak in ("positions", "closed", "gap", "recaps", "ai"):
-            self.assertNotIn("005930", json.dumps(pub[leak]))
-        # 같은 날 모의로 끈 뒤: 오늘 실전 주문·청산·거래 줄은 계속 숨김
-        self.eng.st["mode"] = "paper"
-        self.eng.st["orders"].append({"date": self.eng.st["day"], "kind": "entry", "symbol": "233740", "paper": False})
-        self.eng.st["closed"].append({"date": self.eng.st["day"], "symbol": "233740", "reason": "time"})
-        self.eng.save()
-        off = krtrade_public(sd, kt())
-        self.assertEqual((off["paper"], off["positions"], off["closed"]), (True, [], []))
-        self.assertNotIn("233740", json.dumps(off, ensure_ascii=False))
-        self.eng.st["mode"] = "live"
-        self.eng.save()
-        v = krtrade_view(sd, kt())
-        self.assertEqual((v["entries"], v["positions"][0]["symbol"], "stop_rule" in v["positions"][0]), (2, "005930", True))
+        d, day = sd / "krtrade", "2027-01-04"
+        d.mkdir(parents=True, exist_ok=True)
+        eng = {"mode": "live", "day": day, "cash": 0, "names": {"900001": "비밀보유", "900002": "비밀매도"},
+               "positions": [{"symbol": "900001", "name": "비밀보유", "qty": 1, "entry": 100, "live": True}],
+               "closed": [{"date": day, "symbol": "900002", "reason": "flat"}],
+               "orders": [{"date": day, "symbol": s, "kind": "entry", "paper": False} for s in ("900001", "900002")],
+               "gap": {"date": day, "gapPct": "2.00", "side": "위", "symbol": "900001", "level": 1}}
+        rows = [{"kind": "trade", "paper": False, "date": day, "symbol": "900002", "entry_time": "09:01", "pnl_r": "1.00"},
+                {"kind": "candidate", "paper": True, "date": "2027-01-01", "symbol": "900003", "reject_reason": "x"}]
+        (d / "journal.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        leaks = ("900001", "900002", "비밀")
+        for mode in ("live", "paper"):  # paper = 판 뒤 같은 날 모의로 바꿈
+            if mode == "paper":
+                eng.update(mode="paper", positions=[])
+                eng["closed"].append({"date": day, "symbol": "900001", "reason": "flat"})
+            (d / "engine.json").write_text(json.dumps(eng, ensure_ascii=False), encoding="utf-8")
+            pub = krtrade_public(sd, kt())
+            for leak in leaks:
+                self.assertNotIn(leak, json.dumps(pub, ensure_ascii=False), mode)
+            self.assertEqual((pub["paper"], pub["entries"], pub["gap"]["symbol"]), (mode == "paper", 0, None))
+            self.assertEqual([r["symbol"] for r in pub["journal"]], ["900003"])  # 모의 줄은 그대로
+            log = krtrade_view(sd, kt())["log"]
+            self.assertEqual(log["gap"]["symbol"], "900001")
+            self.assertIn("900002", [r["symbol"] for r in log["journal"]])
+            self.assertEqual(log["names"]["900002"], "비밀매도")
+            if mode == "live":
+                self.assertEqual(log["positions"][0]["name"], "비밀보유")
+        # 직접 팔아 orphans 로 빠지고 날이 바뀐 뒤 (주문·거래 줄 없음), TECL 봇의 kt 는 아직 실전 설정
+        eng.update(orders=[], closed=[], orphans=[{"date": day, "symbol": "900001", "live": True}])
+        (d / "engine.json").write_text(json.dumps(eng, ensure_ascii=False), encoding="utf-8")
+        pub = krtrade_public(sd, kt(live_orders=True, live_budget_krw=1))
+        self.assertEqual((pub["paper"], pub["gap"]["symbol"]), (True, None))  # 상태 파일의 모드가 기준
 
     def test_state_survives_restart(self):
         self.skill.prices["005930"] = D("72300")
