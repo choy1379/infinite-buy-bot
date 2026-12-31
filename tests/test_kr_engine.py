@@ -379,6 +379,36 @@ class KrEngineTest(unittest.TestCase):
         pub = krtrade_public(sd, kt(live_orders=True, live_budget_krw=1))
         self.assertEqual((pub["paper"], pub["gap"]["symbol"]), (True, None))  # 상태 파일의 모드가 기준
 
+    def test_live_holding_not_public(self):
+        from laoer.dashboard import krtrade_public, krtrade_view
+        sd = Path(self.tmp.name)
+        self.skill.prices["005930"] = D("72300")
+        self.run_scan(cand())
+        self.eng.st["mode"] = "live"      # 설정을 옛날에 읽은 프로세스여도 장부가 실전이면 숨김
+        self.eng.st["gap"] = {"date": self.eng.st["day"], "gapPct": "1.60", "side": "long", "symbol": "005930"}
+        self.eng.save()
+        with (sd / "krtrade" / "journal.jsonl").open("a", encoding="utf-8") as f:   # 실전 거래 줄
+            f.write(json.dumps({"kind": "trade", "paper": False, "date": self.eng.st["day"], "symbol": "233740"}) + "\n")
+        pub = krtrade_public(sd, kt())
+        self.assertEqual((pub["paper"], pub["entries"], pub["positions"], pub["closed"], pub["gap"]["gapPct"]), (False, 0, [], [], "1.60"))
+        for leak in ("233740", "삼성전자"):
+            self.assertNotIn(leak, json.dumps(pub, ensure_ascii=False))
+        for leak in ("positions", "closed", "gap", "recaps", "ai"):
+            self.assertNotIn("005930", json.dumps(pub[leak]))
+        # 같은 날 모의로 끈 뒤: 오늘 실전 주문·청산·거래 줄은 계속 숨김
+        self.eng.st["mode"] = "paper"
+        held, self.eng.st["positions"] = self.eng.st["positions"], []  # 엔진은 보유가 없을 때만 모드를 바꾼다
+        self.eng.st["orders"].append({"date": self.eng.st["day"], "kind": "entry", "symbol": "233740", "paper": False})
+        self.eng.st["closed"].append({"date": self.eng.st["day"], "symbol": "233740", "reason": "time"})
+        self.eng.save()
+        off = krtrade_public(sd, kt())
+        self.assertEqual((off["paper"], off["positions"], off["closed"]), (True, [], []))
+        self.assertNotIn("233740", json.dumps(off, ensure_ascii=False))
+        self.eng.st["mode"], self.eng.st["positions"] = "live", held
+        self.eng.save()
+        v = krtrade_view(sd, kt())
+        self.assertEqual((v["entries"], v["positions"][0]["symbol"], "stop_rule" in v["positions"][0]), (2, "005930", True))
+
     def test_state_survives_restart(self):
         self.skill.prices["005930"] = D("72300")
         self.run_scan(cand())
