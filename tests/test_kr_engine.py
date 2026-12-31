@@ -342,6 +342,22 @@ class KrEngineTest(unittest.TestCase):
         self.assertEqual(t["pnl"], self.eng.st["closed"][-1]["pnl"])
         self.assertIsNone(krtrade_view(sd, kt(enabled=False)))
 
+    def test_live_holding_not_public(self):
+        from laoer.dashboard import krtrade_public, krtrade_view
+        sd = Path(self.tmp.name)
+        self.skill.prices["005930"] = D("72300")
+        self.run_scan(cand())
+        self.eng.st["mode"] = "live"      # 설정을 옛날에 읽은 프로세스여도 장부가 실전이면 숨김
+        self.eng.st["gap"] = {"date": self.eng.st["day"], "gapPct": "1.60", "side": "long", "symbol": "005930"}
+        self.eng.save()
+        pub = krtrade_public(sd, kt())
+        self.assertEqual((pub["paper"], pub["entries"], pub["positions"], pub["closed"], pub["gap"]["gapPct"]), (False, 0, [], [], "1.60"))
+        for leak in ("005930", "삼성전자"):
+            self.assertNotIn(leak, json.dumps([p for p in (pub["positions"], pub["closed"], pub["gap"], pub["recaps"], pub["ai"])], ensure_ascii=False))
+        self.assertTrue(all(r.get("paper") is not False for r in pub["journal"]))
+        v = krtrade_view(sd, kt())
+        self.assertEqual((v["entries"], v["positions"][0]["symbol"], "stop_rule" in v["positions"][0]), (1, "005930", True))
+
     def test_state_survives_restart(self):
         self.skill.prices["005930"] = D("72300")
         self.run_scan(cand())

@@ -116,7 +116,7 @@ assert(box.innerHTML === '' && kw === null, '잠긴 화면에 감시 종목: ' +
   assert(k(false).includes('꺼짐') && !/>실전<|지금 매수 시간|살 수 있는 칸|멈췄어요/.test(k(false)) && k(null).includes('확인 못 함') && !/>실전<|지금 매수 시간|살 수 있는 칸/.test(k(null)) && k(true).includes('>실전<'), '급등주 꺼짐: ' + k(false)); }
 // 국장 실전: 잠긴 화면의 국장 기록에는 보유·진입·거래가 없음
 data = { krtradeLog: { paper: false, entries: 7, positions: [{ symbol: 'REALMARK' }], closed: [{ symbol: 'REALMARK' }], skipped: [], journal: [{ kind: 'trade', paper: false, symbol: 'REALMARK' }], gap: { gapPct: '2', symbol: 'REALMARK', side: 'long' } } };
-assert(!JSON.stringify(krView(null)).includes('REALMARK') && krView(null).entries === 0 && krView({}).positions.length === 1 && data.krtradeLog.entries === 7, '잠긴 국장 실전: ' + JSON.stringify(krView(null)));
+assert(!JSON.stringify(krView(null)).includes('REALMARK') && krView(null).entries === 0 && krView({}).positions.length === 1 && krView({ entries: 2, positions: [1, 2] }).positions.length === 2 && krView({ entries: 2 }).entries === 2 && data.krtradeLog.entries === 7, '잠긴 국장 실전: ' + JSON.stringify(krView(null)));
 data = null;
 // 국장 모의 실험실: 잠긴 화면엔 체결가·평단가·수량·원이 없고, 다시 잠그면 안 남음. 성적표에 두 규칙 줄
 var data = null;

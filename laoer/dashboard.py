@@ -442,6 +442,11 @@ def krtrade_public(state_dir, kt) -> dict | None:
     rows = dt_journal.public(dt_journal.read(d / "journal.jsonl"))
     day = eng.get("day")
     watch = _krtrade_watch(eng.get("watch"), day)
+    # 실전(설정 또는 지금 도는 장부)이면 공개본에 보유·거래를 싣지 않는다: 보유는 암호문(krtrade_view)에만
+    live = bool(kt.live_orders) or eng.get("mode") == "live"
+    if live:
+        eng = {**eng, "positions": [], "closed": [], "orders": [], "gap": {k: v for k, v in (eng.get("gap") or {}).items() if k in ("date", "gapPct", "fade")} or None}
+        rows, watch = [r for r in rows if r.get("paper") is not False], None
     shown = {r.get("symbol") for r in rows[-200:]} | {p.get("symbol") for p in eng.get("positions") or []} \
         | {i["symbol"] for i in (watch or {}).get("items", [])}
     names = {s: n for s, n in (eng.get("names") or {}).items() if s in shown and isinstance(n, str)}
@@ -453,7 +458,7 @@ def krtrade_public(state_dir, kt) -> dict | None:
         if isinstance(n, str) and n:
             names[s] = n
     return {
-        "market": "KR", "paper": not kt.live_orders, "tz": "Asia/Seoul", "date": day,
+        "market": "KR", "paper": not live, "tz": "Asia/Seoul", "date": day,
         "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
         "positions": [{k: p.get(k) for k in ("symbol", "name", "entry_time", "flat_by", "stop_rule", "target_r", "odds", "tm", "evidence", "setup")}
                       for p in eng.get("positions") or []],
@@ -466,10 +471,10 @@ def krtrade_public(state_dir, kt) -> dict | None:
                      **({"risk": r["risk_why"]} if r.get("risk_why") else {}),
                      "ageMin": r.get("age_min"), "rrNet": r.get("rr_net")}
                     for r in rows if r.get("kind") == "candidate" and r.get("date") == day][-20:],
-        "recaps": dt_journal.recaps(rows, paper=not kt.live_orders, limit=10),
-        "ai": aigate.public(d),
-        "aiScore": aigate.score(d),
-        "weekly": aigate.latest_proposal(d),
+        "recaps": [] if live else dt_journal.recaps(rows, paper=True, limit=10),
+        "ai": [] if live else aigate.public(d),
+        "aiScore": None if live else aigate.score(d),
+        "weekly": None if live else aigate.latest_proposal(d),
         # 화면 토론룸·거래 분석용 공개 journal 줄 (미장 daytrade-journal.json 과 같은 공개본: fill_price 빼고 사유는 분류만)
         # shortcut: 최근 200줄만 (dashboard.json 크기), 더 길게 보려면 미장처럼 따로 파일로
         "journal": rows[-200:],
@@ -502,7 +507,9 @@ def _krtrade_view(state_dir, kt) -> dict:
         "equity": int(eng.get("cash", kt.budget_krw)) + sum(int(p["qty"]) * int(p.get("last") or p["entry"]) for p in pos),
         "cash": int(eng.get("cash", kt.budget_krw)),
         "date": day, "todayPnl": sum(int(c.get("pnl") or 0) for c in closed), "closedToday": len(closed),
-        "positions": [{k: p.get(k) for k in ("symbol", "name", "qty", "entry", "stop", "target", "entry_time", "flat_by", "last", "last_at")}
+        "entries": sum(1 for o in eng.get("orders") or [] if o.get("kind") == "entry" and o.get("date") == day),
+        "positions": [{k: p.get(k) for k in ("symbol", "name", "qty", "entry", "stop", "target", "entry_time", "flat_by", "last", "last_at",
+                                             "stop_rule", "target_r", "odds", "evidence")}   # 뒤 넷: 실전은 공개본에 보유가 없어 근거도 여기서
                       for p in pos],
         "trades": [{**t, "name": names.get(t.get("symbol"))} for t in trades],
     }
