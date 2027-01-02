@@ -41,11 +41,12 @@ def new_results(since: datetime) -> list[str]:
     files += [f for n in ("result.md", "result.txt", "report.md") for f in STUDIES.glob(f"*-20??-??-??/{n}")]
     rows = [l for l in _lines(INDEX) if l.startswith("|")]
     out = []
-    for f in sorted((f for f in files if f.stat().st_mtime >= since.timestamp()), key=lambda f: f.stat().st_mtime, reverse=True)[:30]:
+    new = sorted((f for f in files if f.stat().st_mtime >= since.timestamp()), key=lambda f: f.stat().st_mtime, reverse=True)
+    for f in new[:30]:
         row = next((l for l in rows if l[1:].strip().startswith(f.name)), None) if f.parent == INDEX.parent else None
         head = " / ".join([l.strip() for l in _lines(f) if l.strip()][:4])
         out.append(row[:400] if row else f"{f.parent.name}/{f.name}: {head[:400]}")
-    return out
+    return out + ([f"외 {len(new) - 30}개"] if len(new) > 30 else [])
 
 
 def gather(now: datetime, days: int = 7) -> str:
