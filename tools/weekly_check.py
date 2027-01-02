@@ -25,6 +25,7 @@ CORR = Path.home() / ".claude" / "skills" / "meeting-room-worker" / "corrections
 ROUTE = Path(r"C:\mode\meeting-room\data\route.jsonl")
 JOURNAL = Path(r"C:\mode\infinite-buy-bot\state\daytrade\journal.jsonl")
 INDEX = Path(r"C:\mode\market-data\results\INDEX.md")
+STUDIES = Path(r"C:\mode")  # 날짜 붙은 분석 폴더 (INDEX 에 안 적힌 결과가 있음)
 NTFY_TOPIC = Path(r"C:\mode\meeting-room-secrets\ntfy-topic")
 BRANCH, FILE = "weekly-data", "weekly.json"
 FALLBACK = "(공개 화면에는 못 싣는 내용 · 서버 파일 참조)"
@@ -32,6 +33,19 @@ FALLBACK = "(공개 화면에는 못 싣는 내용 · 서버 파일 참조)"
 
 def _lines(p: Path) -> list[str]:
     return p.read_text(encoding="utf-8", errors="replace").splitlines() if p.exists() else []
+
+
+def new_results(since: datetime) -> list[str]:
+    """since 뒤에 쓰인 백테스트 결과만: INDEX 줄이 있으면 그 줄, 없으면 파일 첫 몇 줄."""
+    files = [f for pat in ("analysis-*.md", "analysis-*.txt") for f in INDEX.parent.glob(pat)]
+    files += [f for n in ("result.md", "result.txt", "report.md") for f in STUDIES.glob(f"*-20??-??-??/{n}")]
+    rows = [l for l in _lines(INDEX) if l.startswith("|")]
+    out = []
+    for f in sorted((f for f in files if f.stat().st_mtime >= since.timestamp()), key=lambda f: f.stat().st_mtime, reverse=True)[:30]:
+        row = next((l for l in rows if l[1:].strip().startswith(f.name)), None) if f.parent == INDEX.parent else None
+        head = " / ".join([l.strip() for l in _lines(f) if l.strip()][:4])
+        out.append(row[:400] if row else f"{f.parent.name}/{f.name}: {head[:400]}")
+    return out
 
 
 def gather(now: datetime, days: int = 7) -> str:
@@ -69,8 +83,7 @@ def gather(now: datetime, days: int = 7) -> str:
         elif j.get("kind") == "whatif" and not j.get("approved") and j.get("pnl_r") is not None:
             wi.append(float(j["pnl_r"]))
     out.append(f"## 단타 저널\n건너뛴 이유별: {dict(skip) or '없음'}\n실거래·모의 {len(trades)}건 손익 합 {sum(trades):.2f}R\n건너뛴 후보를 했다면(가상) {len(wi)}건 합 {sum(wi):.2f}R")
-    rows = [l[:400] for l in _lines(INDEX) if l.startswith("|")][-12:]
-    out.append("## 백테스트 결과 목록 (최근 12줄)\n" + "\n".join(rows))
+    out.append("## 이 기간에 새로 나온 백테스트 결과\n" + ("\n".join(new_results(since)) or "없음"))
     return "\n\n".join(out)
 
 
